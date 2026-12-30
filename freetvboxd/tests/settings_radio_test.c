@@ -34,6 +34,7 @@ static void test_defaults(const char *path) {
   expect(settings_network_symbol_always(), "defaults: the network symbol always shows");
   expect(settings_kids_intro() && settings_kids_intro_music(), "defaults: Kids has intro and music");
   expect(settings_pip_corner() == UI_PIP_DEFAULT_CORNER, "defaults: window top right");
+  expect(settings_pip_focus_border(), "defaults: the window border shows");
 }
 
 static void test_round_trip(const char *path) {
@@ -46,8 +47,13 @@ static void test_round_trip(const char *path) {
   settings_set_kids_intro(0, 0);
   settings_set_radio_favourites_only(1);
   settings_set_pip_corner(3);
+  settings_set_pip_focus_border(0);
   settings_load(path);
   expect(settings_pip_corner() == 3, "saved: window bottom left");
+  expect(!settings_pip_focus_border(), "saved: no window border");
+  settings_set_pip_focus_border(1);
+  settings_load(path);
+  expect(settings_pip_focus_border(), "saved: the window border is back");
   expect(settings_radio_move() == UI_RADIO_MOVE_EVERY_15_MINUTES, "saved: every 15 minutes");
   expect(settings_radio_dim() == UI_RADIO_DIM_NEVER, "saved: never dim");
   expect(settings_radio_black() == UI_RADIO_BLACK_60_MINUTES, "saved: black after an hour");

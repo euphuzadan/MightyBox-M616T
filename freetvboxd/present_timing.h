@@ -44,6 +44,7 @@ void present_health_note(struct present_health *health, int failed, uint32_t now
 int present_health_ok(const struct present_health *health, uint32_t now_ms);
 const char *ui_loop_state(int ui_running, uint32_t last_loop_ms, uint32_t now_ms);
 int scene_is_panel(const char *scene);
+int scene_is_cover(const char *scene);
 int scene_follows_refresh(const char *scene, uint32_t frame_us, uint32_t period_us);
 int scene_holds_lists(const char *scene);
 int list_refresh_held(const char *scene, const struct list_hold_clock *clock);

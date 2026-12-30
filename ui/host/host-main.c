@@ -59,7 +59,8 @@
 #define TIP_KEY_GUARD_MS 600
 #define RECORD_PRESS_SETTLE_MS 1000
 #define COVER_OK_GUARD_MS 320
-#define COVER_WAIT_MS 2000
+#define COVER_WAIT_MS 4000
+#define COVER_POP_OUT_MS 600
 #define MAX_PIXELS UI_SHARP_PIXELS(UI_DESIGN_WIDTH, UI_DESIGN_HEIGHT)
 #define SAMPLE_NOW 1796805120
 #define PROGRAMME_RESULT UI_VOICE_RESULT_PROGRAMME, UI_PLACE_NONE, ""
@@ -244,6 +245,7 @@ static int write_bmp(const char *path) {
 }
 
 #include "ring-checks.h"
+#include "row-rhythm-checks.h"
 
 static void settle(lv_display_t *display) {
   for (int i = 0; i < 40; i++) {
@@ -259,6 +261,7 @@ static void capture_after(lv_display_t *display, const char *directory, const ch
     fake_ms += 10;
     lv_timer_handler();
   }
+  if (advance_ms >= RHYTHM_SETTLE_MS) check_row_rhythm(name);
   lv_refr_now(display);
   char path[512];
   snprintf(path, sizeof path, "%s/%s.bmp", directory, name);
@@ -286,11 +289,14 @@ static void expect_inside_old_tv_picture(const char *name) {
   failures++;
 }
 
+static void check_centred_qr(const char *name);
+
 static int capture_disk_screen(lv_display_t *display, const char *directory) {
   lv_obj_t *screen = lv_obj_create(NULL);
   ui_disk_screen_create(screen, lv_display_get_vertical_resolution(display));
   lv_screen_load(screen);
   capture(display, directory, "disk-screen");
+  check_centred_qr("disk-screen");
   expect_inside_old_tv_picture("disk-screen");
   return failures != 0;
 }
@@ -298,6 +304,7 @@ static int capture_disk_screen(lv_display_t *display, const char *directory) {
 static void capture(lv_display_t *display, const char *directory, const char *name) {
   settle(display);
   expect_marks_whole(name, RING_SIDES_ALL);
+  check_row_rhythm(name);
   class_capture(name);
   char path[512];
   snprintf(path, sizeof path, "%s/%s.bmp", directory, name);
@@ -455,10 +462,10 @@ static void fill_sample_sensors(struct ui_sensors *sensors) {
 
 static void fill_sample_signal(struct ui_signal *signal) {
   const struct ui_signal_group groups[] = {
-    {177500000, "7, 7two, 7mate, 7flix, 7Bravo", "7", 5, 1, 4, 1, 94, 0, 0},
-    {191500000, "9, 9Gem, 9Go!, 9Life, 9Rush", "9", 5, 1, 4, 1, 92, 0, 0},
-    {219500000, "10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 0, 0, 0, 0, 0, 0},
-    {226500000, "ABC TV, ABC Kids, ABC Entertains, ABC News", "ABC TV", 4, 1, 4, 1, 96, 0, 0},
+    {177500000, "7, 7two, 7mate, 7flix, 7Bravo", "7", 5, 1, 4, 1, 94, 0, 0, 0},
+    {191500000, "9, 9Gem, 9Go!, 9Life, 9Rush", "9", 5, 1, 4, 1, 92, 0, 0, 0},
+    {219500000, "10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 0, 0, 0, 0, 0, 0, 0},
+    {226500000, "ABC TV, ABC Kids, ABC Entertains, ABC News", "ABC TV", 4, 1, 4, 1, 96, 0, 0, 0},
   };
   signal->tuner_free = 1;
   signal->count = 4;
@@ -467,13 +474,15 @@ static void fill_sample_signal(struct ui_signal *signal) {
 
 static void fill_weak_signal(struct ui_signal *signal) {
   const struct ui_signal_group sbs = {536500000, "SBS, SBS Viceland, SBS Food, NITV", "SBS", 4, 1,
-    22 * 60, 1, 38, 212, 9};
-  const struct ui_signal_group c44 = {557500000, "C44", "C44", 1, 1, 22 * 60, 1, 22, 0, 0};
+    22 * 60, 1, 38, 212, 9, 60};
+  const struct ui_signal_group c44 = {557500000, "C44", "C44", 1, 1, 22 * 60, 1, 22, 0, 0, 0};
   signal->groups[signal->count++] = sbs;
   signal->groups[signal->count++] = c44;
 }
 
 static void expect(int passed, const char *check);
+static int text_shown(lv_obj_t *object, const char *text);
+static int words_shown(const char *text);
 
 static int status_checks;
 
@@ -511,6 +520,7 @@ static void capture_internet_speed(lv_display_t *display, const char *directory)
 }
 
 static int text_starts_shown(lv_obj_t *object, const char *start);
+static lv_obj_t *label_starting(lv_obj_t *object, const char *start);
 
 static void capture_unsteady_signal(lv_display_t *display, const char *directory) {
   struct ui_status unsteady = sample_status();
@@ -519,6 +529,7 @@ static void capture_unsteady_signal(lv_display_t *display, const char *directory
   signal->groups[0].frequency_hz = 571500000;
   signal->groups[0].strength_percent = 56;
   signal->groups[0].errors = 20;
+  signal->groups[0].bursts = 3;
   signal->count = 3;
   ui_update(&unsteady);
   expect(text_starts_shown(lv_screen_active(), "Unsteady on 7 \xc2\xb7 check the aerial"),
@@ -635,6 +646,14 @@ static void capture_guide_updating(lv_display_t *display, const char *directory)
   done.guide.updated_at = SAMPLE_NOW;
   ui_update(&done);
   capture_status_detail(display, directory, 0, "11mc-status-guide-updated");
+  done.guide.gaps = (struct ui_guide_gaps){1, 14, {"SBS ONE"}};
+  ui_update(&done);
+  expect(text_shown(lv_screen_active(), "No guide for SBS ONE and 13 others"),
+    "Status names the network that has no guide");
+  capture(display, directory, "11md-status-guide-gap");
+  capture_status_detail(display, directory, 0, "11me-status-guide-gap-detail");
+  done.guide.gaps = (struct ui_guide_gaps){0};
+  ui_update(&done);
 }
 
 enum status_row { STATUS_ROW_TV = 6, STATUS_ROW_BOX = 7 };
@@ -1014,7 +1033,6 @@ enum rail_section {
 
 static void press(enum ui_key key, int times);
 static int up_next_index(const char *title, const char *subtitle);
-static int text_shown(lv_obj_t *object, const char *text);
 static int capture_radio(lv_display_t *display, const char *directory);
 static int capture_radio_entry(lv_display_t *display, const char *directory);
 static int capture_own_streams(lv_display_t *display, const char *directory);
@@ -1029,13 +1047,18 @@ static void check_agents(lv_display_t *display, const char *directory);
 static void check_player_stopped(lv_display_t *display, const char *directory);
 static void check_key_guard(void);
 static void check_pages_over_games(lv_display_t *display, const char *directory);
+static int check_game_start(lv_display_t *display, const char *directory);
+static int check_play_again(const char *directory);
 static void check_updating_over_game(void);
 static void check_still_there(lv_display_t *display, const char *directory);
 static void check_still_there_in_kids(void);
 static void check_update_over_question(void);
 static void check_tv_over_games(void);
 static void check_phone_under_pip(void);
+static void check_pip_focus_border(lv_display_t *display, const char *directory);
+static int capture_pip_focus_border(lv_display_t *display, const char *directory);
 static void check_interrupted(void);
+static void capture_qr_boxes(lv_display_t *display, const char *directory);
 static void check_library_size(lv_display_t *display, const char *directory);
 static void raise_sample_notice(enum ui_notice_kind kind, const char *title, const char *detail,
   const char *accept, const char *dismiss);
@@ -1097,7 +1120,7 @@ enum system_row {
 enum developer_row { ROW_SSH_ACCESS, ROW_MCP_SERVER, ROW_HTTP_API };
 enum restart_row { ROW_RESTART, ROW_RESET };
 enum radio_row { ROW_RADIO_MENU, ROW_FAVOURITE_STATIONS, ROW_SHOWN_STATIONS, ROW_RADIO_SCREEN };
-enum picture_row { ROW_RESOLUTION, ROW_FOUR_THREE, ROW_PICTURE_RATE };
+enum picture_row { ROW_RESOLUTION, ROW_FOUR_THREE, ROW_PICTURE_RATE, ROW_PIP_FOCUS_BORDER };
 enum sound_row { ROW_SURROUND_SOUND };
 enum disk_space_row { ROW_MAKE_ROOM, ROW_AUTO_DELETE, ROW_KEEP_DELETED };
 enum parental_row { ROW_RATING_LIMIT, ROW_BLOCKED_CHANNELS, ROW_UNRATED, ROW_PIN_WHEN,
@@ -1402,6 +1425,12 @@ static void capture_settings_guide_update(lv_display_t *display, const char *dir
   capture(display, directory, "11sc-settings-guide-updating");
   press(UI_KEY_OK, 1);
   expect(guide_update_presses == before + 1, "Update now is ignored while updating");
+  struct ui_status missed = sample_status();
+  missed.guide.gaps = (struct ui_guide_gaps){1, 14, {"SBS ONE"}};
+  ui_update(&missed);
+  expect(words_shown("Updated 4 minutes ago. No guide for SBS ONE and 13 others"),
+    "the guide page names the network that the update missed");
+  capture(display, directory, "11sd-settings-guide-gap");
   show_network(UI_NETWORK_ETHERNET, "192.168.1.50");
   go_to_status_list();
 }
@@ -2274,12 +2303,13 @@ static void tick_golf(void) {
   lv_timer_handler();
 }
 
-static void aim_golf(const struct golf_game *game, int aim) {
-  const int turn = ((aim - game->aim_degrees) % 360 + 540) % 360 - 180;
-  const int coarse = turn / GOLF_AIM_STEP;
-  const int fine = turn - coarse * GOLF_AIM_STEP;
-  press(coarse > 0 ? UI_KEY_RIGHT : UI_KEY_LEFT, abs(coarse));
-  press(fine > 0 ? UI_KEY_DOWN : UI_KEY_UP, abs(fine));
+static void aim_golf(const struct golf_game *game, float aim) {
+  ((struct golf_game *)game)->aim_degrees = fmodf(aim - GOLF_AIM_STEP + 360, 360);
+  press(UI_KEY_RIGHT, 1);
+}
+
+static float golf_turned(const struct golf_game *game, float from) {
+  return fmodf(game->aim_degrees - from + 360, 360);
 }
 
 static void wait_for_golf_notch(const struct golf_game *game, int notch) {
@@ -2433,7 +2463,7 @@ static void play_golf_hole(lv_display_t *display, const char *directory, int hol
     capture_after(display, directory, "57d-golf-holed", GOLF_HOLED_SHOWN_MS);
     if (golf_hole_cards_checked) expect_card_without_scroll_bar("Mini golf hole card");
     run_for(GOLF_MARKS_GONE_MS - GOLF_HOLED_SHOWN_MS);
-    expect(!ui_games_golf_marks_shown(), "golf: the trail and confetti fade before the next hole");
+    expect(!ui_games_golf_marks_shown(), "golf: the confetti goes before the next hole");
     show_golf_progress_card(display, directory, hole);
   }
   for (int ticks = 0; ticks < GOLF_TICKS_LIMIT && game->hole == hole && game->phase != GOLF_OVER;
@@ -2557,11 +2587,19 @@ static void capture_golf(lv_display_t *display, const char *directory) {
   const uint32_t objects_before = count_display_objects(display);
   press(UI_KEY_OK, 1);
   pass_game_intro();
-  const int start_aim = ui_games_golf()->aim_degrees;
+  const float start_aim = ui_games_golf()->aim_degrees;
   press(UI_KEY_LEFT, 3);
   capture_after(display, directory, "57a-golf-aiming", 1440);
-  expect(ui_games_golf()->aim_degrees == (start_aim + 345) % 360,
-    "golf: Left turns the aim 5 degrees");
+  expect(golf_turned(ui_games_golf(), start_aim) == 357, "golf: Left turns the aim 1 degree");
+  press(UI_KEY_RIGHT, 3);
+  ui_games_handle_play_held(UI_KEY_RIGHT);
+  run_for(1000);
+  ui_games_handle_play_release(UI_KEY_RIGHT);
+  const float held_aim = golf_turned(ui_games_golf(), start_aim);
+  expect(held_aim > 12 && held_aim < 40, "golf: a held Right turns the aim smoothly");
+  run_for(500);
+  expect(golf_turned(ui_games_golf(), start_aim) == held_aim,
+    "golf: the aim stops on the release");
   check_golf_power_corners(display, directory);
   check_golf_courses_centred();
   for (int hole = 0; hole < GOLF_HOLES; hole++) play_golf_hole(display, directory, hole);
@@ -2713,13 +2751,13 @@ static void steer_racer_for(int limit_ms) {
 }
 
 static void hold_racer_key(enum ui_key key) {
-  ui_games_note_press_source(1);
+  ui_games_note_press_source(1, 0);
   press(key, 1);
 }
 
 static void release_racer_key(enum ui_key key) {
   ui_games_handle_play_release(key);
-  ui_games_note_press_source(0);
+  ui_games_note_press_source(0, 0);
 }
 
 static void capture_racer_gears(lv_display_t *display, const char *directory) {
@@ -2754,6 +2792,37 @@ static void capture_racer_gears(lv_display_t *display, const char *directory) {
   expect(game->gear == 1, "racer: one more tap of Down shifts to gear 1");
 }
 
+static void step_sprite_board(void);
+
+static int racer_lanes_moved(struct racer_game *game, enum ui_key key, int held, int presses) {
+  const float from = game->target;
+  game->crash_ms = 0;
+  game->slip_ms = 0;
+  for (int i = 0; i < presses; i++) {
+    ui_games_note_press_source(1, held);
+    press(key, 1);
+    step_sprite_board();
+  }
+  ui_games_handle_play_release(key);
+  ui_games_note_press_source(0, 0);
+  return (int)lroundf((game->target - from) / RACER_LANE_WIDTH);
+}
+
+static void check_racer_hold(struct racer_game *game, const char *look) {
+  racer_lanes_moved(game, UI_KEY_LEFT, 0, RACER_LANES);
+  racer_lanes_moved(game, UI_KEY_RIGHT, 0, 1);
+  const int from_left = game->target < 0;
+  char check[96];
+  snprintf(check, sizeof check, "racer %s: one press moves one lane", look);
+  expect(from_left && racer_lanes_moved(game, UI_KEY_RIGHT, 0, 1) == 1, check);
+  snprintf(check, sizeof check, "racer %s: a held arrow moves no more lanes", look);
+  expect(!racer_lanes_moved(game, UI_KEY_RIGHT, 1, 8) && !racer_lanes_moved(game, UI_KEY_LEFT, 1, 8),
+    check);
+  snprintf(check, sizeof check, "racer %s: each quick tap moves one lane", look);
+  expect(racer_lanes_moved(game, UI_KEY_RIGHT, 0, 1) == 1 &&
+    racer_lanes_moved(game, UI_KEY_LEFT, 0, 2) == -2, check);
+}
+
 static void capture_racer(lv_display_t *display, const char *directory) {
   games_to_first_row();
   press(UI_KEY_DOWN, RACER_ROW);
@@ -2780,6 +2849,8 @@ static void capture_racer(lv_display_t *display, const char *directory) {
   stage_racer_car(racer_lane() == 1 ? 2 : 1, 60);
   drive_racer(racer_dodging, 1, 2000, "a dodge");
   capture_after(display, directory, "59c-racer-dodge", 0);
+  clear_racer_road();
+  check_racer_hold(staged_racer(), "simple");
   capture_racer_gears(display, directory);
   capture_racer_air_steer(display, directory);
   clear_racer_road();
@@ -3298,6 +3369,7 @@ static void capture_guide_past(lv_display_t *display, const char *directory) {
     "catch-up: a past programme names its catch-up site");
   ui_handle_key(UI_KEY_OK);
   capture(display, directory, "29t-guide-catch-up");
+  check_centred_qr("29t-guide-catch-up");
   expect(ui_guide_catch_up_showing() &&
     text_contains_shown(lv_screen_active(), "Scan the code with a phone camera."),
     "catch-up: OK shows the code");
@@ -3307,6 +3379,7 @@ static void capture_guide_past(lv_display_t *display, const char *directory) {
   ui_guide_catch_up_show(lv_screen_active(), "SBS World Movies",
     "The Extraordinary Voyages Of The Little Boat That Sailed Around The Whole Wide World Twice");
   capture(display, directory, "29ta-guide-catch-up-long");
+  check_centred_qr("29ta-guide-catch-up-long");
   expect(text_contains_shown(lv_screen_active(), "Demand"),
     "catch-up: a long title keeps the site's name");
   ui_guide_catch_up_show(lv_screen_active(), "SBS ONE",
@@ -3314,6 +3387,7 @@ static void capture_guide_past(lv_display_t *display, const char *directory) {
     "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9"
     "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9");
   capture(display, directory, "29tb-guide-catch-up-largest-code");
+  check_centred_qr("29tb-guide-catch-up-largest-code");
   ui_handle_key(UI_KEY_MENU);
   expect(!ui_guide_catch_up_showing(), "catch-up: Menu closes the code");
   ui_handle_key(UI_KEY_DOWN);
@@ -4072,19 +4146,58 @@ static int resolution_answer = -1;
 
 static void try_resolution(enum ui_resolution resolution) {
   tried_resolution = resolution;
-  ui_resolution_confirm_show("720p", 15);
+  ui_resolution_confirm_show("1080p", "720p", 15);
 }
 
 static void answer_resolution(int keep) {
   resolution_answer = keep;
-  if (keep) ui_set_resolution(tried_resolution, "");
+  if (keep) ui_set_resolution(tried_resolution, "1080p", "1080p");
 }
 
+#include "picture_notices.h"
 #include "picture-checks.h"
 #include "web-text-checks.h"
 
+static int times_shown(lv_obj_t *object, const char *text) {
+  if (lv_obj_has_flag(object, LV_OBJ_FLAG_HIDDEN)) return 0;
+  int times = lv_obj_check_type(object, &lv_label_class) &&
+    !strcmp(lv_label_get_text(object), text);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(object); i++) {
+    times += times_shown(lv_obj_get_child(object, (int32_t)i), text);
+  }
+  return times;
+}
+
+static void check_resolution_words(lv_display_t *display, const char *directory) {
+  ui_set_resolution(UI_RESOLUTION_720P, "720p", "1080p");
+  expect(times_shown(lv_screen_active(), "1080p") == 2,
+    "Automatic shows its format beside the 1080p row before it is chosen");
+  expect(text_starts_shown(lv_screen_active(), "The picture is 720p now. Automatic"),
+    "the page says what shows now");
+  capture(display, directory, "08rc-resolution-page-720p-chosen");
+  ui_set_resolution(UI_RESOLUTION_COUNT, "720p", "1080p");
+  expect(text_starts_shown(lv_screen_active(), "The picture is 720p now. Your TV lists 1080p too."),
+    "a box with no choice says that the TV lists a sharper picture");
+  capture(display, directory, "08rc-resolution-page-no-choice");
+  ui_set_resolution(UI_RESOLUTION_AUTOMATIC, "1080p", "1080p");
+}
+
+static void capture_picture_notices(lv_display_t *display, const char *directory) {
+  struct ui_notice notice;
+  picture_notice_offer(&notice, "720p", "1080p", 15);
+  ui_show_notice(&notice);
+  capture(display, directory, "08rh-sharper-picture-offer");
+  ui_hide_notice(UI_NOTICE_PICTURE);
+  picture_notice_restart(&notice);
+  ui_show_notice(&notice);
+  capture(display, directory, "08ri-restart-for-menus");
+  ui_hide_notice(UI_NOTICE_SHARP_MENUS);
+  ui_show_message(MENUS_SHARPER_LATER);
+  capture(display, directory, "08rj-menus-sharper-later");
+}
+
 static void capture_resolution(lv_display_t *display, const char *directory) {
-  ui_set_resolution(UI_RESOLUTION_AUTOMATIC, "1080p");
+  ui_set_resolution(UI_RESOLUTION_AUTOMATIC, "1080p", "1080p");
   ui_handle_key(UI_KEY_BACK);
   open_settings_group(SETTINGS_PICTURE_AND_SOUND);
   open_settings_row(ROW_PICTURE, "Picture");
@@ -4093,21 +4206,29 @@ static void capture_resolution(lv_display_t *display, const char *directory) {
   press(UI_KEY_OK, 1);
   expect_page_title("Resolution");
   capture(display, directory, "08rc-resolution-page");
+  check_resolution_words(display, directory);
   press(UI_KEY_DOWN, 1);
   press(UI_KEY_OK, 1);
   expect(tried_resolution == UI_RESOLUTION_1080P, "OK on 1080p tries 1080p");
+  expect(ui_message_holds_key(UI_KEY_OK), "a second press of OK does not answer at once");
+  expect(text_starts_shown(lv_screen_active(), "Showing 1080p now."),
+    "the question names the resolution");
+  expect(text_starts_shown(lv_screen_active(), "Goes back to 720p in 15 seconds if you"),
+    "the question says what happens without an answer");
   capture(display, directory, "08rd-resolution-confirm");
-  ui_resolution_confirm_show("720p", 1);
+  ui_resolution_confirm_show("1080p", "720p", 1);
   capture(display, directory, "08re-resolution-confirm-last-second");
   press(UI_KEY_OK, 1);
   expect(resolution_answer == 0, "OK on the first focus reverts");
   expect(!ui_resolution_confirm_showing(), "Answering hides the confirm");
   press(UI_KEY_OK, 1);
+  pass_key_guard();
   press(UI_KEY_LEFT, 1);
   capture(display, directory, "08rf-resolution-keep-focused");
   press(UI_KEY_OK, 1);
   expect(resolution_answer == 1, "Keep keeps the resolution");
   capture(display, directory, "08rg-resolution-kept");
+  capture_picture_notices(display, directory);
   press(UI_KEY_BACK, 1);
   check_picture_pages(display, directory);
   press(UI_KEY_BACK, 1);
@@ -4128,6 +4249,50 @@ static char removed_computer[17];
 
 static void note_computer_removed(const char *id) {
   snprintf(removed_computer, sizeof removed_computer, "%s", id);
+}
+
+static void expect_computers_note_whole(int count, int at_end) {
+  lv_obj_t *note = label_starting(lv_screen_active(), "Paired computers can");
+  lv_area_t area;
+  lv_area_t view;
+  if (!note) {
+    expect(0, "computers: the page says how to add a computer");
+    return;
+  }
+  lv_obj_get_coords(note, &area);
+  lv_obj_get_coords(lv_obj_get_parent(note), &view);
+  const int bottom = area.y2 - lv_obj_get_style_pad_bottom(note, 0);
+  const int whole = area.y1 >= view.y1 && bottom <= view.y2;
+  const int drawn = lv_obj_get_style_opa(note, 0) == LV_OPA_COVER;
+  if (whole == drawn && (whole || !at_end)) return;
+  fprintf(stderr, "FAIL: %d computers: the note is cut or missing\n", count);
+  failures++;
+}
+
+static void capture_many_computers(lv_display_t *display, const char *directory) {
+  static const int counts[] = {1, 2, 3, 4, 5, 6, UI_COMPUTERS_LIMIT};
+  struct ui_computer listed[UI_COMPUTERS_LIMIT];
+  for (int i = 0; i < UI_COMPUTERS_LIMIT; i++) {
+    snprintf(listed[i].id, sizeof listed[i].id, "%016x", i + 1);
+    snprintf(listed[i].name, sizeof listed[i].name, "Computer %d", i + 1);
+    snprintf(listed[i].detail, sizeof listed[i].detail,
+      "192.168.1.%d \xc2\xb7 Paired 17 Dec 2026", 31 + i);
+  }
+  for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
+    const int count = counts[i];
+    char name[64];
+    ui_set_computers(listed, count);
+    snprintf(name, sizeof name, "08cazc-paired-computers-%d-first", count);
+    capture(display, directory, count == UI_COMPUTERS_LIMIT
+      ? "08cazc-paired-computers-full-first" : name);
+    expect_computers_note_whole(count, count == 1);
+    press(UI_KEY_DOWN, count - 1);
+    snprintf(name, sizeof name, "08cazd-paired-computers-%d-last", count);
+    capture(display, directory, count == UI_COMPUTERS_LIMIT
+      ? "08cazd-paired-computers-full-last" : name);
+    expect_computers_note_whole(count, 1);
+    press(UI_KEY_UP, count - 1);
+  }
 }
 
 static void capture_computers(lv_display_t *display, const char *directory) {
@@ -4151,6 +4316,7 @@ static void capture_computers(lv_display_t *display, const char *directory) {
   expect_page_title("Paired computers");
   ui_set_computers(listed, 0);
   capture(display, directory, "08cazb-no-paired-computers");
+  capture_many_computers(display, directory);
   press(UI_KEY_BACK, 1);
   focus_settings_row(ROW_WIFI);
 }
@@ -4446,6 +4612,15 @@ static void capture_updates(lv_display_t *display, const char *directory) {
   ui_set_updates(&updates);
   press(UI_KEY_DOWN, 2);
   capture(display, directory, "08tb-updates-ready");
+  updates.own_version = 1;
+  snprintf(updates.current, sizeof updates.current, "0.31.0-custom");
+  snprintf(updates.source, sizeof updates.source, "github.com/example/freetvbox");
+  ui_set_updates(&updates);
+  capture(display, directory, "08tbc-updates-ready-own-version");
+  updates.own_version = 0;
+  snprintf(updates.current, sizeof updates.current, "0.31.0");
+  updates.source[0] = 0;
+  ui_set_updates(&updates);
   press(UI_KEY_DOWN, 1);
   capture(display, directory, "08tba-updates-restore-row");
   press(UI_KEY_OK, 1);
@@ -4810,7 +4985,7 @@ static void capture_settings(lv_display_t *display, const char *directory) {
     host_set_unrated_needs_pin, host_set_channel_blocked, NULL, ignore_tv_control, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
     host_set_pin_hours, host_set_unlock_minutes, NULL, NULL, NULL, NULL,
-    NULL};
+    NULL, NULL};
   handlers.search_game_pads = note_game_pad_search;
   handlers.pair_game_pad = note_game_pad_pair;
   handlers.cancel_game_pad_search = note_game_pad_cancel;
@@ -5439,7 +5614,7 @@ static void capture_imagery_settings(lv_display_t *display, const char *director
     ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control,
     ignore_tv_control, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
   ui_set_settings_handlers(&handlers);
   press(UI_KEY_BACK, 2);
   go_to_rail(RAIL_SETTINGS);
@@ -7109,6 +7284,7 @@ static void pip_build_guide(void) {
 
 static struct ui_pip_view pip_window_at(enum ui_pip_corner corner, int focused) {
   return (struct ui_pip_view){.open = 1, .corner = corner, .focused = focused,
+    .frame = UI_PIP_FRAME_DARK,
     .channel_number = PIP_SMALL};
 }
 
@@ -8287,6 +8463,7 @@ static int check_every_place_by_hand(lv_display_t *display) {
     {{SETTINGS_PICTURE_AND_SOUND, ROW_SUBTITLES_AND_AUDIO, HAND_PATH_END}, UI_PLACE_SUBTITLES},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_PICTURE, ROW_RESOLUTION}, UI_PLACE_RESOLUTION},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_PICTURE, HAND_PATH_END}, UI_PLACE_PICTURE},
+    {{SETTINGS_PICTURE_AND_SOUND, ROW_PICTURE, ROW_PIP_FOCUS_BORDER}, UI_PLACE_PIP_FOCUS_BORDER},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_SOUND, HAND_PATH_END}, UI_PLACE_SOUND},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_SOUND, ROW_SURROUND_SOUND}, UI_PLACE_SURROUND_SOUND},
     {{SETTINGS_CHANNELS, ROW_RADIO, HAND_PATH_END}, UI_PLACE_RADIO_SETTINGS},
@@ -8365,7 +8542,7 @@ static int check_voice_blocked(lv_display_t *display) {
   ui_text_field_current(&field);
   failed += expect_voice(!field.active, "leaving the keyboard closes the field");
   ui_show_home();
-  ui_resolution_confirm_show("720p", 15);
+  ui_resolution_confirm_show("1080p", "720p", 15);
   failed += expect_voice(ui_voice_blocked() == UI_VOICE_BLOCK_QUESTION,
     "the resolution check blocks voice");
   ui_resolution_confirm_hide();
@@ -8760,7 +8937,7 @@ static int check_screensaver_never(void) {
   failed += expect_no_screensaver_after_idle("no screensaver over the update question");
   press(UI_KEY_RIGHT, 1);
   press(UI_KEY_OK, 1);
-  ui_resolution_confirm_show("1080p", 15);
+  ui_resolution_confirm_show("720p", "1080p", 15);
   failed += expect_no_screensaver_after_idle("no screensaver over the resolution question");
   ui_resolution_confirm_hide();
   ui_screensaver_start();
@@ -9451,6 +9628,22 @@ static void capture_standby_settings(lv_display_t *display, const char *director
   expect(text_shown(lv_screen_active(), "Go to standby when the TV turns off"),
     "Standby with the TV lists the On choice");
   capture(display, directory, "45mb-standby-with-the-tv");
+  struct ui_status control_down = sample_status();
+  control_down.sensors.cec_down_seconds = 17 * 60;
+  ui_update(&control_down);
+  expect(text_starts_shown(lv_screen_active(), "HDMI control has not worked for 17 minutes"),
+    "Standby with the TV tells that HDMI control is down");
+  capture(display, directory, "45mc-hdmi-control-down");
+  press(UI_KEY_BACK, 1);
+  open_settings_row(ROW_TV_POWER, "TV power");
+  expect(text_starts_shown(lv_screen_active(), "HDMI control has not worked for 17 minutes"),
+    "TV power tells that HDMI control is down");
+  press(UI_KEY_BACK, 1);
+  open_settings_row(ROW_STANDBY_WITH_TV, "Standby with the TV");
+  const struct ui_status control_up = sample_status();
+  ui_update(&control_up);
+  expect(text_starts_shown(lv_screen_active(), "Recordings continue in standby"),
+    "The usual note is back after HDMI control works");
   press(UI_KEY_DOWN, 1);
   press(UI_KEY_OK, 1);
   expect_page_title("Power");
@@ -11090,7 +11283,7 @@ static const struct golf_hole golf_element_hole = {
   .water = {{560, 255, 130, 90}},
   .slopes = {{GOLF_RAMP, {735, 250, 170, 100}, {0, 0}, 0, 0.15f, 0},
     {GOLF_MOUND, {0, 0, 0, 0}, {540, 500}, 70, 0.15f, 0}},
-  .tunnels = {{{340, 500}, {780, 500}, 0, 6, 600}},
+  .tunnels = {{{340, 500}, {780, 500}, 0, 6, 11, 600}},
 };
 
 static const struct golf_hole golf_empty_hole = {.par = 3, .tee = {500, 300}, .cup = {600, 300}};
@@ -12277,19 +12470,60 @@ static void soak_fill_caption_caches(lv_display_t *display) {
   }
 }
 
-static void soak_build_hidden_channels_page(lv_display_t *display) {
-  ui_open_place(UI_PLACE_CHANNELS);
-  expect_page_title("Channels");
-  open_settings_row(ROW_HIDE_CHANNELS, "Hide channels");
+struct soak_list_page {
+  enum ui_place place;
+  int row;
+  const char *title;
+};
+
+static uint32_t soak_visit_list_page(lv_display_t *display, const struct soak_list_page *page) {
+  ui_open_place(page->place);
+  if (page->place == UI_PLACE_SYSTEM) open_settings_row(ROW_PARENTAL, "Parental controls");
+  open_settings_row(page->row, page->title);
   settle(display);
-  const uint32_t first_visit = count_display_objects(display);
-  press(UI_KEY_BACK, 1);
-  open_settings_row(ROW_HIDE_CHANNELS, "Hide channels");
-  settle(display);
-  const uint32_t second_visit = count_display_objects(display);
-  printf("SOAK HIDE CHANNELS OBJECTS FIRST=%u SECOND=%u\n", first_visit, second_visit);
-  expect(first_visit == second_visit, "soak: reopening Hide channels builds no new objects");
+  const uint32_t objects = count_display_objects(display);
   ui_show_home();
+  return objects;
+}
+
+static void soak_build_list_pages(lv_display_t *display) {
+  static const struct soak_list_page pages[] = {
+    {UI_PLACE_CHANNELS, ROW_HIDE_CHANNELS, "Hide channels"},
+    {UI_PLACE_SYSTEM, ROW_BLOCKED_CHANNELS, "Blocked channels"},
+    {UI_PLACE_KIDS_SETTINGS, 1, "Channels"},
+    {UI_PLACE_KIDS_SETTINGS, 2, "Recordings"},
+    {UI_PLACE_KIDS_SETTINGS, 3, "Games"},
+  };
+  const int count = (int)(sizeof pages / sizeof pages[0]);
+  uint32_t first_visits[sizeof pages / sizeof pages[0]];
+  for (int i = 0; i < count; i++) first_visits[i] = soak_visit_list_page(display, &pages[i]);
+  const uint32_t built = soak_visit_list_page(display, &pages[count - 1]);
+  for (int visit = 0; visit < SOAK_REOPENED_VISITS; visit++) {
+    for (int i = 0; i < count; i++) soak_visit_list_page(display, &pages[i]);
+  }
+  const uint32_t reopened = soak_visit_list_page(display, &pages[count - 1]);
+  for (int i = 0; i < count; i++) printf("SOAK LIST PAGE=%d OBJECTS=%u\n", i, first_visits[i]);
+  printf("SOAK LIST PAGES OBJECTS BUILT=%u REOPENED=%u\n", built, reopened);
+  expect(reopened == built, "soak: reopening the list pages builds no new objects");
+}
+
+static void ignore_pin(int passed);
+
+static uint32_t soak_visit_pin_screen(lv_display_t *display) {
+  ui_pin_open(UI_PIN_OPEN_SETTINGS, ignore_pin);
+  settle(display);
+  const uint32_t objects = count_display_objects(display);
+  press(UI_KEY_BACK, 1);
+  expect(!ui_pin_showing(), "soak: Back closes the PIN screen");
+  return objects;
+}
+
+static void soak_build_pin_screen(lv_display_t *display) {
+  const uint32_t built = soak_visit_pin_screen(display);
+  uint32_t reopened = built;
+  for (int i = 0; i < SOAK_REOPENED_VISITS; i++) reopened = soak_visit_pin_screen(display);
+  printf("SOAK PIN SCREEN OBJECTS BUILT=%u REOPENED=%u\n", built, reopened);
+  expect(reopened == built, "soak: reopening the PIN screen builds no new objects");
 }
 
 static void soak_fill_font_caches(lv_display_t *display) {
@@ -12361,7 +12595,8 @@ static int run_soak(lv_display_t *display, int presses, uint32_t seed) {
   soak_fill_caption_caches(display);
   soak_fill_font_caches(display);
   soak_load_game_thumb();
-  soak_build_hidden_channels_page(display);
+  soak_build_list_pages(display);
+  soak_build_pin_screen(display);
   soak_build_four_three_previews(display);
   const struct soak_sample start = soak_sample(display);
   soak_walk(display, SOAK_WARM_UP_PRESSES, 0);
@@ -14529,33 +14764,40 @@ static void check_weak_channels(lv_display_t *display, const char *directory) {
   ui_update(&status);
   capture(display, directory, "weak-0-scan-moved");
   expect(text_starts_shown(lv_screen_active(),
-    "Scan finished. 22 channels switched to a stronger signal."),
+    "22 channels switched to a stronger signal."),
     "scan: the result counts the channels on a stronger signal");
   status.channel_scan.channels_moved = 0;
   status.channel_scan.weak_count = 0;
   snprintf(status.channel_scan.still_break_up, sizeof status.channel_scan.still_break_up, "7");
   ui_update(&status);
   capture(display, directory, "weak-0b-scan-no-better");
-  expect(text_starts_shown(lv_screen_active(),
-    "Scan finished. No new channels. No stronger signal found for 7."),
+  expect(text_starts_shown(lv_screen_active(), "No new"), "scan: no new channels");
+  expect(text_starts_shown(lv_screen_active(), "No stronger signal found for 7."),
     "scan: the result names a channel that still breaks up");
   status.channel_scan.not_compared = 1;
   ui_update(&status);
   capture(display, directory, "weak-0c-scan-not-compared");
-  expect(text_starts_shown(lv_screen_active(), "Scan finished. No new channels. Not all signals "
-    "were compared. Scan"),
+  expect(text_starts_shown(lv_screen_active(), "Not all signals were compared. Scan"),
     "scan: a comparison that stopped early never says that there is no stronger signal");
   status.channel_scan.still_break_up[0] = 0;
   ui_update(&status);
   expect(text_starts_shown(lv_screen_active(),
-    "Scan finished. No new channels. Not all signals were compared. Scan"),
+    "Not all signals were compared. Scan"),
     "scan: a comparison that stopped early says to scan again");
   status = weak_scan_status();
   ui_update(&status);
   capture(display, directory, "weak-1-scan-result");
-  expect(text_starts_shown(lv_screen_active(),
-    "Scan finished. 2 new channels. 2 weak channel groups were"),
+  expect(text_starts_shown(lv_screen_active(), "2 new"), "weak: the result is the title");
+  expect(text_starts_shown(lv_screen_active(), "2 weak channel groups were"),
     "weak: the scan result counts the skipped groups");
+  status.channel_scan.faint_added = 1;
+  ui_update(&status);
+  capture(display, directory, "weak-1b-added-and-skipped");
+  expect(text_starts_shown(lv_screen_active(),
+    "1 new channel group has a"),
+    "weak: the scan result says when a new group has a weak signal");
+  status.channel_scan.faint_added = 0;
+  ui_update(&status);
   press(UI_KEY_YELLOW, 1);
   capture(display, directory, "weak-2-page");
   press(UI_KEY_GREEN, 1);
@@ -14577,6 +14819,10 @@ static void check_weak_channels(lv_display_t *display, const char *directory) {
   capture_after(display, directory, "weak-5-fixed", 400);
   expect(text_starts_shown(lv_screen_active(), "SBS: strong signal \xc2\xb7 4"),
     "weak: a fixed group shows how many channels it added");
+  show_weak_result(&fixed, UI_WEAK_CLEAN_NOW, "SBS", 4);
+  capture_after(display, directory, "weak-5b-clean", 400);
+  expect(text_starts_shown(lv_screen_active(), "SBS added. The"),
+    "weak: a clean weak group is added with a warning");
   run_for(6000);
   weak_asked_hz = 0;
   press(UI_KEY_YELLOW, 1);
@@ -14604,7 +14850,8 @@ static void check_weak_channels(lv_display_t *display, const char *directory) {
   run_for(6000);
   expect(text_starts_shown(lv_screen_active(), "Scan now"),
     "weak: an empty list returns to the scan page");
-  expect(text_starts_shown(lv_screen_active(), "Scan finished. 2 new"),
+  expect(text_starts_shown(lv_screen_active(), "2 new") &&
+    !text_starts_shown(lv_screen_active(), "2 weak"),
     "weak: the skipped count goes when the list is empty");
 }
 
@@ -15313,9 +15560,26 @@ static unsigned char *host_read_art(const char *name, size_t *size);
 static int host_art_ready(void);
 static int host_art_present(void);
 static void note_playing_game(int game);
+static int host_holds_decode(void);
 static int env_is(const char *name, const char *value);
+static int art_waits_for_entrance;
+static char art_cache_directory[512];
+static int host_may_build(void);
 static const struct game_art_source host_art_source = {host_decode_jpeg, host_read_art,
-  host_art_ready, host_art_present};
+  host_art_ready, host_art_present, host_holds_decode, art_cache_directory, host_may_build, ui_game_cover_size, NULL, 0};
+
+static void start_host_art(void) {
+  static int started;
+  if (!started) started = !game_art_start(&host_art_source);
+}
+
+static int host_may_build(void) {
+  return !ui_game_playing();
+}
+
+static int host_holds_decode(void) {
+  return art_waits_for_entrance && ui_game_cover_holds_decode();
+}
 
 static int host_decode_jpeg(const unsigned char *jpeg, size_t size, struct picture *out) {
   const struct timespec pause = {0, 1000000};
@@ -15846,9 +16110,8 @@ static void check_game_options(lv_display_t *display, const char *directory) {
 
 static void check_cover_prompt(void) {
   ui_games_play_built_in(1);
-  run_for(400);
   wait_for_art();
-  run_for(500);
+  run_for(900);
   expect(ui_game_intro_prompt_opa() == LV_OPA_TRANSP,
     "game intro: the prompt waits for the entrance");
   run_for(900);
@@ -15872,12 +16135,13 @@ static void check_cover_wait(void) {
   ui_games_play_built_in(0);
   press(UI_KEY_OK, 1);
   press(UI_KEY_TEXT, 1);
-  run_for(1900);
+  run_for(COVER_WAIT_MS - 100);
   expect(ui_games_intro_open() && !ui_game_intro_showing() && !ui_game_scene() &&
-    !art_music_starts, "game intro: keys other than Back do nothing while the cover decodes");
-  run_for(200);
+    ui_game_load_chips_shown() == BRAND_CHIP_COUNT && !art_music_starts,
+    "game intro: keys other than Back do nothing while the cover decodes");
+  run_for(COVER_POP_OUT_MS);
   expect(ui_game_intro_plain() && !ui_game_intro_art_opa() && !ui_game_scene() &&
-    art_music_starts == 1, "game intro: a cover not ready after 2 s opens the plain cover");
+    art_music_starts == 1, "game intro: a cover not ready after 4 s opens the plain cover");
   press(UI_KEY_OK, 1);
   expect(ui_game_intro_plain() && !ui_game_scene(),
     "game intro: the plain cover ignores OK for its first 300 ms");
@@ -15885,7 +16149,7 @@ static void check_cover_wait(void) {
   wait_for_art();
   run_for(COVER_WAIT_MS);
   expect(ui_game_intro_plain() && !ui_game_scene() && game_art_bytes_held() == play_bytes,
-    "game art: a cover that arrives after 2 s is freed and the plain cover stays");
+    "game art: a cover that arrives after 4 s is freed and the plain cover stays");
   run_for(COVER_OK_GUARD_MS);
   press(UI_KEY_OK, 1);
   expect(!ui_games_intro_open() && ui_game_scene() && ui_games_tile_shown() &&
@@ -15929,7 +16193,7 @@ static void check_cover_wait_under_overlays(void) {
     ui_games_play_built_in(0);
     run_for(500);
     if (overlay != 2) show_cover_overlay(overlay);
-    run_for(COVER_WAIT_MS);
+    run_for(COVER_WAIT_MS + COVER_POP_OUT_MS);
     if (overlay == 2) show_cover_overlay(overlay);
     char what[128];
     snprintf(what, sizeof what, "game intro: the plain cover opens under %s and starts nothing",
@@ -15987,9 +16251,9 @@ static void check_failed_cover_keeps_play_art(void) {
 static void check_late_cover_keeps_play_art(void) {
   __atomic_store_n(&art_decoder_held, 1, __ATOMIC_RELEASE);
   ui_games_play_built_in(4);
-  run_for(COVER_WAIT_MS + 100);
+  run_for(COVER_WAIT_MS + COVER_POP_OUT_MS);
   expect(ui_game_intro_plain() && !ui_game_scene(),
-    "game art: Mini golf opens the plain cover after the 2 s wait");
+    "game art: Mini golf opens the plain cover after the 4 s wait");
   __atomic_store_n(&art_decoder_held, 0, __ATOMIC_RELEASE);
   wait_for_art();
   run_for(COVER_OK_GUARD_MS);
@@ -16022,7 +16286,7 @@ static void check_closed_cover_decode(void) {
   __atomic_store_n(&art_decoder_held, 1, __ATOMIC_RELEASE);
   __atomic_store_n(&cover_layer_reads, 0, __ATOMIC_RELEASE);
   ui_games_play_built_in(2);
-  run_for(COVER_WAIT_MS);
+  run_for(COVER_WAIT_MS + COVER_POP_OUT_MS);
   __atomic_store_n(&art_decoder_held, 0, __ATOMIC_RELEASE);
   wait_for_art();
   run_for(COVER_OK_GUARD_MS);
@@ -16060,6 +16324,7 @@ static void check_watch_closes_cover(void) {
 static void check_cover_scene(void) {
   ui_games_play_built_in(4);
   wait_for_art();
+  run_for(1100);
   const char *scene = ui_animation_scene();
   expect(scene && !strcmp(scene, "cover"), "game intro: the open cover is the \"cover\" frame scene");
   run_for(COVER_OK_GUARD_MS);
@@ -16331,7 +16596,6 @@ static void report_cover_cost(lv_display_t *display, int game, const char *phase
 
 static void measure_cover_cost(lv_display_t *display, int game) {
   ui_games_play_built_in(game);
-  run_for(100);
   wait_for_art();
   report_cover_cost(display, game, "entrance", 1000);
   run_for(500);
@@ -16384,7 +16648,7 @@ static int capture_golf_field(lv_display_t *display, const char *directory) {
     note_deleted_game, note_cleared_game, ignore_game_sound, ignore_game_pause,
     game_art_load, game_art_drop, NULL, NULL, NULL};
   ui_set_games_handlers(&handlers);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   ui_games_play_built_in(4);
@@ -16751,7 +17015,7 @@ static int capture_runner_art(lv_display_t *display, const char *directory) {
     note_deleted_game, note_cleared_game, ignore_game_sound, ignore_game_pause,
     game_art_load, game_art_drop, NULL, NULL, NULL};
   ui_set_games_handlers(&handlers);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   __atomic_store_n(&art_skips_runner, !with_art, __ATOMIC_RELEASE);
@@ -16834,6 +17098,16 @@ static void open_game_with_art(int game) {
   }
   wait_for_art();
   run_for(200);
+}
+
+static void play_again_from_card(void) {
+  press(UI_KEY_OK, 1);
+  wait_for_art();
+  run_for(COVER_OK_GUARD_MS);
+  expect(ui_games_intro_open(), "play again: OK on the end card opens the intro");
+  press(UI_KEY_OK, 1);
+  wait_for_art();
+  run_for(300);
 }
 
 static void close_game_with_art(void) {
@@ -17092,7 +17366,7 @@ static int capture_hud_marks(lv_display_t *display, const char *directory) {
     note_deleted_game, note_cleared_game, ignore_game_sound, ignore_game_pause,
     with_art ? game_art_load : NULL, with_art ? game_art_drop : NULL, NULL, NULL, NULL};
   ui_set_games_handlers(&handlers);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   capture_snake_hud(display, directory, look);
@@ -17152,7 +17426,7 @@ static int capture_runner_shield_marks(lv_display_t *display, const char *direct
     note_deleted_game, note_cleared_game, ignore_game_sound, ignore_game_pause,
     game_art_load, game_art_drop, NULL, NULL, NULL};
   ui_set_games_handlers(&handlers);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   __atomic_store_n(&art_skips_runner, !with_art, __ATOMIC_RELEASE);
@@ -17376,7 +17650,7 @@ static void capture_hud_shots(lv_display_t *display, const char *directory) {
   reset_game_choices();
 }
 
-static int capture_games_art(lv_display_t *display, const char *directory) {
+static void use_games_with_art(const char *directory) {
   art_work_directory = directory;
   const struct ui_games_handlers handlers = {ignore_game_file, ignore_game_pause,
     ignore_game_action, ignore_game_action, ignore_game_key, ignore_game_best, ignore_game_sound,
@@ -17385,7 +17659,11 @@ static int capture_games_art(lv_display_t *display, const char *directory) {
   ui_set_games_handlers(&handlers);
   ui_set_settings_handlers(&(struct ui_settings_handlers){.set_game_choices = note_game_choices,
     .play_game = note_playing_game});
-  game_art_start(&host_art_source);
+  start_host_art();
+}
+
+static int capture_games_art(lv_display_t *display, const char *directory) {
+  use_games_with_art(directory);
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   if (getenv("FREETVBOX_MODE_THUMBS")) return capture_mode_thumbs(display, directory);
@@ -18773,7 +19051,7 @@ static int capture_end_screens(lv_display_t *display, const char *directory, con
     game_art_load, game_art_drop, NULL, NULL, NULL};
   art_work_directory = directory;
   ui_set_games_handlers(&handlers);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   set_game_over_bests();
   go_to_rail(RAIL_RECORDINGS);
@@ -18858,12 +19136,13 @@ static void release_sprite_board_ready(void) {
   ui_games_board_frame_ready();
 }
 
-static void sprite_key(enum ui_key key, int released, int sends_release) {
+static void sprite_key(enum ui_key key, enum ui_board_key_change change, int sends_release) {
   const int code = key == UI_KEY_OK ? GAME_BOARD_KEY_OK : key == UI_KEY_LEFT ? GAME_BOARD_KEY_LEFT
     : key == UI_KEY_RIGHT ? GAME_BOARD_KEY_RIGHT : key == UI_KEY_UP ? GAME_BOARD_KEY_UP
     : key == UI_KEY_DOWN ? GAME_BOARD_KEY_DOWN : -1;
   if (code < 0) return;
-  const uint32_t flags = (released ? GAME_BOARD_KEY_RELEASED : 0) |
+  const uint32_t flags = (change == UI_BOARD_KEY_RELEASED ? GAME_BOARD_KEY_RELEASED : 0) |
+    (change == UI_BOARD_KEY_HELD ? GAME_BOARD_KEY_HELD : 0) |
     (sends_release ? GAME_BOARD_KEY_SENDS_RELEASE : 0);
   sprite_board.keys[sprite_board.keys_written++ % SPRITE_BOARD_EVENTS] = (uint32_t)code | flags;
 }
@@ -19017,11 +19296,10 @@ static int capture_runner_sprites(lv_display_t *display, const char *directory) 
   expect(run_until_runner_over(), "runner sprites: the run ends when the lives are gone");
   run_for(1500);
   capture_sprite_board(display, directory, "runner-sprites-game-over");
-  const int starts = sprite_board.starts;
   press(UI_KEY_OK, 1);
   run_for(300);
-  expect(ui_game_board_showing() && sprite_board.starts == starts + 1 &&
-    !runner_board_game()->over, "runner sprites: OK plays again in the same board");
+  expect(ui_game_board_showing() && sprite_board.starts == 1 &&
+    !runner_board_game()->over, "runner sprites: OK plays again in a new board");
   press(UI_KEY_OK, 1);
   run_sprite_board_for(1000, 1);
   press(UI_KEY_BACK, 1);
@@ -19034,8 +19312,8 @@ static int capture_runner_sprites(lv_display_t *display, const char *directory) 
   capture_sprite_board(display, directory, "runner-sprites-failed");
   ui_games_play_built_in(0);
   run_for(500);
-  expect(ui_game_playing() && !ui_game_board_showing(),
-    "runner sprites: Snake plays on LVGL after the sprite Runner");
+  expect(ui_game_playing() && ui_game_board_showing(),
+    "runner sprites: Snake plays in its own board after the failed Runner board");
   capture_sprite_board(display, directory, "runner-sprites-then-snake");
   press(UI_KEY_EXIT, 1);
   run_for(300);
@@ -19140,6 +19418,7 @@ static int capture_racer_sprites(lv_display_t *display, const char *directory) {
   expect(ui_games_racer()->distance == racer_board_game()->distance &&
     ui_games_racer()->distance > 0, "racer sprites: the header follows the board distance");
   capture_sprite_board(display, directory, "racer-sprites-play");
+  check_racer_hold(racer_board_stage(), "detailed");
   check_racer_board_keys();
   hold_racer_key(UI_KEY_UP);
   steer_racer_board_for(200);
@@ -19161,12 +19440,11 @@ static int capture_racer_sprites(lv_display_t *display, const char *directory) {
   expect(!scene_holds_lists(ui_animation_scene()),
     "racer sprites: the end card lets the lists rebuild");
   capture_sprite_board(display, directory, "racer-sprites-game-over");
-  const int starts = sprite_board.starts;
   run_for(1000);
   press(UI_KEY_OK, 1);
   run_for(300);
-  expect(ui_game_board_showing() && sprite_board.starts == starts + 1 &&
-    !racer_board_game()->over, "racer sprites: OK plays again in the same board");
+  expect(ui_game_board_showing() && sprite_board.starts == 1 &&
+    !racer_board_game()->over, "racer sprites: OK plays again in a new board");
   press(UI_KEY_EXIT, 1);
   run_for(300);
   expect(!ui_game_playing() && !sprite_board.running, "racer sprites: Exit ends the board");
@@ -19229,7 +19507,7 @@ static int capture_racer_v2(lv_display_t *display, const char *directory) {
     note_deleted_game, note_cleared_game, ignore_game_sound, ignore_game_pause,
     game_art_load, game_art_drop, NULL, NULL, NULL};
   ui_set_games_handlers(&handlers);
-  game_art_start(&host_art_source);
+  start_host_art();
   const struct ui_board_handlers board = {sprite_start, sprite_key, sprite_state, sprite_event,
     sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
   if (!lvgl) ui_set_board_handlers(&board);
@@ -19459,7 +19737,7 @@ static int capture_tennis_sprites(lv_display_t *display, const char *directory) 
     sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
   ui_set_board_handlers(&board);
   art_work_directory = directory;
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   ui_games_play_built_in(TENNIS_SPRITES_GAME);
@@ -19498,13 +19776,12 @@ static int capture_tennis_sprites(lv_display_t *display, const char *directory) 
   expect(ui_games_tennis()->over && !ui_game_board_showing(),
     "tennis sprites: a lost match ends the run");
   capture_sprite_board(display, directory, "tennis-sprites-game-over");
-  const int starts = sprite_board.starts;
   run_for(1000);
-  press(UI_KEY_OK, 1);
+  play_again_from_card();
   run_tennis_board_for(300, 1);
-  expect(ui_game_board_showing() && sprite_board.starts == starts + 1 &&
+  expect(ui_game_board_showing() && sprite_board.starts == 1 &&
     tennis_board_game_match() == 1 && ui_games_tennis()->match == 1,
-    "tennis sprites: OK plays again from match 1 in the same board");
+    "tennis sprites: OK on the end card, then on the intro, plays again from match 1");
   press(UI_KEY_EXIT, 1);
   run_for(300);
   expect(!ui_game_playing() && !sprite_board.running, "tennis sprites: Exit ends the board");
@@ -19615,7 +19892,7 @@ static int capture_game_load(lv_display_t *display, const char *directory) {
     sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
   ui_set_board_handlers(&board);
   art_work_directory = directory;
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   check_game_load(display, directory, TENNIS_SPRITES_GAME);
@@ -19680,17 +19957,47 @@ static void step_golf_board_until_card(void) {
   }
 }
 
+#define GOLF_ARROW_HELD_MS 1200
+#define GOLF_ARROW_SHOT_MS 200
+
 static void check_golf_board_keys(void) {
-  const int aim = golf_board_game()->aim_degrees;
+  const float aim = golf_board_game()->aim_degrees;
   press(UI_KEY_RIGHT, 1);
   step_golf_board_for(SPRITE_REFRESH_MS);
-  expect(golf_board_game()->aim_degrees == (aim + GOLF_AIM_STEP) % 360 &&
+  expect(golf_turned(golf_board_game(), aim) == GOLF_AIM_STEP &&
     ui_games_golf()->aim_degrees == golf_board_game()->aim_degrees,
     "golf sprites: Right turns the aim in the child and the UI copy follows");
   press(UI_KEY_DOWN, 1);
   step_golf_board_for(SPRITE_REFRESH_MS);
-  expect(golf_board_game()->aim_degrees == (aim + GOLF_AIM_STEP + GOLF_AIM_FINE_STEP) % 360,
+  expect(golf_turned(golf_board_game(), aim) == GOLF_AIM_STEP + GOLF_AIM_FINE_STEP,
     "golf sprites: Down turns the aim one fine step");
+}
+
+static void hold_golf_arrow(lv_display_t *display, const char *directory) {
+  const float aim = golf_board_game()->aim_degrees;
+  press(UI_KEY_RIGHT, 1);
+  expect(ui_games_handle_play_held(UI_KEY_RIGHT), "golf sprites: the game takes a held arrow");
+  expect(!ui_games_handle_play_held(UI_KEY_VOLUME_UP),
+    "golf sprites: the volume keys still repeat for the TV");
+  float largest = 0;
+  for (int at = 0; at < GOLF_ARROW_HELD_MS; at += SPRITE_REFRESH_MS) {
+    const float before = golf_board_game()->aim_degrees;
+    step_golf_board_for(SPRITE_REFRESH_MS);
+    const float moved = golf_turned(golf_board_game(), before);
+    if (at) largest = LV_MAX(largest, moved);
+    if (at % GOLF_ARROW_SHOT_MS) continue;
+    char name[48];
+    snprintf(name, sizeof name, "golf-sprites-aim-held-%04d", at);
+    capture_sprite_board(display, directory, name);
+  }
+  const float turned = golf_turned(golf_board_game(), aim);
+  expect(turned > 25 && turned < 60 && largest <= 3.25f,
+    "golf sprites: a held Right turns the aim smoothly");
+  ui_games_handle_play_release(UI_KEY_RIGHT);
+  step_golf_board_for(SPRITE_REFRESH_MS);
+  const float stopped = golf_board_game()->aim_degrees;
+  step_golf_board_for(500);
+  expect(golf_board_game()->aim_degrees == stopped, "golf sprites: the aim stops on the release");
 }
 
 static void use_golf_sprite_art(const char *directory) {
@@ -19703,7 +20010,7 @@ static void use_golf_sprite_art(const char *directory) {
     sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
   ui_set_board_handlers(&board);
   art_work_directory = directory;
-  game_art_start(&host_art_source);
+  start_host_art();
 }
 
 static void check_golf_board_state_guard(void) {
@@ -19719,6 +20026,151 @@ static void check_golf_board_state_guard(void) {
   run_for(SPRITE_REFRESH_MS);
 }
 
+struct power_board {
+  uint32_t refresh;
+  uint32_t state_refresh;
+  uint32_t state_keys;
+  int in_child;
+  struct golf_game state;
+};
+
+static struct power_board power_board;
+static const int power_gaps[] = {1, 1, 1, 2, 1, 1, 3, 1, 1, 1, 1, 2};
+static const int power_child_first[] = {0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 0};
+#define POWER_GAP_COUNT (sizeof power_gaps / sizeof power_gaps[0])
+#define POWER_ORDER_COUNT (sizeof power_child_first / sizeof power_child_first[0])
+#define POWER_REFRESHES 400
+#define POWER_HITS 24
+
+static int power_refresh(uint32_t *count) {
+  *count = power_board.refresh;
+  return 1;
+}
+
+static int power_state(void *out, size_t size) {
+  if (size != sizeof power_board.state) return 0;
+  memcpy(out, &power_board.state, size);
+  return 1;
+}
+
+static void power_timing(struct ui_board_timing *timing) {
+  timing->refreshes = (int)(power_board.refresh - power_board.state_refresh);
+  timing->keys_waiting = (int)(sprite_board.keys_written - power_board.state_keys);
+}
+
+static void step_power_child(int refreshes) {
+  while (sprite_board.keys_read != sprite_board.keys_written) {
+    sprite_board.game->key(sprite_board.keys[sprite_board.keys_read++ % SPRITE_BOARD_EVENTS]);
+  }
+  if (refreshes) golf_board_advance(refreshes * SPRITE_REFRESH_MS);
+  power_board.state = *golf_board_game();
+  power_board.state_refresh = power_board.refresh;
+  power_board.state_keys = sprite_board.keys_read;
+}
+
+static void pass_power_refresh(int refresh_index) {
+  const int refreshes = power_gaps[(size_t)refresh_index % POWER_GAP_COUNT];
+  const int child_first = power_child_first[(size_t)refresh_index % POWER_ORDER_COUNT];
+  power_board.refresh += (uint32_t)refreshes;
+  if (power_board.in_child && child_first) step_power_child(refreshes);
+  fake_ms += (uint32_t)(refreshes * SPRITE_REFRESH_MS);
+  lv_timer_handler();
+  if (power_board.in_child && !child_first) step_power_child(refreshes);
+}
+
+static float power_drawn(void) {
+  lv_area_t mark;
+  lv_area_t fill;
+  lv_obj_update_layout(ui_games_golf_power_mark());
+  lv_obj_get_coords(ui_games_golf_power_mark(), &mark);
+  lv_obj_get_coords(ui_games_golf_power_fill(), &fill);
+  return (float)(fill.y2 + 1 - (mark.y1 + lv_area_get_height(&mark) / 2));
+}
+
+static void start_power_hole(void) {
+  if (!power_board.in_child) return;
+  golf_board_stage()->strokes[0] = 0;
+  golf_board_start_hole(0);
+  step_power_child(0);
+}
+
+static void check_golf_power_motion(const char *look) {
+  start_power_hole();
+  pass_power_refresh(0);
+  const float height = (float)ui_px(373);
+  const float per_refresh = height * 2 * SPRITE_REFRESH_MS / GOLF_POWER_MS;
+  const struct golf_game *shown = ui_games_golf();
+  int power_ms = -1;
+  float worst = 0;
+  float longest = 0;
+  float before = power_drawn();
+  for (int i = 1; i < POWER_REFRESHES; i++) {
+    const int gap = power_gaps[(size_t)i % POWER_GAP_COUNT];
+    pass_power_refresh(i);
+    const float drawn = power_drawn();
+    const struct golf_game *now = power_board.in_child ? golf_board_game() : shown;
+    if (power_ms < 0) before = drawn;
+    if (power_ms >= 0) power_ms = (power_ms + gap * SPRITE_REFRESH_MS) % GOLF_POWER_MS;
+    else power_ms = now->power_ms;
+    worst = LV_MAX(worst, fabsf(drawn - height * golf_power_level(power_ms)));
+    longest = LV_MAX(longest, fabsf(drawn - before) / (float)gap);
+    before = drawn;
+  }
+  printf("GOLF POWER LOOK=%s HEIGHT=%.0f PER_REFRESH=%.2f OFF_MOST=%.2f STEP_MOST=%.2f\n", look,
+    (double)height, (double)per_refresh, (double)worst, (double)longest);
+  char check[96];
+  snprintf(check, sizeof check, "golf %s: the power bar follows the time of each refresh", look);
+  expect(worst <= 1.0f, check);
+  snprintf(check, sizeof check, "golf %s: no step of the bar is longer than its speed", look);
+  expect(longest <= per_refresh + 1.0f, check);
+}
+
+static void check_golf_power_hits(void) {
+  int held = 1;
+  int counted = 1;
+  for (int hit = 0; hit < POWER_HITS; hit++) {
+    start_power_hole();
+    const int waits = 5 + hit * 7 % 71;
+    for (int i = 0; i < waits; i++) pass_power_refresh(i + hit);
+    const float before = power_drawn();
+    if (before < 1) continue;
+    press(UI_KEY_OK, 1);
+    for (int i = 0; i < 4; i++) {
+      pass_power_refresh(waits + hit + i);
+      held = held && power_drawn() == before;
+    }
+    const float used = (float)ui_px(373) * golf_power(golf_board_game());
+    counted = counted && golf_board_game()->strokes[0] == 1 && fabsf(used - before) <= 1.0f;
+  }
+  expect(held, "golf sprites: the power bar stops where it was at the press");
+  expect(counted, "golf sprites: the hit uses the power that the bar shows");
+}
+
+static void check_golf_power_in_child(void) {
+  const struct ui_board_handlers board = {sprite_start, sprite_key, power_state, sprite_event,
+    sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
+  power_board = (struct power_board){.refresh = 100, .in_child = 1};
+  ui_set_board_handlers(&board);
+  ui_set_board_timing(power_timing);
+  ui_set_game_refresh(power_refresh);
+  check_golf_power_motion("detailed");
+  check_golf_power_hits();
+  start_power_hole();
+  ui_set_board_timing(NULL);
+  ui_set_game_refresh(NULL);
+}
+
+static void check_golf_power_on_lvgl(void) {
+  ui_set_board_handlers(&(struct ui_board_handlers){0});
+  open_game_with_art(GOLF_SPRITES_GAME);
+  power_board = (struct power_board){.refresh = 100};
+  ui_set_game_refresh(power_refresh);
+  check_golf_power_motion("simple");
+  ui_set_game_refresh(NULL);
+  press(UI_KEY_EXIT, 1);
+  run_for(300);
+}
+
 static int capture_golf_sprites(lv_display_t *display, const char *directory) {
   use_golf_sprite_art(directory);
   ui_set_games_menu(1);
@@ -19730,7 +20182,11 @@ static int capture_golf_sprites(lv_display_t *display, const char *directory) {
   step_golf_board_for(500);
   capture_sprite_board(display, directory, "golf-sprites-aim");
   check_golf_board_keys();
+  hold_golf_arrow(display, directory);
   check_golf_board_state_guard();
+  check_golf_power_in_child();
+  use_golf_sprite_art(directory);
+  step_golf_board_for(100);
   play_golf_board_hole(0);
   expect(ui_games_golf()->strokes[0] == golf_board_game()->strokes[0] &&
     golf_board_game()->strokes[0] > 0, "golf sprites: the header copy counts the strokes");
@@ -19761,16 +20217,15 @@ static int capture_golf_sprites(lv_display_t *display, const char *directory) {
   run_for(1500);
   capture_sprite_board(display, directory, "golf-sprites-game-over");
   expect(!ui_game_board_showing(), "golf sprites: the end card replaces the board");
-  const int starts = sprite_board.starts;
   run_for(1000);
-  press(UI_KEY_OK, 1);
-  run_for(300);
-  expect(ui_game_board_showing() && sprite_board.starts == starts + 1 &&
+  play_again_from_card();
+  expect(ui_game_board_showing() && sprite_board.starts == 1 &&
     golf_board_game()->hole == 0 && golf_board_game()->strokes[0] == 0,
-    "golf sprites: OK plays again in the same board");
+    "golf sprites: OK on the end card, then on the intro, plays again in a new board");
   press(UI_KEY_EXIT, 1);
   run_for(300);
   expect(!ui_game_playing() && !sprite_board.running, "golf sprites: Exit ends the board");
+  check_golf_power_on_lvgl();
   return failures ? 1 : 0;
 }
 
@@ -19916,7 +20371,7 @@ static int capture_snake_fence(lv_display_t *display, const char *directory) {
   const struct ui_board_handlers board = {sprite_start, sprite_key, sprite_state, sprite_event,
     sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
   ui_set_board_handlers(&board);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   open_game_with_art(SNAKE_SPRITES_GAME);
@@ -20024,7 +20479,7 @@ static int capture_snake_fence_kinds(lv_display_t *display, const char *director
   const struct ui_board_handlers board = {sprite_start, sprite_key, sprite_state, sprite_event,
     sprite_pause, sprite_quit, sprite_snapshot, sprite_next_stage, game_art_load_backdrop, NULL};
   ui_set_board_handlers(&board);
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_set_games_menu(1);
   go_to_rail(RAIL_LIVE);
   open_game_with_art(SNAKE_SPRITES_GAME);
@@ -20105,11 +20560,10 @@ static int capture_snake_sprites(lv_display_t *display, const char *directory) {
     "snake sprites: OK skips the burst to the end card");
   run_for(1500);
   capture_sprite_board(display, directory, "snake-sprites-game-over");
-  const int starts = sprite_board.starts;
   press(UI_KEY_OK, 1);
   run_for(300);
-  expect(ui_game_board_showing() && sprite_board.starts == starts + 1 &&
-    !snake_board_game()->over, "snake sprites: OK plays again in the same board");
+  expect(ui_game_board_showing() && sprite_board.starts == 1 &&
+    !snake_board_game()->over, "snake sprites: OK plays again in a new board");
   press(UI_KEY_EXIT, 1);
   run_for(300);
   expect(!ui_game_playing() && !sprite_board.running, "snake sprites: Exit ends the board");
@@ -20484,7 +20938,7 @@ static void capture_bricks_bezel(lv_display_t *display, const char *directory) {
     game_art_load, game_art_drop, NULL, NULL, NULL};
   ui_set_games_handlers(&handlers);
   art_work_directory = directory;
-  game_art_start(&host_art_source);
+  start_host_art();
   ui_games_play_built_in(BRICKS_SPRITES_GAME);
   wait_for_art();
   run_for(COVER_OK_GUARD_MS);
@@ -21151,6 +21605,7 @@ static void check_recording_marks(lv_display_t *display, const char *directory);
 #include "panel-open-checks.h"
 #include "panel-motion-checks.h"
 #include "design-checks.h"
+#include "no-channels-checks.h"
 
 int main(int argc, char **argv) {
   const char *directory = argc > 1 ? argv[1] : ".";
@@ -21197,6 +21652,7 @@ int main(int argc, char **argv) {
   }
   if (getenv("FREETVBOX_LIVE_RECORD_MOCKUP")) return capture_live_record_mockup(display, directory);
   if (getenv("FREETVBOX_IP_ADDRESS")) return check_ip_address(display, directory) != 0;
+  if (getenv("FREETVBOX_NO_CHANNELS")) return check_no_channels(display, directory);
   if (getenv("FREETVBOX_SETTINGS_WORDS")) return check_settings_words(display, directory) != 0;
   if (getenv("FREETVBOX_PIP_V2")) return capture_pip_v2(display, directory);
   if (getenv("FREETVBOX_PAUSE_HIDE")) return capture_pause_and_hide(display, directory);
@@ -21288,6 +21744,10 @@ int main(int argc, char **argv) {
     check_remote_pages(display, directory);
     return failures ? 1 : 0;
   }
+  if (getenv("FREETVBOX_QR_BOXES")) {
+    capture_qr_boxes(display, directory);
+    return failures ? 1 : 0;
+  }
   if (getenv("FREETVBOX_SETTINGS_RUN")) {
     capture_settings_run(display, directory);
     return failures ? 1 : 0;
@@ -21308,6 +21768,8 @@ int main(int argc, char **argv) {
     check_key_guard();
     return failures ? 1 : 0;
   }
+  if (getenv("FREETVBOX_GAME_START")) return check_game_start(display, directory);
+  if (getenv("FREETVBOX_PLAY_AGAIN")) return check_play_again(directory);
   if (getenv("FREETVBOX_GAME_PAGES")) {
     load_samples();
     check_pages_over_games(display, directory);
@@ -21330,6 +21792,7 @@ int main(int argc, char **argv) {
     check_phone_under_pip();
     return failures ? 1 : 0;
   }
+  if (getenv("FREETVBOX_PIP_FOCUS_BORDER")) return capture_pip_focus_border(display, directory);
   if (getenv("FREETVBOX_LIBRARY_SIZE")) {
     check_library_size(display, directory);
     return failures ? 1 : 0;
@@ -21559,6 +22022,8 @@ int main(int argc, char **argv) {
   load_samples();
   check_panel_motion(display);
   load_samples();
+  check_no_channels(display, directory);
+  load_samples();
   const int radio_failures = capture_radio(display, directory);
   capture_own_streams(display, directory);
   check_picture_shows(display);
@@ -21569,18 +22034,21 @@ int main(int argc, char **argv) {
   check_key_guard();
   check_pages_over_games(display, directory);
   check_phone_under_pip();
+  check_pip_focus_border(display, directory);
   check_tv_over_games();
   check_still_there(display, directory);
   check_agents(display, directory);
   capture_settings_run(display, directory);
   check_remote_pages(display, directory);
   check_interrupted();
+  capture_qr_boxes(display, directory);
   check_library_size(display, directory);
   check_hint_order();
   capture_update_notices(display, directory);
   check_reset_page(display);
   check_update_over_question();
   check_updating_over_game();
+  check_rhythm_screens_seen();
   return radio_failures || live_info_failures || failures || paging_failures || scroll_failures || live_failures || voice_failures ||
     screensaver_failures || games_failures || wrap_failures || menu_title_failures ? 1 : 0;
 }
@@ -22689,11 +23157,15 @@ static void check_rail_hint_gap(lv_display_t *display, const char *directory) {
 #include "key-guard-checks.h"
 #include "agent-checks.h"
 #include "game-page-checks.h"
+#include "game-start-checks.h"
+#include "play-again-checks.h"
 #include "welcome-checks.h"
 #include "still-there-checks.h"
 #include "remote-pages-checks.h"
 #include "pip-watch-checks.h"
+#include "pip-border-checks.h"
 #include "record-checks.h"
 #include "interrupted-checks.h"
 #include "library-size-checks.h"
 #include "remote-setup-checks.h"
+#include "qr-checks.h"

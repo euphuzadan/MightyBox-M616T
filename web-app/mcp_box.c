@@ -496,15 +496,9 @@ static int stream_refused(struct mcp_call *call, const cJSON *check) {
   const char *refusal = mcp_string_of(check, "refusal");
   const char *codec = mcp_string_of(check, "codec");
   if (mcp_true_of(check, "plays")) return 0;
-  if (!strcmp(refusal, "web_page")) return mcp_refuse(call, "web_page");
-  if (!strcmp(refusal, "address_refused")) return mcp_refuse(call, "address_refused");
-  if (!strcmp(refusal, "no_response")) {
-    return mcp_refuse_with(call, "cannot_play", "There is no response from this address.");
-  }
-  char message[PROBLEM_SIZE];
-  snprintf(message, sizeof message, "The box cannot play this kind of stream%s%.40s%s.",
-    codec[0] ? " (" : "", codec, codec[0] ? ")" : "");
-  return mcp_refuse_with(call, "cannot_play", message);
+  const int wrong_kind = codec[0] || !strcmp(refusal, "unreadable") ||
+    !strcmp(refusal, "nothing_to_play");
+  return mcp_refuse_with(call, wrong_kind ? "cannot_play" : refusal, mcp_string_of(check, "reason"));
 }
 
 static const cJSON *stream_with(const cJSON *streams, const char *id) {

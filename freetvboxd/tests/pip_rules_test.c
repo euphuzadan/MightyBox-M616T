@@ -14,6 +14,35 @@ static int rect_is(struct pip_rect rect, int x, int y, int width, int height) {
   return rect.x == x && rect.y == y && rect.width == width && rect.height == height;
 }
 
+static int looks(struct pip_arrival *arrival, uint32_t displayed, uint32_t pts, int64_t now_ms) {
+  return pip_arrival_look(arrival, &(struct pip_look){1, displayed, pts}, now_ms);
+}
+
+static void test_arrivals(void) {
+  const char *test = "arrivals";
+  struct pip_arrival arrival;
+  pip_arrival_begin(&arrival, PIP_NEW_DECODER);
+  expect(!looks(&arrival, 0, 500, 10), test, "a time stamp alone is no picture");
+  expect(!looks(&arrival, 0, 500, 9000), test, "one time stamp never becomes a picture");
+  expect(!looks(&arrival, PIP_DISPLAYED_ENOUGH - 1, 500, 9020), test, "the first refreshes wait");
+  expect(looks(&arrival, PIP_DISPLAYED_ENOUGH, 500, 9040), test, "enough refreshes are a picture");
+  expect(looks(&arrival, 0, 0, 9060), test, "a picture that came stays");
+  pip_arrival_begin(&arrival, 3000);
+  expect(!looks(&arrival, 3004, 700, 10), test, "the count of the old channel is no picture");
+  expect(looks(&arrival, 40, 700, 30), test, "a count that began again is the new channel");
+  pip_arrival_begin(&arrival, 3000);
+  for (int i = 0; i < 40; i++) looks(&arrival, 3010 + (uint32_t)i, 100 + (uint32_t)i, 10 + i * 20);
+  expect(!arrival.proof, test, "0.8 seconds of movement are too few without a count");
+  for (int i = 40; i < 60; i++) looks(&arrival, 3010, 100 + (uint32_t)i, 10 + i * 20);
+  expect(arrival.proof == PIP_PROOF_MOVING, test, "a second of movement shows the picture");
+  pip_arrival_begin(&arrival, PIP_NEW_DECODER);
+  const struct pip_look unreadable = {0};
+  expect(!pip_arrival_look(&arrival, &unreadable, 100), test, "one failed look waits");
+  expect(!looks(&arrival, 0, 0, 900), test, "a good look starts the doubt again");
+  expect(!pip_arrival_look(&arrival, &unreadable, 1200), test, "the doubt began again");
+  expect(pip_arrival_look(&arrival, &unreadable, 2200), test, "a second with no answer shows it");
+}
+
 static void test_window_rects(void) {
   const char *test = "window rects";
   expect(rect_is(pip_window_rect(PIP_TOP_RIGHT, 1920, 1080), 1254, 90, 576, 324), test,
@@ -89,6 +118,7 @@ static void test_ui_rules(void) {
 
 int main(void) {
   test_window_rects();
+  test_arrivals();
   test_sizes();
   test_tuners();
   test_ui_rules();

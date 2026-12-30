@@ -2,13 +2,15 @@ import crypto from 'node:crypto'
 import {askOnce} from './http-reply.js'
 import {bestCopy, copiesOf, hasServices, isPoorCopy, streamOf} from './channel-copies.js'
 import {channelNames} from './search-progress.js'
-import {muxFrequency, weakGroupOf} from './weak-channels.js'
+import {isNear, muxFrequency, weakGroupOf} from './weak-channels.js'
 
 export const NETWORK_NAME = 'Freetvbox'
 export const ADMIN_USERNAME = 'admin'
 export const STREAM_WAIT_SECONDS = 20
 export const SCAN_RETRIES = 2
+export const NO_TV_DATA = 'no-tv-data'
 const NUMBER_WAIT_MS = 10000
+const USUAL_BANDWIDTH = 7
 const SCAN_STALL_SECONDS = 120
 const MUX_STOP_MS = 1000
 
@@ -56,7 +58,7 @@ export const configureBasics = async ({client, timezone}) => {
   return {timezone, dvrConfigs: configs.length}
 }
 
-export const ensureNetwork = async ({client, freetvboxdUrl, frequencies}) => {
+export const ensureNetwork = async ({client, freetvboxdUrl, tunings = []}) => {
   const networks = (await client.call('mpegts/network/grid?limit=100')).entries
   const allMuxes = (await client.call('mpegts/mux/grid?limit=500')).entries
   const pointsAtFreetvboxd = (network) => allMuxes.some((mux) => mux.network_uuid === network.uuid &&
@@ -72,9 +74,11 @@ export const ensureNetwork = async ({client, freetvboxdUrl, frequencies}) => {
   })).uuid
   const muxes = allMuxes.filter((mux) => mux.network_uuid === uuid)
   const known = new Set(muxes.map((mux) => mux.iptv_url))
+  const inUse = muxes.filter((mux) => mux.num_chn > 0).map(muxFrequency)
   const added = []
-  for (const frequency of frequencies) {
-    const url = `${freetvboxdUrl}/mux/${frequency}`
+  for (const {frequency, bandwidth} of tunings) {
+    if (inUse.some((used) => isNear(used, frequency))) continue
+    const url = `${freetvboxdUrl}/mux/${frequency}${bandwidthPath(bandwidth)}`
     if (known.has(url)) continue
     await client.call('mpegts/network/mux_create', {uuid, conf: {
       iptv_url: url, iptv_muxname: `${(frequency / 1e6).toFixed(3)} MHz`, enabled: 1,
@@ -118,13 +122,14 @@ export const assertChannelsComplete = async ({client}) => {
   }
 }
 
-export const settleMuxes = async ({client, muxes, weakFrequencies = [],
+export const settleMuxes = async ({client, muxes, weakFrequencies = [], faintFrequencies = [],
   measure = async () => new Map(), stopMs = MUX_STOP_MS}) => {
   const enabled = muxes.filter(isEnabled)
   const contested = copiesOf(enabled)
   const measured = contested.length ? await measure(contested) : new Map()
   const copyOf = (mux) => ({mux, frequency: muxFrequency(mux), services: mux.num_svc || 0,
-    isWeak: weakFrequencies.includes(muxFrequency(mux)), quality: measured.get(muxFrequency(mux))})
+    isWeak: weakFrequencies.includes(muxFrequency(mux)),
+    isFaint: faintFrequencies.includes(muxFrequency(mux)), quality: measured.get(muxFrequency(mux))})
   const isWeak = (mux) => isPoorCopy(copyOf(mux))
   const {kept, copies, winnerOf} = splitCopies({muxes: enabled, isWeak, copyOf})
   await deleteMuxes({client, muxes: copies, stopMs})
@@ -133,9 +138,16 @@ export const settleMuxes = async ({client, muxes, weakFrequencies = [],
   const skipped = someStrong ? toSkip : toSkip.filter((mux) => !hasServices(mux))
   const staying = kept.filter((mux) => !skipped.includes(mux))
   if (!staying.some(hasServices)) {
-    throw new Error(`The channel search got no TV data from ${kept.map(muxName).join(', ')}.`)
+    throw Object.assign(new Error(`The channel search got no TV data from ${kept.map(muxName).join(', ')}.`),
+      {code: NO_TV_DATA})
   }
-  const weakGroups = await skipMuxes({client, muxes: skipped, stopMs})
+  const faint = staying.filter((mux) => !mux.num_chn && hasServices(mux) &&
+    faintFrequencies.includes(muxFrequency(mux)))
+  const faintGroups = await groupsOf({client, muxes: faint})
+  const isStored = ({frequency}) => staying.some((mux) => hasServices(mux) &&
+    isNear(muxFrequency(mux), frequency))
+  const weakGroups = (await skipMuxes({client, muxes: skipped, stopMs}))
+    .filter((group) => !isStored(group))
   const resultOf = (mux) => {
     if (copies.includes(mux)) return {result: 'copy', of: muxFrequency(winnerOf(mux))}
     if (staying.includes(mux)) return {result: 'kept'}
@@ -145,7 +157,18 @@ export const settleMuxes = async ({client, muxes, weakFrequencies = [],
     onid: mux.onid, tsid: mux.tsid, services: mux.num_svc || 0,
     quality: measured.get(muxFrequency(mux))}))
   return {kept: staying.map((mux) => mux.name), removed: copies.map((mux) => mux.name), weakGroups,
-    decisions}
+    faintGroups, decisions}
+}
+
+export const removeEmptyMuxes = async ({client, networkUuid, stopMs = MUX_STOP_MS}) => {
+  const empty = (await networkMuxes({client, networkUuid})).filter((mux) => !mux.num_chn)
+  await deleteMuxes({client, muxes: empty, stopMs})
+  return empty.length
+}
+
+export const countChannels = async ({client}) => {
+  const {total, entries = []} = await client.call('channel/grid?limit=1')
+  return total ?? entries.length
 }
 
 export const mapChannels = async ({client}) => {
@@ -234,6 +257,10 @@ export const otherFrequenciesFirst = async ({client, channel, others}) => {
 
 const channelFacts = ({uuid, name}) => ({uuid, name})
 
+const bandwidthPath = (bandwidth = USUAL_BANDWIDTH) => bandwidth === USUAL_BANDWIDTH
+  ? ''
+  : `/${bandwidth}`
+
 const repairNetwork = async ({client, network}) => {
   const renamed = network.networkname !== NETWORK_NAME
   const waitsTooLittle = !(network.max_timeout >= STREAM_WAIT_SECONDS)
@@ -305,9 +332,14 @@ const splitCopies = ({muxes, isWeak, copyOf}) => {
 }
 
 const skipMuxes = async ({client, muxes, stopMs}) => {
+  const groups = await groupsOf({client, muxes})
+  await deleteMuxes({client, muxes, stopMs})
+  return groups
+}
+
+const groupsOf = async ({client, muxes}) => {
   if (!muxes.length) return []
   const services = (await client.call('mpegts/service/grid?limit=1000')).entries
-  await deleteMuxes({client, muxes, stopMs})
   return muxes.map((mux) => weakGroupOf({mux, services}))
 }
 

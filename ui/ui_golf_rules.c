@@ -20,9 +20,17 @@
 #define SOUND_GAP_MS 120
 #define SOUND_SPEED 2.0f
 #define LINE_STEP 10.0f
-#define AIM_STEP 2.0f
-#define AIM_STEPS 2000
+#define AIM_STEP 0.5f
+#define AIM_STEPS 8000
+#define AIM_PARTS 4.0f
+#define TIP_SPEED 2.5f
+#define TIP_PULL 0.12f
+#define TIP_RIM_SHARE 0.7f
+#define TIP_SWAYS 2.0f
+#define TIP_SWAY 5.0f
 #define BLOCKED_AIM_DOTS 2
+#define WAY_ROUND_DEGREES 10
+#define WAY_ROUND_STEP 40.0f
 #define STAR_BITS 2
 #define ON_LANE_SLACK 0.01f
 #define DEGREES_TO_RADIANS 0.017453292f
@@ -52,10 +60,13 @@
   {GOLF_RAMP, {x, y, width, height}, {0, 0}, 0, strength, degrees}
 #define MOUND(x, y, radius, strength) {GOLF_MOUND, {0, 0, 0, 0}, {x, y}, radius, strength, 0}
 #define BOWL(x, y, radius, strength) {GOLF_BOWL, {0, 0, 0, 0}, {x, y}, radius, strength, 0}
-#define TUNNEL(mx, my, ex, ey, degrees, speed, ms) {{mx, my}, {ex, ey}, degrees, speed, ms}
+#define TUNNEL(mx, my, ex, ey, degrees, slowest, fastest, ms) \
+  {{mx, my}, {ex, ey}, degrees, slowest, fastest, ms}
 
 static const float cup_radii[] = {15.0f, 13.0f, 11.0f};
-static const float capture_speeds[] = {8.0f, 6.5f, 5.0f};
+static const float capture_speeds[][3] = {[GAME_DIFFICULTY_EASY] = {8.0f, 8.0f, 8.0f},
+  [GAME_DIFFICULTY_NORMAL] = {7.0f, 5.5f, 5.0f}, [GAME_DIFFICULTY_HARD] = {5.0f, 4.5f, 4.0f}};
+static const float tip_shares[] = {0.3f, 0.375f, 0.5f};
 
 #define ARC_SAMPLE_DEGREES 1.0f
 #define POLE_HALF_WIDTH 2.0f
@@ -72,7 +83,7 @@ struct bounds {
   float bottom;
 };
 
-static struct golf_hole shifted_holes[GOLF_HOLES];
+static struct golf_hole shifted_holes[GAME_DIFFICULTY_HARD + 1][GOLF_HOLES];
 static pthread_once_t holes_centred = PTHREAD_ONCE_INIT;
 
 static const struct golf_hole designed_holes[GOLF_HOLES] = {
@@ -84,10 +95,11 @@ static const struct golf_hole designed_holes[GOLF_HOLES] = {
     .pieces = {STRIP(150, 160, 780, 160, 170), STRIP(780, 160, 780, 470, 170)},
     .walls = {BLOCK_WALL(737, 92, 853, 208)},
     .aims = {{700, 160}}},
-  {.par = 2, .tee = {150, 140}, .cup = {760, 410},
+  {.par = 2, .tee = {160, 140}, .cup = {802, 431},
     .pieces = {STRIP(130, 140, 280, 140, 170), STRIP(330, 140, 440, 140, 80),
-      DISC(760, 410, 140)},
-    .tunnels = {TUNNEL(450, 140, 680, 340, 56, 3.0f, 500)},
+      STRIP(650, 400, 785, 400, 250)},
+    .posts = {{657, 371}, {751, 471}},
+    .tunnels = {TUNNEL(450, 140, 575, 400, 0, 3.0f, 22.0f, 500)},
     .aims = {{450, 140}}},
   {.par = 2, .tee = {150, 450}, .cup = {700, 85},
     .pieces = {STRIP(130, 450, 428, 450, 160), ARC(480, 270, 180, 90, -90, 160),
@@ -126,12 +138,14 @@ static const struct golf_hole designed_holes[GOLF_HOLES] = {
     .water = {{330, 350, 340, 58}, {330, 472, 340, 58}},
     .aims = {{500, 120}, {820, 440}},
     .coin = {500, 440}},
-  {.par = 3, .tee = {250, 480}, .cup = {600, 480},
+  {.par = 3, .tee = {250, 403}, .cup = {600, 458},
     .pieces = {STRIP(250, 480, 250, 320, 160), STRIP(140, 190, 360, 190, 180),
       STRIP(560, 480, 880, 480, 160), STRIP(880, 480, 880, 140, 160)},
     .walls = {THIN_WALL(211, 100, 211, 160), THIN_WALL(289, 100, 289, 160)},
-    .tunnels = {TUNNEL(80, 190, 880, 170, 90, 3.0f, 600),
-      TUNNEL(250, 128, 765, 480, 180, 3.0f, 500), TUNNEL(420, 190, 880, 320, 90, 4.0f, 500)},
+    .posts = {{675, 506}},
+    .tunnels = {TUNNEL(80, 190, 880, 170, 90, 3.0f, 8.0f, 600),
+      TUNNEL(250, 128, 765, 480, 180, 3.0f, 14.0f, 500),
+      TUNNEL(420, 190, 880, 320, 90, 4.0f, 9.0f, 500)},
     .aims = {{250, 128}},
     .coin = {250, 175}},
   {.par = 4, .tee = {290, 500}, .cup = {590, 310},
@@ -139,7 +153,7 @@ static const struct golf_hole designed_holes[GOLF_HOLES] = {
       ARC(570, 310, 160, 0, 180, 100), ARC(500, 310, 90, 180, 180, 100),
       STRIP(120, 400, 260, 400, 64)},
     .posts = {{180, 416}},
-    .tunnels = {TUNNEL(105, 400, 500, 220, 0, 4.0f, 600)},
+    .tunnels = {TUNNEL(105, 400, 500, 220, 0, 4.0f, 9.0f, 600)},
     .aims = {{337, 147}, {730, 310}, {410, 310}, {500, 220}},
     .coin = {220, 400}},
   {.par = 3, .tee = {170, 130}, .cup = {800, 480},
@@ -153,7 +167,7 @@ static const struct golf_hole designed_holes[GOLF_HOLES] = {
     .pieces = {STRIP(270, 300, 663, 300, 130), ARC(700, 195, 105, 90, -180, 130),
       STRIP(663, 90, 360, 90, 130), STRIP(300, 510, 800, 510, 130)},
     .blockers = {BLOCKER(640, 445, 640, 485, 0, 70, 2000)},
-    .tunnels = {TUNNEL(380, 60, 780, 510, 180, 6.0f, 600)},
+    .tunnels = {TUNNEL(380, 60, 780, 510, 180, 6.0f, 11.0f, 600)},
     .aims = {{663, 300}, {805, 195}, {663, 90}, {380, 60}}},
   {.par = 3, .tee = {160, 300}, .cup = {770, 300},
     .pieces = {STRIP(120, 300, 700, 300, 170), DISC(780, 300, 130)},
@@ -173,8 +187,76 @@ static const struct golf_hole designed_holes[GOLF_HOLES] = {
     .blockers = {BLOCKER(600, 400, 600, 455, 0, 65, 2000)},
     .windmill = {{320, 140}, 80, 2400},
     .slopes = {BOWL(780, 460, 120, 0.12f)},
-    .tunnels = {TUNNEL(580, 140, 720, 400, 45, 4.0f, 500)},
+    .tunnels = {TUNNEL(580, 140, 720, 400, 45, 4.0f, 8.0f, 500)},
     .aims = {{580, 140}}},
+};
+
+static const struct golf_hole normal_changes[GOLF_HOLES] = {
+  [0] = {.cup = {729, 278}, .posts = {{462, 235}}, .aims = {{410, 270}, {570, 245}}},
+  [1] = {.cup = {811, 495}, .posts = {{482, 185}, {812, 304}}, .aims = {{385, 155}, {700, 140}}},
+  [3] = {.cup = {696, 79}, .posts = {{579, 369}, {710, 304}, {454, 440}},
+    .aims = {{385, 477}, {560, 450}, {650, 260}}},
+  [4] = {.cup = {789, 333}, .posts = {{507, 307}}},
+  [5] = {.cup = {744, 345}, .posts = {{565, 318}, {645, 339}},
+    .slopes = {BOWL(720, 290, 130, 0.05f)}, .aims = {{590, 362}, {650, 385}}},
+  [6] = {.cup = {627, 313}, .bumpers = {{676, 394}, {558, 278}, {717, 235}},
+    .aims = {{502, 330}}},
+  [7] = {.cup = {785, 275}, .posts = {{696, 296}}},
+  [8] = {.cup = {846, 362}, .posts = {{545, 418}}},
+  [9] = {.cup = {489, 476}},
+  [10] = {.cup = {859, 394}, .posts = {{755, 410}}},
+  [12] = {.cup = {590, 310}, .posts = {{180, 416}, {553, 240}}},
+  [13] = {.cup = {800, 480}, .posts = {{659, 133}},
+    .blockers = {BLOCKER(470, 75, 470, 125, 0, 60, 2400)},
+    .aims = {{200, 415}, {800, 130}, {800, 300}}},
+  [14] = {.cup = {525, 527}, .posts = {{499, 73}},
+    .blockers = {BLOCKER(649, 445, 649, 485, 0, 70, 2400)}},
+  [15] = {.cup = {770, 300}, .posts = {{651, 277}}, .aims = {{462, 310}}},
+  [16] = {.par = 5, .cup = {640, 280}, .slopes = {MOUND(640, 280, 120, 0.05f)}},
+  [17] = {.cup = {747, 487}, .posts = {{480, 140}},
+    .blockers = {BLOCKER(600, 400, 600, 455, 0, 65, 2400)}, .aims = {{470, 110}, {580, 140}}},
+};
+
+static const struct golf_hole hard_changes[GOLF_HOLES] = {
+  [0] = {.par = 4, .cup = {689, 272}, .posts = {{499, 248}},
+    .blockers = {BLOCKER(653, 223, 653, 273, 0, 80, 2400)}, .aims = {{470, 290}, {570, 245}}},
+  [1] = {.cup = {811, 495}, .posts = {{482, 185}, {812, 304}},
+    .blockers = {BLOCKER(733, 350, 733, 400, 70, 0, 2400)}},
+  [2] = {.par = 3, .cup = {822, 426}, .posts = {{677, 388}, {256, 152}},
+    .blockers = {BLOCKER(750, 354, 750, 404, 0, 100, 2400)}, .aims = {{277, 120}, {450, 140}}},
+  [3] = {.par = 3, .cup = {699, 89}, .posts = {{579, 369}, {664, 283}},
+    .blockers = {BLOCKER(308, 391, 308, 441, 0, 75, 2400)}},
+  [4] = {.par = 4, .cup = {725, 297}, .posts = {{550, 357}},
+    .blockers = {BLOCKER(688, 225, 688, 275, 0, 80, 2400)}},
+  [5] = {.par = 3, .cup = {733, 363}, .posts = {{620, 326}},
+    .blockers = {BLOCKER(517, 328, 517, 368, 0, 50, 2400)},
+    .slopes = {BOWL(720, 290, 130, 0.05f)}},
+  [6] = {.cup = {639, 265}, .bumpers = {{718, 206}, {707, 390}, {550, 302}},
+    .blockers = {BLOCKER(441, 226, 441, 276, 0, 90, 2400)}, .aims = {{462, 250}}},
+  [7] = {.par = 4, .cup = {767, 269}, .posts = {{540, 536}},
+    .blockers = {BLOCKER(668, 231, 668, 281, 0, 50, 2400)}},
+  [8] = {.par = 4, .cup = {821, 397}, .posts = {{536, 404}},
+    .blockers = {BLOCKER(695, 284, 695, 334, 0, 85, 2400)}, .aims = {{510, 375}}},
+  [9] = {.par = 4, .cup = {592, 506}, .posts = {{310, 126}},
+    .aims = {{310, 100}, {640, 110}, {300, 490}}},
+  [10] = {.cup = {792, 392}, .posts = {{747, 477}, {247, 431}},
+    .aims = {{310, 250}, {500, 120}, {820, 440}}},
+  [11] = {.par = 4, .cup = {609, 452}, .posts = {{629, 512}},
+    .blockers = {BLOCKER(218, 246, 218, 286, 70, 0, 2400),
+      BLOCKER(694, 430, 694, 470, 0, 50, 2400)}},
+  [12] = {.cup = {590, 310}, .posts = {{180, 416}, {553, 237}, {269, 392}}},
+  [13] = {.cup = {800, 480}, .posts = {{611, 479}, {165, 357}},
+    .blockers = {BLOCKER(470, 75, 470, 125, 0, 60, 2400),
+      BLOCKER(770, 327, 770, 377, 70, 0, 2400)}},
+  [14] = {.cup = {487, 501}, .posts = {{553, 69}},
+    .blockers = {BLOCKER(623, 445, 623, 485, 0, 70, 2400)}},
+  [15] = {.cup = {807, 247}, .posts = {{682, 353}},
+    .blockers = {BLOCKER(632, 226, 632, 276, 0, 80, 2400)}},
+  [16] = {.cup = {760, 160}, .posts = {{430, 345}, {585, 145}},
+    .slopes = {MOUND(640, 280, 120, 0.1f)}},
+  [17] = {.cup = {815, 412}, .posts = {{480, 140}, {742, 481}},
+    .blockers = {BLOCKER(600, 400, 600, 455, 0, 65, 2400),
+      BLOCKER(541, 81, 541, 131, 0, 60, 2400)}, .aims = {{470, 110}, {580, 140}}},
 };
 
 static enum golf_event step_frame(struct golf_game *game);
@@ -182,6 +264,10 @@ static enum golf_event roll(struct golf_game *game);
 static enum golf_event leave_tunnel(struct golf_game *game);
 static enum golf_event roll_substep(struct golf_game *game, const struct solids *solids);
 static int drop_in_cup(struct golf_game *game);
+static int hole_out(struct golf_game *game);
+static void pull_to_cup(struct golf_game *game);
+static int start_tip(struct golf_game *game);
+static enum golf_event tip_in(struct golf_game *game);
 static int take_coin(struct golf_game *game);
 static int enter_tunnel(struct golf_game *game);
 static int in_water(const struct golf_game *game);
@@ -189,8 +275,11 @@ static enum golf_event splash(struct golf_game *game);
 static enum golf_event stop_ball(struct golf_game *game);
 static enum golf_event finish_hole(struct golf_game *game);
 static enum golf_event leave_progress(struct golf_game *game);
+static int level_now(void);
 static int stage_of(int hole);
 static void start_hole(struct golf_game *game, int hole);
+static float turned_degrees(struct golf_turn *turn, int before_ms);
+static float turn_speed(int turning_ms);
 static void aim_along_route(struct golf_game *game);
 static void settle_resting_ball(struct golf_game *game);
 static enum golf_event collide(struct golf_game *game, const struct solids *solids);
@@ -212,6 +301,9 @@ static int slope_pull(const struct golf_hole *hole, float x, float y, float *pul
   float *pull_y);
 static void track_stillness(struct golf_game *game);
 static int near_fixed_solid(const struct golf_hole *hole, float x, float y);
+static int degrees_to(struct golf_spot from, struct golf_spot to);
+static int way_round(const struct golf_hole *hole, struct golf_spot from);
+static int turn_towards(const struct golf_hole *hole, struct golf_spot from, struct golf_spot to);
 static int nearest_aim(const struct golf_hole *hole, struct golf_spot from);
 static int blocked_aim_path(struct golf_spot from, float angle, struct golf_spot *dots, int count,
   float first, float spacing);
@@ -221,6 +313,7 @@ static int in_sand(const struct golf_game *game);
 static float clampf(float value, float low, float high);
 static const struct golf_hole *centred_holes(void);
 static void centre_holes(void);
+static void change_hole(struct golf_hole *hole, const struct golf_hole *change);
 static void centre_hole(struct golf_hole *hole);
 static struct bounds course_bounds(const struct golf_hole *hole);
 static void take_in_lane(struct bounds *bounds, const struct golf_piece *piece);
@@ -251,50 +344,57 @@ void golf_start_hole(struct golf_game *game, const struct golf_hole *hole) {
   game->sound_ms = 0;
   game->tunnel = 0;
   game->tunnel_ms = 0;
+  game->entry_speed = 0;
+  game->entry_side = 0;
   game->power_ms = 0;
   game->clock_ms = 0;
   game->rolled_ms = 0;
   game->done_ms = 0;
+  game->tip_ms = 0;
   game->dropped = 0;
   game->coins[game->hole] = 0;
   game->phase = GOLF_AIMING;
   aim_along_route(game);
 }
 
-void golf_aim(struct golf_game *game, int degrees) {
+void golf_aim(struct golf_game *game, float degrees) {
   if (game->phase != GOLF_AIMING) return;
-  game->aim_degrees = ((game->aim_degrees + degrees) % 360 + 360) % 360;
+  game->aim_degrees = fmodf(fmodf(game->aim_degrees + degrees, 360.0f) + 360.0f, 360.0f);
 }
 
-int golf_turn_press(struct golf_turn *turn, int direction, int sends_release, int now_ms) {
-  const int gap = now_ms - turn->last_ms;
-  const int gap_most = sends_release ? GOLF_TURN_HELD_GAP_MS : GOLF_TURN_REPEAT_GAP_MS;
-  const int repeat = turn->held && direction == turn->direction && gap >= 0 && gap <= gap_most;
-  if (!repeat) {
-    *turn = (struct golf_turn){direction, 1, now_ms, now_ms, 0};
-    return direction * GOLF_AIM_STEP;
+void golf_turn_press(struct golf_turn *turn, struct golf_game *game, float step) {
+  *turn = (struct golf_turn){.step = step};
+  golf_aim(game, step);
+}
+
+void golf_turn_hold(struct golf_turn *turn, float step) {
+  if (step != turn->step) *turn = (struct golf_turn){.step = step, .down_ms = GOLF_TURN_AFTER_MS};
+  turn->held = 1;
+}
+
+void golf_turn_release(struct golf_turn *turn, float step) {
+  if (step == turn->step) golf_turn_end(turn);
+}
+
+void golf_turn_end(struct golf_turn *turn) {
+  *turn = (struct golf_turn){0};
+}
+
+void golf_turn_advance(struct golf_turn *turn, struct golf_game *game, int elapsed_ms) {
+  if (!turn->step) return;
+  if (game->phase != GOLF_AIMING) {
+    golf_turn_end(turn);
+    return;
   }
-  turn->last_ms = now_ms;
-  const int held_ms = now_ms - turn->started_ms;
-  if (held_ms < GOLF_TURN_FAST_AFTER_MS) return direction * GOLF_AIM_STEP;
-  const int ramped = GOLF_TURN_FIRST_SPEED +
-    (held_ms - GOLF_TURN_FAST_AFTER_MS) * GOLF_TURN_SPEED_GAIN / 1000;
-  const int speed = ramped < GOLF_TURN_TOP_SPEED ? ramped : GOLF_TURN_TOP_SPEED;
-  const int turned = speed * (gap < GOLF_TURN_GAP_MOST_MS ? gap : GOLF_TURN_GAP_MOST_MS) +
-    turn->carry;
-  turn->carry = turned % 1000;
-  const int degrees = turned / 1000;
-  return direction * (degrees > GOLF_AIM_STEP ? degrees : GOLF_AIM_STEP);
-}
-
-void golf_turn_release(struct golf_turn *turn, int direction) {
-  if (direction == turn->direction) turn->held = 0;
+  const int before_ms = turn->down_ms;
+  turn->down_ms += elapsed_ms;
+  if (turn->held) golf_aim(game, turned_degrees(turn, before_ms));
 }
 
 enum golf_event golf_hit(struct golf_game *game) {
   if (game->phase != GOLF_AIMING) return GOLF_NOTHING;
   const float speed = golf_power(game) * GOLF_MAX_SPEED;
-  const float angle = (float)game->aim_degrees * DEGREES_TO_RADIANS;
+  const float angle = game->aim_degrees * DEGREES_TO_RADIANS;
   game->speed_x = cosf(angle) * speed;
   game->speed_y = sinf(angle) * speed;
   game->hit_x = game->ball_x;
@@ -329,16 +429,20 @@ float golf_cup_radius(int hole) {
 }
 
 float golf_capture_speed(int hole) {
-  return capture_speeds[stage_of(hole)];
+  return capture_speeds[level_now()][stage_of(hole)];
 }
 
-int golf_keeps_aim(int hole) {
-  if (game_difficulty_easy()) return 0;
-  return game_difficulty_hard() || hole >= GOLF_CUP_AIM_HOLES;
+float golf_tip_reach(int hole) {
+  const float share = tip_shares[game_difficulty_easy() ? 0 : game_difficulty_hard() ? 2 : 1];
+  return golf_cup_radius(hole) + GOLF_BALL_RADIUS * (1.0f - 2.0f * share);
+}
+
+int golf_keeps_aim(void) {
+  return game_difficulty_hard();
 }
 
 int golf_par(int hole) {
-  return designed_holes[hole].par + (game_difficulty_easy() ? 1 : 0);
+  return golf_hole_at(hole)->par + (game_difficulty_easy() ? 1 : 0);
 }
 
 int golf_has_coin(const struct golf_hole *hole) {
@@ -445,17 +549,13 @@ int golf_clear_line(const struct golf_hole *hole, struct golf_spot from, struct 
 }
 
 int golf_route_aim(const struct golf_hole *hole, struct golf_spot from) {
-  struct golf_spot target = hole->cup;
-  if (!golf_clear_line(hole, from, target)) {
-    const int nearest = nearest_aim(hole, from);
-    for (int i = golf_aim_count(hole) - 1; i >= nearest; i--) {
-      if (!golf_clear_line(hole, from, hole->aims[i])) continue;
-      target = hole->aims[i];
-      break;
-    }
+  if (golf_clear_line(hole, from, hole->cup)) return degrees_to(from, hole->cup);
+  const int nearest = nearest_aim(hole, from);
+  for (int i = golf_aim_count(hole) - 1; i >= 0; i--) {
+    if (i < nearest && golf_clear_line(hole, from, hole->aims[nearest])) break;
+    if (golf_clear_line(hole, from, hole->aims[i])) return degrees_to(from, hole->aims[i]);
   }
-  const float angle = atan2f(target.y - from.y, target.x - from.x);
-  return ((int)lroundf(angle * RADIANS_TO_DEGREES) % 360 + 360) % 360;
+  return way_round(hole, from);
 }
 
 struct golf_wall golf_blocker_at(const struct golf_blocker *blocker, int clock_ms) {
@@ -501,6 +601,17 @@ int golf_power_notch(const struct golf_game *game) {
 
 float golf_power(const struct golf_game *game) {
   return (float)golf_power_notch(game) / (float)GOLF_POWER_NOTCHES;
+}
+
+int golf_power_ms_after(const struct golf_game *game, int elapsed_ms) {
+  if (game->phase != GOLF_AIMING) return game->power_ms;
+  return (game->power_ms + elapsed_ms) % GOLF_POWER_MS;
+}
+
+float golf_power_level(int power_ms) {
+  const int half = GOLF_POWER_MS / 2;
+  const int from_empty = power_ms <= half ? power_ms : GOLF_POWER_MS - power_ms;
+  return (float)from_empty / (float)half;
 }
 
 float golf_speed(const struct golf_game *game) {
@@ -550,9 +661,9 @@ void golf_unpack_stars(int packed, int *stars, int first, int count) {
   }
 }
 
-int golf_aim_path(const struct golf_hole *hole, struct golf_spot from, int degrees, int bounces,
+int golf_aim_path(const struct golf_hole *hole, struct golf_spot from, float degrees, int bounces,
   struct golf_spot *dots, int count, float first, float spacing) {
-  const float angle = (float)degrees * DEGREES_TO_RADIANS;
+  const float angle = degrees * DEGREES_TO_RADIANS;
   struct golf_game probe = {.course = hole, .ball_x = from.x, .ball_y = from.y,
     .speed_x = cosf(angle), .speed_y = sinf(angle)};
   float travelled = 0;
@@ -591,6 +702,7 @@ static enum golf_event step_frame(struct golf_game *game) {
   if (game->phase == GOLF_AIMING) {
     game->power_ms = (game->power_ms + GOLF_FRAME_MS) % GOLF_POWER_MS;
     settle_resting_ball(game);
+    if (game->strokes[game->hole] && start_tip(game)) game->phase = GOLF_ROLLING;
     return GOLF_NOTHING;
   }
   if (game->phase == GOLF_HOLE_DONE) {
@@ -608,7 +720,9 @@ static enum golf_event roll(struct golf_game *game) {
   enum golf_event loudest = GOLF_NOTHING;
   game->rolled_ms += GOLF_FRAME_MS;
   if (game->tunnel_ms > 0) return leave_tunnel(game);
+  if (game->tip_ms > 0) return tip_in(game);
   pull_on_slopes(game);
+  pull_to_cup(game);
   struct solids solids;
   gather_solids(game, &solids);
   const int was_in_sand = in_sand(game);
@@ -617,6 +731,7 @@ static enum golf_event roll(struct golf_game *game) {
     if (event == GOLF_HOLED || event == GOLF_TUNNEL) return event;
     if (event == GOLF_SPLASH) return splash(game);
     if (event > loudest) loudest = event;
+    if (game->tip_ms > 0) return loudest;
   }
   if (!was_in_sand && in_sand(game) && GOLF_SAND > loudest) loudest = GOLF_SAND;
   const int slowed = in_sand(game) || game->rolled_ms > LONG_ROLL_MS;
@@ -637,12 +752,15 @@ static enum golf_event leave_tunnel(struct golf_game *game) {
   game->tunnel_ms -= GOLF_FRAME_MS;
   if (game->tunnel_ms > 0) return GOLF_NOTHING;
   const struct golf_tunnel *tunnel = &game->course->tunnels[game->tunnel];
-  const float angle = (float)tunnel->exit_degrees * DEGREES_TO_RADIANS;
+  const float angle = ((float)tunnel->exit_degrees + game->entry_side * GOLF_TUNNEL_SPREAD) *
+    DEGREES_TO_RADIANS;
+  const float speed = tunnel->exit_slowest + (tunnel->exit_fastest - tunnel->exit_slowest) *
+    game->entry_speed / GOLF_MAX_SPEED;
   game->tunnel_ms = 0;
   game->ball_x = tunnel->exit.x;
   game->ball_y = tunnel->exit.y;
-  game->speed_x = cosf(angle) * tunnel->exit_speed;
-  game->speed_y = sinf(angle) * tunnel->exit_speed;
+  game->speed_x = cosf(angle) * speed;
+  game->speed_y = sinf(angle) * speed;
   game->still_x = game->ball_x;
   game->still_y = game->ball_y;
   game->still_ms = 0;
@@ -653,6 +771,7 @@ static enum golf_event roll_substep(struct golf_game *game, const struct solids 
   game->ball_x += game->speed_x / GOLF_SUBSTEPS;
   game->ball_y += game->speed_y / GOLF_SUBSTEPS;
   const enum golf_event event = collide(game, solids);
+  if (start_tip(game)) return event;
   if (drop_in_cup(game)) return GOLF_HOLED;
   if (enter_tunnel(game)) return GOLF_TUNNEL;
   if (in_water(game)) return GOLF_SPLASH;
@@ -666,6 +785,11 @@ static int drop_in_cup(struct golf_game *game) {
   const float radius = golf_cup_radius(game->hole);
   const int over_cup = cup_x * cup_x + cup_y * cup_y < radius * radius;
   if (!over_cup || golf_speed(game) >= golf_capture_speed(game->hole)) return 0;
+  return hole_out(game);
+}
+
+static int hole_out(struct golf_game *game) {
+  const struct golf_spot cup = game->course->cup;
   game->ball_x = cup.x;
   game->ball_y = cup.y;
   game->speed_x = 0;
@@ -675,6 +799,53 @@ static int drop_in_cup(struct golf_game *game) {
   game->done_ms = GOLF_HOLE_DONE_MS;
   game->phase = GOLF_HOLE_DONE;
   return 1;
+}
+
+static void pull_to_cup(struct golf_game *game) {
+  if (game_difficulty_hard()) return;
+  const float away_x = game->course->cup.x - game->ball_x;
+  const float away_y = game->course->cup.y - game->ball_y;
+  const float away = hypotf(away_x, away_y);
+  if (away <= 0 || away >= golf_tip_reach(game->hole)) return;
+  game->speed_x += away_x / away * TIP_PULL * GOLF_SUBSTEPS;
+  game->speed_y += away_y / away * TIP_PULL * GOLF_SUBSTEPS;
+}
+
+static int start_tip(struct golf_game *game) {
+  if (game_difficulty_hard() || golf_speed(game) >= TIP_SPEED) return 0;
+  const float out_x = game->ball_x - game->course->cup.x;
+  const float out_y = game->ball_y - game->course->cup.y;
+  if (hypotf(out_x, out_y) >= golf_tip_reach(game->hole)) return 0;
+  game->tip_ms = GOLF_TIP_MS;
+  game->tip_side = out_x * game->speed_y < out_y * game->speed_x ? -1.0f : 1.0f;
+  game->tip_from = (struct golf_spot){game->ball_x, game->ball_y};
+  return 1;
+}
+
+static enum golf_event tip_in(struct golf_game *game) {
+  game->tip_ms -= GOLF_FRAME_MS;
+  if (game->tip_ms <= 0) {
+    game->tip_ms = 0;
+    hole_out(game);
+    return GOLF_HOLED;
+  }
+  const struct golf_spot cup = game->course->cup;
+  const float out_x = game->tip_from.x - cup.x;
+  const float out_y = game->tip_from.y - cup.y;
+  const float t = 1.0f - (float)game->tip_ms / GOLF_TIP_MS;
+  const float on_rim = fminf(1.0f, t / TIP_RIM_SHARE);
+  const float inside = fmaxf(0.0f, (t - TIP_RIM_SHARE) / (1.0f - TIP_RIM_SHARE));
+  const float reach = hypotf(out_x, out_y);
+  const float sway = reach > 0 ? game->tip_side * TIP_SWAY *
+    sinf(FULL_TURN * TIP_SWAYS * on_rim) * (1.0f - on_rim) / reach : 0;
+  const float left = 1.0f - inside * inside;
+  const float x = cup.x + (out_x * cosf(sway) - out_y * sinf(sway)) * left;
+  const float y = cup.y + (out_x * sinf(sway) + out_y * cosf(sway)) * left;
+  game->speed_x = x - game->ball_x;
+  game->speed_y = y - game->ball_y;
+  game->ball_x = x;
+  game->ball_y = y;
+  return GOLF_NOTHING;
 }
 
 static int take_coin(struct golf_game *game) {
@@ -690,8 +861,13 @@ static int enter_tunnel(struct golf_game *game) {
   const struct golf_hole *hole = game->course;
   for (int i = 0; i < golf_tunnel_count(hole); i++) {
     const struct golf_tunnel *tunnel = &hole->tunnels[i];
-    const float away = hypotf(game->ball_x - tunnel->mouth.x, game->ball_y - tunnel->mouth.y);
-    if (away >= GOLF_TUNNEL_REACH) continue;
+    const float away_x = game->ball_x - tunnel->mouth.x;
+    const float away_y = game->ball_y - tunnel->mouth.y;
+    if (hypotf(away_x, away_y) >= GOLF_TUNNEL_REACH) continue;
+    const float speed = golf_speed(game);
+    game->entry_speed = fminf(speed, GOLF_MAX_SPEED);
+    game->entry_side = speed > 0
+      ? (game->speed_x * away_y - game->speed_y * away_x) / (speed * GOLF_TUNNEL_REACH) : 0;
     game->tunnel = i;
     game->tunnel_ms = tunnel->travel_ms;
     game->ball_x = tunnel->mouth.x;
@@ -725,7 +901,7 @@ static enum golf_event stop_ball(struct golf_game *game) {
   game->speed_y = 0;
   if (game->strokes[game->hole] < GOLF_STROKE_CAP) {
     game->phase = GOLF_AIMING;
-    if (!golf_keeps_aim(game->hole)) aim_along_route(game);
+    if (!golf_keeps_aim()) aim_along_route(game);
     return GOLF_NOTHING;
   }
   game->dropped = 0;
@@ -749,6 +925,11 @@ static enum golf_event leave_progress(struct golf_game *game) {
   return GOLF_NEXT_HOLE;
 }
 
+static int level_now(void) {
+  if (game_difficulty_easy()) return GAME_DIFFICULTY_EASY;
+  return game_difficulty_hard() ? GAME_DIFFICULTY_HARD : GAME_DIFFICULTY_NORMAL;
+}
+
 static int stage_of(int hole) {
   if (game_difficulty_easy()) return 0;
   const int stage = hole < GOLF_CUP_AIM_HOLES ? 0 : hole < GOLF_FRONT_NINE ? 1 : 2;
@@ -761,8 +942,25 @@ static void start_hole(struct golf_game *game, int hole) {
   golf_start_hole(game, &centred_holes()[hole]);
 }
 
+static float turned_degrees(struct golf_turn *turn, int before_ms) {
+  const int from_ms = before_ms > GOLF_TURN_AFTER_MS ? before_ms : GOLF_TURN_AFTER_MS;
+  if (turn->down_ms <= from_ms) return 0;
+  const float share = fabsf(turn->step) < GOLF_AIM_STEP ? GOLF_TURN_FINE_SHARE : 1.0f;
+  const float turned = turn->carry + copysignf(share, turn->step) *
+    turn_speed(turn->down_ms - GOLF_TURN_AFTER_MS) * (float)(turn->down_ms - from_ms) / 1000.0f;
+  const float shown = truncf(turned * AIM_PARTS) / AIM_PARTS;
+  turn->carry = turned - shown;
+  return shown;
+}
+
+static float turn_speed(int turning_ms) {
+  const float risen = fminf(1.0f, (float)turning_ms / GOLF_TURN_RISE_MS);
+  return GOLF_TURN_FIRST_SPEED + (GOLF_TURN_TOP_SPEED - GOLF_TURN_FIRST_SPEED) * risen * risen;
+}
+
 static void aim_along_route(struct golf_game *game) {
-  game->aim_degrees = golf_route_aim(game->course, (struct golf_spot){game->ball_x, game->ball_y});
+  const struct golf_spot ball = {game->ball_x, game->ball_y};
+  game->aim_degrees = (float)golf_route_aim(game->course, ball);
 }
 
 static void settle_resting_ball(struct golf_game *game) {
@@ -1021,6 +1219,39 @@ static void track_stillness(struct golf_game *game) {
   game->still_ms = 0;
 }
 
+static int degrees_to(struct golf_spot from, struct golf_spot to) {
+  const float angle = atan2f(to.y - from.y, to.x - from.x);
+  return ((int)lroundf(angle * RADIANS_TO_DEGREES) % 360 + 360) % 360;
+}
+
+static int way_round(const struct golf_hole *hole, struct golf_spot from) {
+  int found = turn_towards(hole, from, hole->cup);
+  for (int i = golf_aim_count(hole) - 1; found < 0 && i >= 0; i--) {
+    found = turn_towards(hole, from, hole->aims[i]);
+  }
+  return found < 0 ? degrees_to(from, hole->cup) : found;
+}
+
+static int turn_towards(const struct golf_hole *hole, struct golf_spot from, struct golf_spot to) {
+  int best = -1;
+  float shortest = INFINITY;
+  for (int degrees = 0; degrees < 360; degrees += WAY_ROUND_DEGREES) {
+    const float across = cosf((float)degrees * DEGREES_TO_RADIANS);
+    const float down = sinf((float)degrees * DEGREES_TO_RADIANS);
+    struct golf_spot last = from;
+    for (float reach = WAY_ROUND_STEP; reach < shortest; reach += WAY_ROUND_STEP) {
+      const struct golf_spot corner = {from.x + across * reach, from.y + down * reach};
+      if (!golf_clear_line(hole, last, corner)) break;
+      last = corner;
+      const float whole = reach + hypotf(to.x - corner.x, to.y - corner.y);
+      if (whole >= shortest || !golf_clear_line(hole, corner, to)) continue;
+      shortest = whole;
+      best = degrees;
+    }
+  }
+  return best;
+}
+
 static int nearest_aim(const struct golf_hole *hole, struct golf_spot from) {
   int nearest = 0;
   float least = INFINITY;
@@ -1089,12 +1320,37 @@ static float clampf(float value, float low, float high) {
 
 static const struct golf_hole *centred_holes(void) {
   pthread_once(&holes_centred, centre_holes);
-  return shifted_holes;
+  return shifted_holes[level_now()];
 }
 
 static void centre_holes(void) {
-  memcpy(shifted_holes, designed_holes, sizeof shifted_holes);
-  for (int i = 0; i < GOLF_HOLES; i++) centre_hole(&shifted_holes[i]);
+  static const struct golf_hole *const changes[] = {[GAME_DIFFICULTY_NORMAL] = normal_changes,
+    [GAME_DIFFICULTY_HARD] = hard_changes};
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    memcpy(shifted_holes[level], designed_holes, sizeof designed_holes);
+    for (int i = 0; i < GOLF_HOLES; i++) {
+      if (changes[level]) change_hole(&shifted_holes[level][i], &changes[level][i]);
+      centre_hole(&shifted_holes[level][i]);
+    }
+  }
+}
+
+#define CHANGE_LIST(list, given) \
+  if ((given) > 0) memcpy(hole->list, change->list, sizeof hole->list)
+
+static void change_hole(struct golf_hole *hole, const struct golf_hole *change) {
+  if (change->par) hole->par = change->par;
+  if (change->tee.x > 0) hole->tee = change->tee;
+  if (change->cup.x > 0) hole->cup = change->cup;
+  if (golf_has_windmill(change)) hole->windmill = change->windmill;
+  CHANGE_LIST(walls, golf_wall_count(change));
+  CHANGE_LIST(bumpers, golf_bumper_count(change));
+  CHANGE_LIST(posts, golf_post_count(change));
+  CHANGE_LIST(blockers, golf_blocker_count(change));
+  CHANGE_LIST(sand, golf_sand_count(change));
+  CHANGE_LIST(water, golf_water_count(change));
+  CHANGE_LIST(slopes, golf_slope_count(change));
+  CHANGE_LIST(aims, golf_aim_count(change));
 }
 
 static void centre_hole(struct golf_hole *hole) {

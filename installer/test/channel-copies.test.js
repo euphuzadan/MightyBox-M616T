@@ -31,6 +31,13 @@ test('when every copy has errors most of the time, the strongest one stays', () 
     copy({mhz: 177.5, strength: 58, bad: 2})), 177.5)
 })
 
+test('a clean weak copy never beats a strong one', () => {
+  assert.equal(best(copy({mhz: 571.5, strength: 45, services: 14}),
+    copy({mhz: 177.5, strength: 54, bad: 1})), 177.5)
+  assert.equal(best({...copy({mhz: 571.5, rounds: 0, services: 14}), isFaint: true},
+    copy({mhz: 584.5, rounds: 0, services: 4})), 584.5)
+})
+
 test('copies of about the same strength go by errors, then channels, then strength', () => {
   assert.equal(best(copy({mhz: 177.5, strength: 92, bad: 1}), copy({mhz: 571.5, strength: 88})), 571.5)
   assert.equal(best(copy({mhz: 177.5, strength: 88, services: 9}), copy({mhz: 571.5, strength: 92})),
@@ -48,7 +55,9 @@ test('without a measurement, the first judgement and the channels decide', () =>
 
 test('a measurement replaces the first judgement', () => {
   assert.equal(isPoorCopy(copy({mhz: 177.5, strength: 90, isWeak: true})), false)
-  assert.equal(isPoorCopy(copy({mhz: 177.5, strength: 49})), true)
+  assert.equal(isPoorCopy(copy({mhz: 177.5, strength: 49, bad: 1})), true)
+  assert.equal(isPoorCopy(copy({mhz: 177.5, strength: 49, rounds: 2})), true)
+  assert.equal(isPoorCopy(copy({mhz: 177.5, strength: 49})), false)
   assert.equal(isPoorCopy(copy({mhz: 177.5, strength: 90, bad: 2})), true)
   assert.equal(isPoorCopy(copy({mhz: 177.5, rounds: 0, isWeak: true})), true)
 })

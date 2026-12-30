@@ -11,6 +11,7 @@ import electronPath from 'electron'
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const WAIT_MS = 30000
 const CLOSE = '2'
+const GPU_STOPS = 14
 const HAS_DRAWN = /The window has drawn with graphics step \d/
 const HAS_GIVEN_UP = /Dialog answer: Close/
 
@@ -24,8 +25,12 @@ const prepare = async (t, env = {}) => {
   })
   return {userData, env: {...process.env, FREETVBOX_FAKE_BOX: '1', FREETVBOX_QUIET_WINDOW: '1',
     FREETVBOX_FAKE_STEP_MS: '20', FREETVBOX_HOME: path.join(home, 'state'),
-    FREETVBOX_USER_DATA: userData, FREETVBOX_DIALOG_ANSWER: CLOSE, ...env}}
+    FREETVBOX_USER_DATA: userData, FREETVBOX_DIALOG_ANSWER: CLOSE,
+    ELECTRON_ENABLE_LOGGING: 'file', ELECTRON_LOG_FILE: path.join(home, 'chromium.log'), ...env}}
 }
+
+const readChromiumLog = (userData) =>
+  fs.readFile(path.join(path.dirname(userData), 'chromium.log'), 'utf8')
 
 const openUntil = async ({userData, env, text, args = []}) => {
   const child = spawn(electronPath, [appDir, ...args], {env, stdio: 'ignore'})
@@ -78,7 +83,7 @@ test('a window that stays blank goes through each graphics step once, then shows
 })
 
 for (const [fault, reason] of [['blank', /did not draw in time/], ['one-colour', /is one colour/],
-  ['page-crash', /The page process stopped: killed/], ['gpu-crash', /The GPU process stopped: crashed/],
+  ['page-crash', /The page process stopped: killed/], ['gpu-crash', /The GPU process stopped: killed/],
   ['no-page', /ERR_FILE_NOT_FOUND/]]) {
   test(`fault ${fault} at normal graphics: the app opens again by itself and keeps the step that draws`,
     async (t) => {
@@ -98,7 +103,37 @@ test('with no working GPU process the app stays open for the dialog', {skip: pro
     const log = await openUntil({userData, env, args: ['--gpu-launcher=/usr/bin/false'], text: HAS_GIVEN_UP})
     assert.deepEqual(stepsOf(log), [0, 1, 2])
     assert.match(log, HAS_GIVEN_UP)
+    const chromiumLog = await readChromiumLog(userData)
+    assert.match(chromiumLog, /GPU process exited unexpectedly/)
+    assert.doesNotMatch(chromiumLog, /FATAL/)
   })
+
+const stopGpuProcess = (app, lastPid) => app.evaluate(async ({app}, lastPid) => {
+  const gpuPid = () => app.getAppMetrics().find(({type}) => type === 'GPU')?.pid
+  while (!gpuPid() || gpuPid() === lastPid) await new Promise((resolve) => setTimeout(resolve, 50))
+  const pid = gpuPid()
+  process.kill(pid, 'SIGKILL')
+  return pid
+}, lastPid)
+
+test('a GPU process that stops again and again does not close a window that has drawn', async (t) => {
+  const {userData, env} = await prepare(t)
+  const app = await electron.launch({executablePath: electronPath, args: [appDir], env})
+  try {
+    const page = await app.firstWindow()
+    await waitForLog({userData, text: HAS_DRAWN})
+    let pid = null
+    for (let count = 0; count < GPU_STOPS; count++) pid = await stopGpuProcess(app, pid)
+    await page.click('[data-action="begin"]')
+    assert.equal(await page.textContent('h1'), 'Before you start')
+    assert.deepEqual(stepsOf(await readLog(userData)), [0])
+    const chromiumLog = await readChromiumLog(userData)
+    assert.match(chromiumLog, new RegExp(`GPU process has crashed ${GPU_STOPS - 1} time`))
+    assert.doesNotMatch(chromiumLog, /FATAL/)
+  } finally {
+    await app.close()
+  }
+})
 
 test('a good start stays at normal graphics, and Help opens the log folder', async (t) => {
   const {userData, env} = await prepare(t)

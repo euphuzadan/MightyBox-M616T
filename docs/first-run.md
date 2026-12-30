@@ -27,7 +27,9 @@ Everything below is optional, so do the parts that suit you.
 
 ## 1. Check the picture
 
-Freetvbox picks the sharpest picture your TV can show. If it looks wrong, try another one in Settings › Picture and sound › Picture › Resolution. Don't worry if the screen goes black: leave it alone for a few seconds and the old picture comes back.
+The box starts with the picture that Fetch left on it. If your TV lists a sharper one, a question comes up in the menu. Choose Try 1080p, then Keep if the picture looks right.
+
+You can also change it in Settings › Picture and sound › Picture › Resolution. Don't worry if the screen goes black: don't press anything, and the old picture comes back after 15 seconds.
 
 ## 2. Join Wi-Fi
 
@@ -55,6 +57,8 @@ With the [web app](/using-web-app), your phone is a second remote, and it's much
 The Power key should turn your TV off and on along with the box. Try it: press Power, wait for the TV to turn off, then press Power again. If the TV doesn't follow, you probably need to change [a setting on the TV](/tv-power).
 
 ## 5. Pick favourite channels
+
+If you installed without an aerial, Live TV says "No TV channels". Connect the aerial and press OK there to [scan for channels](/channels#scan-for-channels) first.
 
 If you only watch a handful of channels, open Settings › Channels › Favourite channels and press OK on each one. Then press Yellow ● in Live TV to switch between your favourites and the full list. You can also [put them in your own order](/channels).
 

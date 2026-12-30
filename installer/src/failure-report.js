@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import {bootFactLines, bootFactsCommand} from './boot-facts.js'
 import {DATA_DIR, INSTALL_DIR} from './box.js'
-import {boxLogLines, scriptLines} from './log-lines.js'
+import {boxLogLines, cecLines, scriptLines, videoLibraryLines} from './log-lines.js'
 import {redactSecrets} from './redact.js'
 import {STATE_ROOT} from './state.js'
 
@@ -40,9 +40,18 @@ export const readBoxDetails = async (shell) => {
 
 const DETAIL_MS = 30000
 const LOG = `${DATA_DIR}/freetvboxd.log`
+const LOGS_OLDEST_FIRST = ['freetvboxd.older.log', 'freetvboxd.previous.log', 'freetvboxd.log']
+  .map((name) => `${DATA_DIR}/${name}`).join(' ')
 const TUNER_CONFIG = '/home/hybroad/share/.DTV_frontend_config.cfg'
 const FOUND_LINES = 'MAKER_|FEATURE_OFF|START_SETTING|BOARD_INIT|PLATFORM_INIT|PLAYER_START|' +
   'DISPLAY_START|MAKER_START|FRONTEND_INIT|TUNER|TUNE_|VSYNC|FRAMEBUFFERS|DOLBY|SURROUND_SOUND|INPUT |CRASH '
+
+const MAKER_SIZES = `grep -haE '^FREETVBOXD MAKER_SIZE ' ${LOGS_OLDEST_FIRST} 2>/dev/null`
+const LIBRARY_ERRORS = `grep -haE '^(### Error at |\\[/decoder\\.c:[0-9]+\\](Error|Warning):)' ` +
+  `${LOGS_OLDEST_FIRST} 2>/dev/null`
+const LAST_OF_EACH_COUNT = `awk '{ kind = $0; sub(/ [0-9]+$/, "", kind); ` +
+  'if (kind in at) delete line[at[kind]]; at[kind] = NR; line[NR] = $0 } ' +
+  `END { for (n = 1; n <= NR; n++) if (n in line) print line[n] }'`
 
 const BUTTON_PRESS = 'FREETVBOXD KEY CODE=(digit|[0-9a-f]+ RAW=1[0e][0-9a-f]{6}) KIND=[0-9] '
 
@@ -63,6 +72,13 @@ const DETAILS = {
   keymaps: {command: 'ls /home/hybroad/share/keymap 2>/dev/null'},
   lastLines: {command: `tail -n 1500 ${LOG} 2>/dev/null`,
     lines: (output) => boxLogLines(output).slice(-150)},
+  lastCecLines: {command: `grep -a '^FREETVBOXD CEC ' ${LOG} 2>/dev/null | tail -60`, lines: cecLines},
+  lastPictureInPictureLines: {command: `{ ${MAKER_SIZES} | sort -u; ` +
+    `grep -haE '^FREETVBOXD (PIP|OUTPUT (START|SET)) ' ${LOGS_OLDEST_FIRST} 2>/dev/null | ` +
+    "grep -v '^FREETVBOXD PIP STEP ' | tail -80; }",
+    lines: boxLogLines},
+  videoLibraryErrorLines: {command: `${LIBRARY_ERRORS} | ${LAST_OF_EACH_COUNT} | tail -20`,
+    lines: videoLibraryLines},
   earlierLines: {command: `tail -n 600 ${DATA_DIR}/freetvboxd.previous.log 2>/dev/null`,
     lines: (output) => boxLogLines(output).slice(-60)},
   olderLines: {command: `tail -n 600 ${DATA_DIR}/freetvboxd.older.log 2>/dev/null`,

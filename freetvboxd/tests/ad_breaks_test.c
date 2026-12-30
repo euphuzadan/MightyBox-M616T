@@ -20,6 +20,16 @@ static void test_edl_path(void);
 static void test_scan_gates(void);
 static void test_heat_hysteresis(void);
 static void test_night_turns_at_noon(void);
+static void test_while_on(void);
+static void test_growing_files(void);
+static void test_heat_while_on(void);
+static void test_switch_file(void);
+static void test_pace(void);
+static void test_holds(void);
+static void test_order(void);
+static void test_carried_skips(void);
+static void test_marks_only_grow(void);
+static struct ad_scan_inputs on_inputs(enum ad_scan_job job);
 static struct ad_scan_inputs idle_inputs(void);
 static int near(double a, double b);
 static void expect(int condition, const char *test, const char *what);
@@ -38,6 +48,15 @@ int main(void) {
   test_scan_gates();
   test_heat_hysteresis();
   test_night_turns_at_noon();
+  test_while_on();
+  test_growing_files();
+  test_heat_while_on();
+  test_switch_file();
+  test_pace();
+  test_holds();
+  test_order();
+  test_carried_skips();
+  test_marks_only_grow();
   if (failures) {
     fprintf(stderr, "ad_breaks_test: %d failure%s\n", failures, failures == 1 ? "" : "s");
     return 1;
@@ -240,8 +259,190 @@ static void test_night_turns_at_noon(void) {
   expect(next_noon == evening + 1, "night_turns_at_noon", "noon starts the next night");
 }
 
+static void test_while_on(void) {
+  const char *name = "while_on";
+  int hot = 0;
+  struct ad_scan_inputs inputs = on_inputs(AD_SCAN_FINISHED_FILE);
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "runs while the box is on");
+  inputs.recording_now = 1;
+  inputs.next_recording_start = inputs.now - 600;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "runs beside a recording");
+  inputs.next_recording_start = inputs.now + AD_SCAN_ON_LEAD_SECONDS;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_RECORDING, name, "waits for a start");
+  inputs.next_recording_start = inputs.now + AD_SCAN_ON_LEAD_SECONDS + 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "runs before a later start");
+  inputs.game_running = 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_GAME, name, "waits for a game");
+  inputs = on_inputs(AD_SCAN_FINISHED_FILE);
+  inputs.held = 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_HOLD, name, "waits for a hold");
+  inputs = on_inputs(AD_SCAN_FINISHED_FILE);
+  inputs.making_pictures = 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_PICTURES, name, "waits for pictures");
+  inputs = on_inputs(AD_SCAN_FINISHED_FILE);
+  inputs.night_cpu_seconds = AD_SCAN_NIGHT_CPU_SECONDS;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_BUDGET, name, "keeps the budget");
+  inputs.enabled = 0;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_OFF, name, "the setting still turns it off");
+}
+
+static void test_growing_files(void) {
+  const char *name = "growing_files";
+  int hot = 0;
+  struct ad_scan_inputs inputs = on_inputs(AD_SCAN_GROWING_FILE);
+  inputs.recording_now = 1;
+  inputs.next_recording_start = inputs.now + 10;
+  inputs.making_pictures = 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "goes along with a recording");
+  inputs.mode = AD_SCAN_FOLLOW_ONLY;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "follows in the follow mode");
+  inputs.night_cpu_seconds = AD_SCAN_NIGHT_CPU_SECONDS;
+  inputs.celsius = AD_SCAN_STOP_CELSIUS - 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name,
+    "a busy night of old recordings and a warm box do not stop it");
+  inputs.celsius = AD_SCAN_STOP_CELSIUS;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_HEAT, name, "a hot box does");
+  inputs.celsius = 75;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "it goes on when the box is cool");
+  inputs.game_running = 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_GAME, name, "a game pauses it");
+  inputs.game_running = 0;
+  inputs.job = AD_SCAN_FINISHED_FILE;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_RECORDING, name,
+    "the follow mode keeps the old rules for finished files");
+  inputs.job = AD_SCAN_GROWING_FILE;
+  inputs.mode = AD_SCAN_STANDBY_ONLY;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_OFF, name, "the standby mode follows nothing");
+}
+
+static void test_heat_while_on(void) {
+  const char *name = "heat_while_on";
+  int hot = 0;
+  struct ad_scan_inputs inputs = on_inputs(AD_SCAN_FINISHED_FILE);
+  inputs.celsius = AD_SCAN_ON_STOP_CELSIUS - 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "83 runs");
+  inputs.celsius = AD_SCAN_ON_STOP_CELSIUS;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_HEAT, name, "84 stops");
+  inputs.celsius = AD_SCAN_ON_RESUME_CELSIUS + 1;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_WAIT_HEAT, name, "82 still waits");
+  inputs.celsius = AD_SCAN_ON_RESUME_CELSIUS;
+  expect(ad_scan_decide(&inputs, &hot) == AD_SCAN_RUN, name, "81 resumes");
+}
+
+static void test_switch_file(void) {
+  const char *name = "switch_file";
+  enum ad_scan_mode mode = AD_SCAN_WHILE_ON;
+  int pace = 0;
+  ad_scan_read_switch(NULL, &mode, &pace);
+  expect(mode == AD_SCAN_FOLLOW_ONLY && pace == AD_SCAN_ON_KB_PER_SECOND, name,
+    "no file means along with each recording");
+  ad_scan_read_switch("on\n", &mode, &pace);
+  expect(mode == AD_SCAN_WHILE_ON && pace == AD_SCAN_ON_KB_PER_SECOND, name, "on");
+  ad_scan_read_switch("follow 4096\n", &mode, &pace);
+  expect(mode == AD_SCAN_FOLLOW_ONLY && pace == 4096, name, "follow with a pace");
+  ad_scan_read_switch("on 1", &mode, &pace);
+  expect(pace == AD_SCAN_ON_KB_PER_SECOND, name, "a tiny pace is ignored");
+  ad_scan_read_switch("maybe", &mode, &pace);
+  expect(mode == AD_SCAN_FOLLOW_ONLY, name, "an unknown word changes nothing");
+  ad_scan_read_switch("standby\n", &mode, &pace);
+  expect(mode == AD_SCAN_STANDBY_ONLY, name, "standby only");
+}
+
+static void test_pace(void) {
+  struct ad_scan_inputs inputs = idle_inputs();
+  expect(ad_scan_pace(&inputs, 4096) == 0, "pace", "full speed in standby");
+  inputs.recording_now = 1;
+  expect(ad_scan_pace(&inputs, 4096) == 4096, "pace", "slow beside a recording");
+  inputs = on_inputs(AD_SCAN_FINISHED_FILE);
+  expect(ad_scan_pace(&inputs, 4096) == 4096, "pace", "slow while on");
+}
+
+static void test_holds(void) {
+  const char *name = "holds";
+  struct ad_scan_hold hold = {0};
+  struct ad_scan_sight sight = {0};
+  expect(!ad_scan_holds(&hold, &sight, 1000), name, "nothing holds a quiet box");
+  sight.tunes = 1;
+  expect(ad_scan_holds(&hold, &sight, 1250), name, "a tune holds at once");
+  expect(ad_scan_holds(&hold, &sight, 1250 + AD_SCAN_TUNE_HOLD_MS - 1), name, "for a while");
+  expect(!ad_scan_holds(&hold, &sight, 1250 + AD_SCAN_TUNE_HOLD_MS), name, "and then lets go");
+  sight.opening = 1;
+  expect(ad_scan_holds(&hold, &sight, 20000), name, "an opening player holds");
+  sight.opening = 0;
+  expect(!ad_scan_holds(&hold, &sight, 30000), name, "an open player does not");
+  sight.should_move = 1;
+  for (int at = 30250; at <= 40000; at += 250) {
+    sight.pts += 11250;
+    expect(!ad_scan_holds(&hold, &sight, at), name, "a moving picture does not hold");
+  }
+  expect(!ad_scan_holds(&hold, &sight, 41900), name, "a short stand does not hold");
+  expect(ad_scan_holds(&hold, &sight, 42000), name, "a picture that stands holds");
+  expect(!ad_scan_holds(&hold, &sight, 42000 + AD_SCAN_STALL_HOLD_MS), name,
+    "one stand holds one time");
+  hold = (struct ad_scan_hold){0};
+  sight.tunes = 0;
+  sight.pts = 777;
+  expect(!ad_scan_holds(&hold, &sight, 1000) && !ad_scan_holds(&hold, &sight, 9000), name,
+    "a radio station with an old picture time does not hold");
+}
+
+static void test_order(void) {
+  const struct ad_scan_candidate newest = {0, 0, 0, 900};
+  const struct ad_scan_candidate older = {0, 0, 0, 100};
+  const struct ad_scan_candidate seen = {0, 0, 1, 950};
+  const struct ad_scan_candidate next = {0, 1, 0, 300};
+  const struct ad_scan_candidate after_next = {0, 1, 0, 400};
+  const struct ad_scan_candidate playing = {1, 0, 1, 50};
+  expect(ad_scan_better(&newest, &older), "order", "newest first");
+  expect(ad_scan_better(&older, &seen), "order", "unwatched before watched");
+  expect(ad_scan_better(&next, &newest), "order", "the next episode before the newest");
+  expect(ad_scan_better(&next, &after_next), "order", "episodes in their order");
+  expect(ad_scan_better(&playing, &next), "order", "the one that plays before all");
+}
+
+static void test_carried_skips(void) {
+  const struct ad_break old[] = {{100, 200}, {500, 560}};
+  const struct ad_break fresh[] = {{20, 80}, {100, 200}, {500, 650}};
+  expect(ad_breaks_carry_skips(old, 2, 1, fresh, 3) == 2, "carried_skips",
+    "a skipped break keeps its mark at its new place");
+  expect(ad_breaks_carry_skips(old, 2, 3, fresh, 3) == 2, "carried_skips",
+    "a break that grew can be skipped again");
+  expect(ad_breaks_carry_skips(NULL, 0, 0, fresh, 3) == 0, "carried_skips", "no old breaks");
+}
+
+static void test_marks_only_grow(void) {
+  struct ad_silence silences[30];
+  struct ad_break before[8];
+  int before_count = 0;
+  for (int i = 0; i < 30; i++) {
+    const double at = i < 12 ? 300 + i * 30 : i < 18 ? 700 + (i - 12) * 30 : 1500 + (i - 18) * 15;
+    silences[i] = (struct ad_silence){at, at + 0.4};
+  }
+  for (int count = 0; count <= 30; count++) {
+    struct ad_break now[8];
+    const int now_count = ad_breaks_find(silences, count, now, 8);
+    expect(now_count >= before_count, "marks_only_grow", "no mark goes away");
+    for (int i = 0; i < before_count; i++) {
+      expect(near(now[i].start, before[i].start) && now[i].end >= before[i].end,
+        "marks_only_grow", "a mark keeps its start");
+    }
+    memcpy(before, now, sizeof before);
+    before_count = now_count;
+  }
+  expect(before_count == 3, "marks_only_grow", "three breaks at the end");
+}
+
+static struct ad_scan_inputs on_inputs(enum ad_scan_job job) {
+  struct ad_scan_inputs inputs = idle_inputs();
+  inputs.standing_by = 0;
+  inputs.mode = AD_SCAN_WHILE_ON;
+  inputs.job = job;
+  return inputs;
+}
+
 static struct ad_scan_inputs idle_inputs(void) {
-  return (struct ad_scan_inputs){1, 1, 0, 1797159600, 0, 75, 0};
+  return (struct ad_scan_inputs){.enabled = 1, .standing_by = 1, .now = 1797159600,
+    .celsius = 75};
 }
 
 static int near(double a, double b) {

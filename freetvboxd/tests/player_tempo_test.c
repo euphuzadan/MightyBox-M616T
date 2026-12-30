@@ -3,6 +3,7 @@
 #define usleep fake_sleep
 static int fake_sleep(unsigned microseconds);
 #include "maker_pretend.h"
+#include "own_stream_reasons.h"
 #include "player.c"
 #include "vendor_player.c"
 
@@ -178,6 +179,12 @@ static void test_status_of_a_stream(void) {
   static const char nothing[] = "\"message\":\"\"";
   expect(stream_status_has(1, UI_STREAM_SILENT, station), "a silent station says so in /status");
   expect(stream_status_has(0, UI_STREAM_SILENT, channel), "and a silent TV stream");
+  snprintf(published.stream.reason, sizeof published.stream.reason, "%s",
+    own_stream_reason_of("certificate")->text);
+  char status_with_reason[1408];
+  player_describe_json(status_with_reason, sizeof status_with_reason);
+  expect(strstr(status_with_reason, "The security certificate of the site isn't valid. Checked "
+    "again every minute.\"") != NULL, "a silent stream gives its reason");
   expect(stream_status_has(1, UI_STREAM_PLAYING, nothing), "a station that plays says nothing");
   expect(stream_status_has(1, UI_STREAM_CONNECTING, nothing), "nor one that connects");
   current.media = PLAYER_LIVE;

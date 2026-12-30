@@ -15,7 +15,7 @@ Allow about half an hour. You're only busy for the first few minutes, and then i
 - A closed Fetch account. Paused or suspended [isn't enough](/faq#does-my-fetch-account-have-to-be-closed).
 - The Fetch remote.
 - A network (Ethernet) cable that reaches from the box to your router. [Wi-Fi won't work for the install](/faq#can-i-install-over-wi-fi), but you can switch to it afterwards.
-- The TV aerial cable, plugged into the box. The install needs it to find your channels. Your computer can be in another room, as long as it's on the same home network.
+- The TV aerial cable, plugged into the box. The install uses it to find your channels, but you can also [install without an aerial](#no-aerial). Your computer can be in another room, as long as it's on the same home network.
 - A Mac (macOS 13 or later), a Windows 10 or 11 PC, or a [Linux PC](#via-the-command-line), on the same home network. It's fine if the computer is on Wi-Fi. You'll need an administrator account on it.
 - An internet connection, for about 160&nbsp;MB of downloads as well as the installer.
 
@@ -25,9 +25,9 @@ If you've put PhoenixDVR on the box, read [Move from PhoenixDVR](/from-phoenix) 
 
 | Computer                             | Download                                                                                                                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.14-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.14/Freetvbox-Installer-1.0.14-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.14-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.14/Freetvbox-Installer-1.0.14-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.14-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.14/Freetvbox-Installer-1.0.14-Windows.exe)                     |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.15-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.15-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Windows.exe)                     |
 
 If you're not sure which Mac you have, choose Apple menu › **About This Mac**. It lists a **Chip** if it's Apple silicon, or a **Processor** if it's Intel.
 
@@ -115,7 +115,7 @@ This video shows the whole install with the installer, with the wait of about 20
 
 2. Plug one end of the network cable into the port labelled **INTERNET** on the back of the box, and push until it clicks.
 3. Plug the other end into a free port on the back of your router or modem. Those ports are usually in a row, labelled **LAN** or numbered 1 to 4. Leave the one labelled **WAN** or **INTERNET** on the router alone.
-4. Check that the TV aerial cable is in the box.
+4. Check that the TV aerial cable is in the box. If you don't have one, see [No aerial](#no-aerial).
 5. Turn on the TV and choose the input for the box.
 6. If the box is yours to change, tick the line that says so and click **Next**. If you're not sure, read [Is my box mine to change?](/faq#is-my-box-mine-to-change)
 
@@ -158,7 +158,7 @@ If the TV goes black after the keys and stays that way, carry on to the next ste
 ### 3. Install Freetvbox
 
 1. In the installer, click **Find the box**.
-2. Type the IP address from the top right of the TV and click **Connect**. If the installer lists your box instead, choose it and click **Continue**.
+2. Type the IP address from the top right of the TV and click **Connect**. If the installer lists your box instead, choose it and click **Continue**. "Another device" in the list is probably a router or a recorder, so leave it alone unless the TV shows its IP address.
    If the TV is black or shows no IP address, click **Find it for me** instead.
 
 3. If you see "Let the installer reach the box" or "Let the installer find the box", click **Continue**, then type your Mac password, or click **Yes** in Windows. The installer needs this to [reach the box](/service-mode#find-the-box).
@@ -182,9 +182,24 @@ Now pick up the remote and go to [First-run setup](/first-run).
 
 The installer shows what went wrong and how to fix it. Do that, then click **Try again**. If you closed it by accident or the computer lost power, open it again and find the box. It offers **Finish the install**, with the choices you made the first time.
 
-If the box doesn't come back after its first restart, switch it off at the wall and on again. The TV may then show the Service Mode screen with a new IP address, so click **Find the box again** and type that one. If there's no TV signal, check that the aerial cable is in the RF IN socket on the back of the box.
+If the box doesn't come back after its first restart, switch it off at the wall and on again. The TV may then show the Service Mode screen with a new IP address, so click **Find the box again** and type that one. If the installer shows [No TV signal](#no-aerial), check that the aerial cable is in the RF IN socket on the back of the box.
 
 If it still won't finish, click **Copy the details for a bug report** and paste them into a thread in [Discussions](https://github.com/furey/freetvbox/discussions) on GitHub. There are no passwords in there.
+
+## No aerial
+
+When the installer finds no TV signal, it shows "No TV signal". Check that the aerial cable is in the RF IN socket on the back of the box and in the wall, then click **Try again**.
+
+If you don't have an aerial, click **Continue without TV**. Games, [videos on USB](/your-media#usb-stick) and [your own TV and radio streams](/your-streams) work without one. On the command line, choose **Continue without TV**, or add `--without-tv` if nobody is there to answer.
+
+When you connect an aerial later:
+
+1. On the TV, open Live TV and press OK to scan for channels. It takes about 5 minutes.
+2. If you chose recordings or settings to bring in, open the installer again after the scan. The TV reminds you when the scan ends. Click **Freetvbox is already on my box**, then choose **Bring in recordings or settings**. They stay on the hard drive until then.
+
+On a version of the Fetch box that Freetvbox hasn't been tested on, the installer says so before you continue. It plays a short video to check the picture and sound, but it can't check TV without a signal. If TV doesn't work after the scan, [uninstall Freetvbox](/uninstall) to go back to the Fetch software.
+
+To leave the box as it was, click **Go back to Fetch** instead. The box then restarts in Service Mode with the Fetch software.
 
 ## Fetch recordings
 
@@ -208,7 +223,7 @@ Recordings you don't bring across stay on the hard drive and take up space. If y
 
 ## Reinstall
 
-If Freetvbox is already on the box and you want to repair or update it, open the installer and click **Freetvbox is already on my box**. If you have more than one box, choose yours and click **Continue**. Then choose **Repair**, or **Update to** and the new version. You don't need Service Mode for this, and your recordings, channels and settings stay as they are.
+If Freetvbox is already on the box and you want to repair or update it, open the installer and click **Freetvbox is already on my box**. If you have more than one box, choose yours and click **Continue**. Then choose **Repair**, or **Update to** and the new version. If the box has [another version of Freetvbox](/forks), choose **Install Freetvbox** and the version. You don't need Service Mode for this, and your recordings, channels and settings stay as they are.
 
 The box updates itself but the installer doesn't, so an old copy may tell you to get the newest installer first.
 

@@ -222,7 +222,7 @@ int updates_clock_synced(void) {
   return 0;
 }
 
-int updates_read_public_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]) {
+int updates_read_kit_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]) {
   memset(key, 0, ED25519_PUBLIC_KEY_BYTES);
   return key_readable ? 0 : -1;
 }

@@ -28,8 +28,8 @@ has "an https playlist plays" '"plays":true' "$(probe $secure/whole.m3u8)"
 has "a redirect to https plays" '"plays":true' "$(probe "$plain/to?$secure/file/song.mp3")"
 /tmp/media-program play --root $root --network-root $network --public-only 1 --address $secure/file/song.mp3 3> /dev/null 2> /dev/null | wc -c > /tmp/size
 has "the stream arrives" yes "$([ "$(cat /tmp/size)" -gt 100000 ] && echo yes)"
-echo nothing > $network/etc/ca.pem
-has "a certificate that nobody signed" '"plays":false,"refusal":"no_response"' "$(probe $secure/file/song.mp3)"
+cp /v/build/media/secure/other.pem $network/etc/ca.pem
+has "a certificate from an unknown authority" '"plays":false,"refusal":"certificate"' "$(probe $secure/file/song.mp3)"
 cp /v/build/media/secure/authority.pem $network/etc/ca.pem
 mount --bind /dev/zero /dev/urandom
 has "a wrong device is no random source" '"plays":false,"refusal":"no_random"' "$(probe $secure/file/song.mp3)"

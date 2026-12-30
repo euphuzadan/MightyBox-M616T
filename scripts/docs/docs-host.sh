@@ -28,9 +28,9 @@ list=$work/sources.txt
   ls ui/ui*.c | grep -v -e '^ui/ui_intro.c$' -e '^ui/ui.c$'
   echo "$sources_dir/ui.c"
   echo "$intro_source"
-  echo freetvboxd/picture.c freetvboxd/recording_rules.c freetvboxd/disk_notice.c freetvboxd/install_hold.c
+  echo freetvboxd/picture.c freetvboxd/recording_rules.c freetvboxd/disk_notice.c freetvboxd/picture_notices.c freetvboxd/install_hold.c
   echo freetvboxd/live_clash_notice.c freetvboxd/clock_text.c freetvboxd/player_stopped_message.c freetvboxd/player_on_screen.c freetvboxd/present_timing.c freetvboxd/lodepng/lodepng.c
-  echo build/generated/fonts.c freetvboxd/game_art.c freetvboxd/game_art_pack_files.c
+  echo build/generated/fonts.c freetvboxd/game_art.c freetvboxd/game_art_cache.c freetvboxd/game_art_pack_files.c
   echo freetvboxd/sha256.c build/generated/game_art_files.c build/generated/game_art_pack_table.c
   echo freetvbox-games/runner_board.c freetvbox-games/sprite_core.c freetvbox-games/sprite_sheet.c
   echo freetvbox-games/jpeg_decode.c freetvbox-games/board_text.c freetvbox-games/board_art.c

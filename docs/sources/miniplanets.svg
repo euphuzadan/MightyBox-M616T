@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="560" height="420" role="img" aria-label="A robot that jumps over a small round planet, with a ringed planet and stars behind">
+<rect width="320" height="240" fill="#0b1117"/>
+<g transform="translate(160 120) scale(0.85) translate(-160 -120)">
+<g fill="#83919f"><circle cx="36" cy="60" r="4"/><circle cx="92" cy="24" r="3"/><circle cx="222" cy="22" r="4"/><circle cx="300" cy="124" r="4"/><circle cx="22" cy="146" r="3"/></g>
+<g transform="translate(256 66) rotate(-18)" fill="none" stroke="#83919f" stroke-width="6" stroke-linecap="round"><path d="M-44 0A44 11 0 0 1 44 0"/><circle r="26" fill="#f5c542" stroke="none"/><path d="M-44 0A44 11 0 0 0 44 0"/></g>
+<circle cx="150" cy="170" r="62" fill="#3ba4ff"/>
+<g fill="#0b1117" fill-opacity="0.3"><circle cx="126" cy="150" r="13"/><circle cx="176" cy="172" r="9"/><circle cx="140" cy="202" r="10"/></g>
+<g transform="rotate(10 160 72)"><path d="M150 84L141 98M170 84L182 92" fill="none" stroke="#e9eef3" stroke-width="8" stroke-linecap="round"/><rect x="138" y="40" width="44" height="46" rx="14" fill="#f28c28"/><rect x="146" y="50" width="30" height="16" rx="8" fill="#0b1117"/><circle cx="156" cy="58" r="3.5" fill="#e9eef3"/><circle cx="168" cy="58" r="3.5" fill="#e9eef3"/></g>
+</g>
+</svg>

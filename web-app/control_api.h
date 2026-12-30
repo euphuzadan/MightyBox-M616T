@@ -12,6 +12,7 @@ int control_api_settings(int client);
 int control_api_change_settings(int client, const struct http_request *request);
 int control_api_restart(int client);
 int control_api_update_guide(int client);
+int control_api_channel_scan(int client);
 int control_api_signal(int client);
 int control_api_check_status(int client);
 int control_api_internet_speed(int client, const struct http_request *request);

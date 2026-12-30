@@ -6,7 +6,7 @@ import {playOnTv} from '../on-tv.js'
 import {PLAYLIST_BYTES, PLAYLIST_LIMIT} from '../playlist.js'
 import {addChecked, addChosen, addStore, canAdd, checkAddress, confirmDelete, editAddress, initialsOf,
   itemText, kindOf, lastCheckText, logoAddress, movedTo, openPlaylist, pictureText,
-  playlistStore, recheck, refusalText, resetAdd, saveLogo, saveOrder, saveStream, stateText,
+  playlistStore, recheck, resetAdd, saveLogo, saveOrder, saveStream, stateText,
   stopPlaylist, streamsOf, streamsStore, toneOf, tryOnTv} from '../streams.js'
 import {settingsStore} from '../stores/settings.js'
 import {ExactText} from './exact-text.js'
@@ -214,7 +214,7 @@ const AddStream = {
     const picker = ref(null)
     const radio = computed(() => store.result?.kind === 'radio')
     const refusal = computed(() => store.problem ||
-      (store.result && !store.result.plays ? refusalText(store.result) : ''))
+      (store.result && !store.result.plays ? store.result.reason : ''))
     const picture = computed(() => store.logo ? `data:image/png;base64,${store.logo}` : '')
     const tryIt = () => tryOnTv({name: store.name.trim(), address: store.address,
       radio: radio.value})

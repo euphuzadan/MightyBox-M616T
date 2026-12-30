@@ -14,14 +14,19 @@ int scene_is_panel(const char *scene) {
   return scene && !strcmp(scene, "panel");
 }
 
+int scene_is_cover(const char *scene) {
+  return scene && (!strcmp(scene, "cover") || !strcmp(scene, "cover-entrance"));
+}
+
 int scene_follows_refresh(const char *scene, uint32_t frame_us, uint32_t period_us) {
   if (scene_is_panel(scene)) return frame_us + PRESENT_MARGIN_US <= period_us;
-  return scene && !strncmp(scene, "game:", 5);
+  return scene_is_cover(scene) || (scene && !strncmp(scene, "game:", 5));
 }
 
 int scene_holds_lists(const char *scene) {
   if (!scene) return 0;
   return !strcmp(scene, "intro") || !strcmp(scene, "kids-intro") ||
+    !strcmp(scene, "cover-entrance") ||
     !strcmp(scene, "emulator") || !strncmp(scene, "game:", 5);
 }
 

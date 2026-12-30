@@ -297,6 +297,7 @@ static void check_playing(void) {
 }
 
 static void check_stop_while_opening(void) {
+  const unsigned opened_before = sessions;
   const int calls = open_calls;
   const unsigned started = played_session;
   pthread_mutex_lock(&gate);
@@ -304,17 +305,18 @@ static void check_stop_while_opening(void) {
   while (open_calls == calls) usleep(WAIT_STEP_US);
   media_screen_stop();
   pthread_mutex_unlock(&gate);
-  EVENTUALLY(closed_session == sessions, "a file that opens after Stop is closed again");
+  EVENTUALLY(sessions > opened_before && closed_session == sessions,
+    "a file that opens after Stop is closed again");
   expect(played_session == started, "and never plays");
 }
 
 static void check_kids_menu(void) {
   const unsigned started = played_session;
   const int calls = ended_calls;
-  const int opened = open_calls;
+  const unsigned opened_before = sessions;
   kids_open = 1;
   play("usb-sdb1", "Beach.mp4");
-  EVENTUALLY(open_calls > opened && closed_session == sessions,
+  EVENTUALLY(sessions > opened_before && closed_session == sessions,
     "a file that opens in the kids menu is closed again");
   expect(played_session == started && ended_calls == calls, "it never plays and shows no message");
   kids_open = 0;

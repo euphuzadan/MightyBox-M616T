@@ -1,12 +1,14 @@
 import {withoutSecrets} from '../../installer/src/safe-text.js'
 import {regionForTimeZone} from '../../installer/src/regions.js'
 import {packagesNotice} from '../../installer/src/finish-words.js'
-import {weakChannelsNotice} from '../../installer/src/weak-channels.js'
+import {withoutTvLines} from '../../installer/src/scan-words.js'
+import {faintChannelsNotice, weakChannelsNotice} from '../../installer/src/weak-channels.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {inCodeBlock} from '../../installer/src/report-text.js'
 import {createReach} from './reach-controller.js'
 import {createGuiUi, SSH_STOP} from './gui-ui.js'
+import {NO_SIGNAL} from '../../installer/src/no-signal-words.js'
 import {choiceWords, NO_RUN_LOG, withRunLog} from '../../installer/src/run-log.js'
 import {describeReportFailure} from './report-words.js'
 import {BUG_REPORT, describeFailure, markExact} from './advice.js'
@@ -24,6 +26,7 @@ import {NO_CODE} from '../../installer/src/computer-pairing.js'
 import {shortProblemOf} from '../../installer/src/drive-setup.js'
 import {DRIVE_GUIDE, dataLine, eraseAdvice, eraseWarning, eraseWordFor, isDoubtful} from '../../installer/src/drive-words.js'
 import {UNFINISHED} from '../../installer/src/uninstall-target.js'
+import {isAnotherVersion} from '../../installer/src/another-version.js'
 import {phoenixNotice} from '../../installer/src/phoenix-dvr.js'
 import {plainWords} from '../../installer/src/reach-words.js'
 import {SETTINGS_CHANGED} from '../../installer/src/fetch-return.js'
@@ -42,12 +45,13 @@ export const createController = ({core, appVersion, emit, platform = process.pla
   const prompts = new Map()
   const state = {running: false, nextPrompt: 1, last: null, backup: null, backupFile: null, backupMac: null,
     canCarryOn: false, stickAllowedOn: null, isWaitStopped: false, drive: null, sources: null,
-    check: null, reading: null, reportText: null, sshPrompt: null}
+    check: null, reading: null, reportText: null, sshPrompt: null, signalPrompt: null}
 
   const prompt = (question) => new Promise((resolve) => {
     const id = state.nextPrompt++
     prompts.set(id, resolve)
     if (question.kind === SSH_STOP) state.sshPrompt = id
+    if (question.kind === NO_SIGNAL) state.signalPrompt = {id, page: question.page}
     emit({type: 'prompt', id, ...question})
   })
 
@@ -56,6 +60,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     if (!resolve) return {error: 'unknown-prompt'}
     prompts.delete(id)
     if (state.sshPrompt === id) state.sshPrompt = null
+    if (state.signalPrompt?.id === id) state.signalPrompt = null
     resolve(answer ?? null)
     return {}
   }
@@ -69,8 +74,12 @@ export const createController = ({core, appVersion, emit, platform = process.pla
 
   const viewBoxes = async (found) => {
     const boxes = await core.labelBoxes({boxes: found})
-    return Promise.all(boxes.map((box) => withUnfinished(boxView({found: box, appVersion}))))
+    const newest = await newestFor(boxes)
+    return Promise.all(boxes.map((box) => withUnfinished(boxView({found: box, appVersion, newest}))))
   }
+
+  const newestFor = async (boxes) => boxes.some((found) => isNewerThanApp({found, appVersion}))
+    ? core.newestRelease() : null
 
   const withUnfinished = async (view) => ({...view,
     unfinished: UNINSTALLING.includes(view.kind) ? null : await core.unfinishedInstall(view.mac)})
@@ -83,7 +92,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     runLog.note(`reply from the typed address: ${found?.kind ?? 'none'}`)
     if (!found) return {error: 'no-answer', host}
     const [labelled] = await core.labelBoxes({boxes: [found]})
-    return {box: await withUnfinished(boxView({appVersion,
+    return {box: await withUnfinished(boxView({appVersion, newest: await newestFor([labelled]),
       found: {...labelled, addresses: [{host, network: 'Ethernet'}]}}))}
   }
 
@@ -351,6 +360,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     deleteKept, readReport, copyReport, saveReport, run, stopWaiting,
     answerPrompt, details, hasNearbyBox, leftoverAddress, reach, findHidden, cancelReach,
     isRunning: () => state.running,
+    signalPage: () => state.signalPrompt?.page ?? null,
     isOnSshPage: () => state.sshPrompt !== null,
     runningAction: () => (state.running ? state.last?.action ?? null : null),
     runningStep: () => state.last?.ui.phase() ?? 0}
@@ -415,7 +425,8 @@ const uninstallBox = async ({core, ui, host, startedAt, mac, keep, appVersion, i
 
 const requireNotNewer = async ({core, host, appVersion}) => {
   const found = await core.probeHost({host, timeoutMs: PROBE_MS}).catch(() => null)
-  if (!found?.version || compareVersions(found.version, appVersion) <= 0) return
+  if (!isNewerThanApp({found, appVersion})) return
+  if (isAnotherVersion({version: found.version, newest: await core.newestRelease()})) return
   throw withAdvice(new Error('This box has a newer Freetvbox. Nothing was changed.'),
     'Download the newest installer to uninstall it.')
 }
@@ -531,25 +542,33 @@ const FREETVBOX_LOGIN = /\bfreetvbox(-[0-9a-f]{4})? login:/i
 const kindOf = ({kind, locked, banner}) =>
   locked && FREETVBOX_LOGIN.test(banner ?? '') ? LOCKED : kind
 
-export const boxView = ({found, appVersion}) => ({
+const isNewerThanApp = ({found, appVersion}) => Boolean(found?.version) &&
+  compareVersions(found.version, appVersion) > 0
+
+export const boxView = ({found, appVersion, newest = null}) => ({
   host: found.host,
   kind: kindOf(found),
   mac: found.mac ?? null,
   version: found.version ?? null,
   network: found.addresses?.find((entry) => entry.host === found.host)?.network ?? 'Ethernet',
-  action: actionFor({found, appVersion}),
+  action: actionFor({found, appVersion, newest}),
   uninstall: found.uninstall ?? null,
+  ...(isInstalledFork({found, newest}) && {isAnotherVersion: true}),
   ...(found.isSilent && {isSilent: true}),
+  ...(found.isOther && {isOther: true}),
   level: found.level ?? null,
   ...(found.locked && {installedFrom: found.installedFrom ?? null,
     isUninstallKnown: Boolean(found.isUninstallKnown)})
 })
 
-const actionFor = ({found, appVersion}) => {
+const isInstalledFork = ({found: {kind, version}, newest}) => kind === 'installed' &&
+  isAnotherVersion({version, newest})
+
+const actionFor = ({found, appVersion, newest}) => {
   if (kindOf(found) === LOCKED) return LOCKED
   if (found.kind === UNFINISHED) return 'finish'
   if (found.kind !== 'installed') return 'install'
-  if (!found.version) return 'update'
+  if (!found.version || isAnotherVersion({version: found.version, newest})) return 'update'
   const order = compareVersions(found.version, appVersion)
   if (order < 0) return 'update'
   return order === 0 ? 'repair' : 'newer'
@@ -584,8 +603,11 @@ export const installedView = (result) => {
     remoteLearnt: result.remoteLearnt !== false,
     welcomeWaits: result.welcomeWaits === true,
     channels: result.summary?.channels ?? 0,
+    isWithoutTv: result.isWithoutTv === true,
+    withoutTv: withoutTvLines(result),
     across: cameBackOf({across: result.across, channels: result.summary?.channels ?? 0}),
-    weakNotice: weakChannelsNotice(result.summary?.weakGroups),
+    weakNotice: [weakChannelsNotice(result.summary?.weakGroups),
+      faintChannelsNotice(result.summary?.faintGroups)].filter(Boolean).join(' '),
     packagesNotice: packagesNotice(result.summary?.alpine),
     mac: result.mac,
     autoPicks: result.autoPicks ?? []

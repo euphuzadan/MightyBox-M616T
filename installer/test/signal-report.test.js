@@ -18,14 +18,29 @@ const RECORD = {at: 1797849780, by: 'box', frequencies: [{frequency: 177500000, 
 const LOG = ['FREETVBOXD CHANNEL SCAN FREQUENCY=177500000 LOCKED=1',
   'FREETVBOXD CHANNEL SCAN DROP FREQUENCY=177500000 RC=0']
 
-const boxWith = ({checks = 0, isTunerFree = true} = {}) => {
+const GUIDE_LOG = ['2026-12-29 16:01:33.252 [   INFO]:subscription: 0002: "epggrab" subscribing to mux "184.500 MHz"',
+  '2026-12-29 16:01:35.252 [WARNING]:tbl-base: pat: 184.500 MHz: TSID zero value detected, ignoring']
+const muxId = (mhz) => String(mhz * 1e6).padStart(32, '0')
+const service = (frequency, name) => ({uuid: name, multiplex_uuid: muxId(frequency), svcname: name,
+  channel: [`channel-${name}`]})
+const SERVICES = [service(184.5, 'SBS ONE'), service(184.5, 'SBS Chill'),
+  {...service(184.5, 'Data'), channel: []}, service(571.5, '7 Brisbane'), service(571.5, '7two')]
+const GUIDE_MUXES = MUXES.map((each) => ({...each, epg: 101, epg_module_id: 'eit',
+  eit_tsid_nocheck: false, uuid: muxId(Number(each.iptv_url.split('/').at(-1)) / 1e6)}))
+const GUIDE_IDS = '     38 4e 03 01 32 02\n     62 50 03 01 32 02\n'
+
+const boxWith = ({checks = 0, isTunerFree = true, isGuideRead = false} = {}) => {
   const asked = []
   let left = checks
   const answers = [
     ['-X POST', () => ''],
     ['/signal/groups', () => JSON.stringify({checking: asked.some((each) => each.includes('POST')) &&
       left-- > 0, tuner_free: isTunerFree, groups: GROUPS})],
-    ['/mpegts/mux/grid', () => JSON.stringify({entries: MUXES})],
+    ['/mpegts/mux/grid', () => JSON.stringify({entries: isGuideRead ? GUIDE_MUXES : MUXES})],
+    ['/mpegts/service/grid', () => isGuideRead ? JSON.stringify({entries: SERVICES}) : ''],
+    ['/epg/events/grid', () => JSON.stringify({entries: [{channelUuid: 'channel-7 Brisbane'}]})],
+    ['/stream/mux/', () => GUIDE_IDS],
+    ['tvheadend.log', () => `${GUIDE_LOG.join('\n')}\n`],
     ['/channels/scan', () => JSON.stringify(SCAN)],
     ['channel-scan-last.json', () => JSON.stringify(RECORD)],
     ['grep', () => `${LOG.join('\n')}\n`],
@@ -90,6 +105,34 @@ test('a box in Service Mode, or a closed shell, gives an empty list at once', as
   const shell = {run: async () => { throw new Error('closed') }}
   const time = clock()
   assert.deepEqual(await read(shell, time), {frequencies: [], lastScan: null, boxScan: null,
-    installScan: null, log: []})
+    installScan: null, log: [], guideLog: []})
   assert.equal(time.time.ms, 0)
+})
+
+test('each frequency shows which channels have a guide and how the recorder reads it', async () => {
+  const {frequencies, guideLog} = await read(boxWith({isGuideRead: true}))
+  const facts = Object.fromEntries(frequencies.map((each) => [each.frequency / 1e6, each]))
+  assert.deepEqual([facts[184.5].epg, facts[184.5].epg_module_id, facts[184.5].eit_tsid_nocheck],
+    [101, 'eit', false])
+  assert.equal(facts[184.5].channelsWithGuide, 0)
+  assert.deepEqual(facts[184.5].channelsWithoutGuide, ['SBS ONE', 'SBS Chill'])
+  assert.equal(facts[571.5].channelsWithGuide, 1)
+  assert.deepEqual(facts[571.5].channelsWithoutGuide, ['7two'])
+  assert.deepEqual(guideLog, GUIDE_LOG)
+})
+
+test('a frequency with no guide at all shows the ids inside its guide data', async () => {
+  const shell = boxWith({isGuideRead: true})
+  const {frequencies} = await read(shell)
+  const withIds = frequencies.filter(({idsInGuideData}) => idsInGuideData)
+  assert.deepEqual(withIds.map(({frequency, idsInGuideData}) => [frequency / 1e6, idsInGuideData]),
+    [[184.5, [{table: 0x4e, sections: 38, onid: 0x3202, tsid: 0x301},
+      {table: 0x50, sections: 62, onid: 0x3202, tsid: 0x301}]]])
+  assert.equal(shell.asked.filter((command) => command.includes('/stream/mux/')).length, 1)
+})
+
+test('with no free tuner the guide data of a frequency is not read', async () => {
+  const shell = boxWith({isGuideRead: true, isTunerFree: false})
+  await read(shell)
+  assert.ok(shell.asked.every((command) => !command.includes('/stream/mux/')))
 })

@@ -25,6 +25,7 @@ int display_ui_alive(void);
 const char *display_ui_loop_state(void);
 void display_note_hardware_ready(void);
 void display_request_wake(void);
+void display_set_game_hold_cover(int covers_silence);
 void display_request_tv_off_standby(void);
 void display_request_tv_wake(void);
 int display_idle_seconds(void);

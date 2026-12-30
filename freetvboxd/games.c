@@ -4,12 +4,14 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include "bluetooth.h"
 #include "board_switch.h"
 #include "display_output.h"
 #include "durable_save.h"
 #include "game_art.h"
+#include "game_art_cache.h"
 #include "game_art_pack.h"
 #include "game_art_pack_files.h"
 #include "game_files.h"
@@ -21,8 +23,11 @@
 #include "game_times.h"
 #include "games_runner.h"
 #include "imagery.h"
+#include "library.h"
 #include "monotonic.h"
+#include "outside_stream.h"
 #include "reset_now.h"
+#include "schedule.h"
 #include "settings.h"
 #include "sound_output.h"
 #include "usb_mounts.h"
@@ -35,6 +40,13 @@
 #define SCORE_LIMIT 48
 #define SCORE_SAVE_DELAY_MS 1000
 #define PLACE_LOST_MS 6000
+#define GAME_ART_CUT_DIRECTORY GAME_ART_PACK_DIRECTORY "/cut"
+#define COVER_BUILDS_AFTER_MS (5 * 60 * 1000)
+#define COVER_BUILDS_CLEAR_SECONDS (10 * 60)
+#define COVER_WRITE_REST_MS 150
+#define IOPRIO_WHO_PROCESS 1
+#define IOPRIO_IDLE (3 << 13)
+#define COVER_BUILDS_LEAST_FREE_BYTES (2ULL * 1024 * 1024 * 1024)
 
 struct saved_score {
   char name[SCORE_NAME_LIMIT];
@@ -76,10 +88,11 @@ static void hold_pad_buttons(void);
 static enum ui_game_place ui_place_of(enum game_place place);
 static int start_board(const char *game, const struct ui_board_place *place, int best,
   unsigned hints_seen);
-static void key_board(enum ui_key key, int released, int sends_release);
+static void key_board(enum ui_key key, enum ui_board_key_change change, int sends_release);
 static int board_key_code(enum ui_key key);
 static void voice_skipped_board(void);
 static int board_state(void *out, size_t size);
+static void board_timing(struct ui_board_timing *timing);
 static int board_event(uint32_t *events);
 static void pause_board(int paused);
 static void restart_board(int best);
@@ -95,6 +108,10 @@ static int session_best_named(const char *name);
 static void play_sound(const char *event);
 static void play_engine_sound(const struct ui_engine_sound *sound);
 static int pack_detailed(void);
+static void note_stage(const char *game, const char *stage);
+static int may_build_covers(void);
+static int box_is_busy(void);
+static void put_disk_last(int last);
 static void delete_file(const struct ui_game_file *file);
 static void clear_progress(const struct ui_game_file *file);
 static void scan(void);
@@ -114,8 +131,13 @@ void games_start(void) {
     board_event, pause_board, quit_board, board_snapshot, next_stage_board,
     game_art_load_backdrop, voice_skipped_board};
   ui_set_board_handlers(&board_handlers);
+  ui_set_board_timing(board_timing);
+  ui_set_game_cover_preloader(game_art_preload);
+  ui_set_game_file_ready(game_session_drawn);
+  ui_set_game_stage_note(note_stage);
   const struct game_art_source art = {imagery_decode_jpeg, game_art_pack_read_file,
-    game_art_pack_ready, game_art_pack_present};
+    game_art_pack_ready, game_art_pack_present, ui_game_cover_holds_decode,
+    GAME_ART_CUT_DIRECTORY, may_build_covers, ui_game_cover_size, put_disk_last, COVER_WRITE_REST_MS};
   game_art_pack_start();
   game_art_start(&art);
   const struct game_sounds_source sounds = {game_art_pack_present, pack_detailed,
@@ -184,6 +206,20 @@ enum game_system games_playing_system(void) {
   return playing_file ? playing_system : GAME_SYSTEM_NONE;
 }
 
+int games_hold_key(enum ui_key key, int64_t until_ms) {
+  return playing_file && game_session_hold_until(game_button_of(playing_system, key), until_ms);
+}
+
+void games_keep_key(enum ui_key key, int64_t until_ms) {
+  if (!playing_file || games_hold_key(key, until_ms)) return;
+  press_file_key(key);
+  games_hold_key(key, until_ms);
+}
+
+void games_lift_key(enum ui_key key) {
+  if (playing_file) game_session_lift(game_button_of(playing_system, key));
+}
+
 static void play_file(const struct ui_game_file *file) {
   const enum game_system system = game_system_of(file->system);
   if (reset_now_waiting() || game_session_start(file->path, system)) {
@@ -250,10 +286,11 @@ static int start_board(const char *game, const struct ui_board_place *place, int
   return 0;
 }
 
-static void key_board(enum ui_key key, int released, int sends_release) {
+static void key_board(enum ui_key key, enum ui_board_key_change change, int sends_release) {
   const int code = board_key_code(key);
   if (!playing_board || code < 0) return;
-  const uint32_t flags = (released ? GAME_BOARD_KEY_RELEASED : 0) |
+  const uint32_t flags = (change == UI_BOARD_KEY_RELEASED ? GAME_BOARD_KEY_RELEASED : 0) |
+    (change == UI_BOARD_KEY_HELD ? GAME_BOARD_KEY_HELD : 0) |
     (sends_release ? GAME_BOARD_KEY_SENDS_RELEASE : 0);
   game_session_board_key((uint32_t)code | flags);
 }
@@ -272,6 +309,10 @@ static int board_key_code(enum ui_key key) {
 
 static int board_state(void *out, size_t size) {
   return playing_board && game_session_board_state(out, size);
+}
+
+static void board_timing(struct ui_board_timing *timing) {
+  if (playing_board) game_session_board_timing(&timing->refreshes, &timing->keys_waiting);
 }
 
 static int board_event(uint32_t *events) {
@@ -391,6 +432,30 @@ static void play_engine_sound(const struct ui_engine_sound *sound) {
 
 static int pack_detailed(void) {
   return !settings_game_simple();
+}
+
+static int may_build_covers(void) {
+  static int64_t first_asked_ms;
+  const int64_t now = monotonic_ms();
+  if (!first_asked_ms) first_asked_ms = now;
+  if (now - first_asked_ms < COVER_BUILDS_AFTER_MS || box_is_busy()) return 0;
+  mkdir(GAME_ART_CUT_DIRECTORY, 0755);
+  return game_art_cache_has_room(GAME_ART_CUT_DIRECTORY, COVER_BUILDS_LEAST_FREE_BYTES);
+}
+
+static int box_is_busy(void) {
+  return ui_game_playing() || ui_shows_video() || outside_stream_active() ||
+    library_recordings_now() ||
+    schedule_recording_due((int64_t)time(NULL), COVER_BUILDS_CLEAR_SECONDS);
+}
+
+static void put_disk_last(int last) {
+  syscall(SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, last ? IOPRIO_IDLE : 0);
+}
+
+static void note_stage(const char *game, const char *stage) {
+  printf("FREETVBOXD GAME START STAGE=%s GAME=%s AT_MS=%lld\n", stage, game,
+    (long long)monotonic_ms());
 }
 
 static void delete_file(const struct ui_game_file *file) {

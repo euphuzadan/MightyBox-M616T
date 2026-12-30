@@ -18,7 +18,6 @@
 #define WAIT_MS 250
 #define CHECK_GAP_MS 30000
 #define FRESH_READING_SECONDS 15
-#define SIGNAL_CHECK_BANDWIDTH_MHZ 7
 #define MUXES_PATH "/api/mpegts/mux/grid?limit=500"
 #define SERVICES_PATH "/api/mpegts/service/grid?limit=2000"
 #define CHANNELS_PATH "/api/channel/grid?limit=1000"
@@ -36,14 +35,16 @@ static struct pace check_pace;
 
 static void *check_thread(void *argument);
 static void check_every_group(void);
+static uint32_t bandwidth_of(const cJSON *muxes, uint32_t frequency_hz);
 static int read_moments_ago(const struct ui_signal_group *group);
+static struct ui_signal_group last_hour_of(uint32_t frequency_hz);
 static void note_sample(uint32_t frequency_hz, unsigned errors);
 static int read_names(void);
 static int read_names_alone(void);
-static int channels_by_frequency(struct signal_channel *out, int limit);
 static uint32_t frequency_of(const cJSON *muxes, const char *uuid);
 static void name_service(const cJSON *service, const cJSON *channels, struct signal_channel *out);
 static const cJSON *entries_of(const cJSON *grid);
+static int is_listed(uint32_t frequency_hz, const uint32_t *list, int count);
 
 int signal_check_open(const struct signal_check_hooks *given) {
   hooks = *given;
@@ -76,14 +77,23 @@ void signal_check_note_errors(uint32_t frequency_hz, unsigned errors) {
 }
 
 int signal_check_errors_last_hour(uint32_t frequency_hz) {
+  return last_hour_of(frequency_hz).errors;
+}
+
+int signal_check_bursts_last_hour(uint32_t frequency_hz) {
+  return last_hour_of(frequency_hz).bursts;
+}
+
+static struct ui_signal_group last_hour_of(uint32_t frequency_hz) {
   struct ui_signal_group group = {.frequency_hz = frequency_hz};
   pthread_mutex_lock(&table_lock);
   signal_table_fill(&table, &group, monotonic_ms());
   pthread_mutex_unlock(&table_lock);
-  return group.errors;
+  return group;
 }
 
-void signal_check_name_errors(char *out, size_t size) {
+void signal_check_name_errors(const uint32_t *except_hz, int except_count, char *out,
+  size_t size) {
   static struct ui_signal now;
   if (read_names()) {
     snprintf(out, size, "%s", "");
@@ -93,7 +103,8 @@ void signal_check_name_errors(char *out, size_t size) {
   const char *names[2] = {"", ""};
   int count = 0;
   for (int i = 0; i < now.count; i++) {
-    if (now.groups[i].errors < UI_SIGNAL_MANY_ERRORS) continue;
+    if (!ui_signal_breaks_up(now.groups[i].errors, now.groups[i].bursts)) continue;
+    if (is_listed(now.groups[i].frequency_hz, except_hz, except_count)) continue;
     if (count < 2) names[count] = now.groups[i].name;
     count++;
   }
@@ -140,6 +151,7 @@ char *signal_check_describe_json(void) {
     cJSON_AddBoolToObject(item, "locked", group->locked);
     cJSON_AddNumberToObject(item, "strength", group->strength_percent);
     cJSON_AddNumberToObject(item, "errors", group->errors);
+    cJSON_AddNumberToObject(item, "bursts", group->bursts);
     cJSON_AddBoolToObject(item, "weak", ui_signal_weak(group));
     cJSON_AddBoolToObject(item, "unsteady", ui_signal_unsteady(group));
   }
@@ -173,17 +185,30 @@ static void *check_thread(void *argument) {
 static void check_every_group(void) {
   static struct ui_signal now;
   signal_check_copy(&now);
+  cJSON *muxes = now.count ? tvh_get_json(MUXES_PATH) : NULL;
   for (int i = 0; i < now.count; i++) {
     if (read_moments_ago(&now.groups[i])) continue;
     const uint32_t frequency_hz = now.groups[i].frequency_hz;
     const struct freetvboxd_signal found = freetvboxd_check_signal(frequency_hz,
-      SIGNAL_CHECK_BANDWIDTH_MHZ);
-    if (found.state == FREETVBOXD_SIGNAL_NO_TUNER) return;
+      bandwidth_of(muxes, frequency_hz));
+    if (found.state == FREETVBOXD_SIGNAL_NO_TUNER) break;
     const int readable = found.state == FREETVBOXD_SIGNAL_LOCKED &&
       found.errors != FREETVBOXD_SIGNAL_UNREADABLE;
     signal_check_note_reading(frequency_hz, readable, found.strength_percent);
     if (readable) note_sample(frequency_hz, (unsigned)found.errors);
   }
+  cJSON_Delete(muxes);
+}
+
+static uint32_t bandwidth_of(const cJSON *muxes, uint32_t frequency_hz) {
+  const cJSON *mux;
+  cJSON_ArrayForEach(mux, entries_of(muxes)) {
+    const char *url = tvh_string(mux, "iptv_url");
+    if (channel_scan_mux_frequency(url) == frequency_hz) {
+      return (uint32_t)channel_scan_mux_bandwidth(url);
+    }
+  }
+  return CHANNEL_SCAN_USUAL_BANDWIDTH_MHZ;
 }
 
 static int read_moments_ago(const struct ui_signal_group *group) {
@@ -211,7 +236,7 @@ static int read_names(void) {
 static int read_names_alone(void) {
   static struct signal_channel channels[CHANNEL_LIMIT];
   static struct ui_signal_group fresh[UI_SIGNAL_GROUPS];
-  const int count = channels_by_frequency(channels, CHANNEL_LIMIT);
+  const int count = signal_check_channels(channels, CHANNEL_LIMIT);
   if (count <= 0) return 1;
   const int filled = signal_groups_of(channels, count, fresh, UI_SIGNAL_GROUPS);
   pthread_mutex_lock(&table_lock);
@@ -221,7 +246,7 @@ static int read_names_alone(void) {
   return 0;
 }
 
-static int channels_by_frequency(struct signal_channel *out, int limit) {
+int signal_check_channels(struct signal_channel *out, int limit) {
   cJSON *muxes = tvh_get_json(MUXES_PATH);
   cJSON *services = muxes ? tvh_get_json(SERVICES_PATH) : NULL;
   cJSON *channels = services ? tvh_get_json(CHANNELS_PATH) : NULL;
@@ -261,10 +286,16 @@ static void name_service(const cJSON *service, const cJSON *channels, struct sig
     if (strcmp(tvh_string(channel, "uuid"), first->valuestring)) continue;
     out->number = (int)tvh_number(channel, "number");
     snprintf(out->name, sizeof out->name, "%s", tvh_string(channel, "name"));
+    snprintf(out->uuid, sizeof out->uuid, "%s", first->valuestring);
     return;
   }
 }
 
 static const cJSON *entries_of(const cJSON *grid) {
   return cJSON_GetObjectItem(grid, "entries");
+}
+
+static int is_listed(uint32_t frequency_hz, const uint32_t *list, int count) {
+  for (int i = 0; i < count; i++) if (list[i] == frequency_hz) return 1;
+  return 0;
 }

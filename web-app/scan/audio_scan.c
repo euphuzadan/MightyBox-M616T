@@ -3,11 +3,14 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
 #include "audio_scan.h"
 #include "recording_source.h"
+#include "scan_turns.h"
 
 #define SILENT_LEVEL 0.0031623
 #define SILENT_S16 104
@@ -27,9 +30,13 @@ static int sample_silent(const AVFrame *frame, enum AVSampleFormat packed, int s
 static void note_sample(struct silence_run *run, int silent, double at);
 static double timestamp_of(const AVFrame *frame, double base, double origin, double fallback);
 
-int audio_scan_main(const char *path) {
+int audio_scan_main(const char *path, const char *how) {
   struct recording_source source;
+  struct scan_turns turns;
   if (recording_source_open(&source, path)) return 1;
+  scan_turns_begin(&turns, STDIN_FILENO);
+  if (how) source.turn = scan_turns_take;
+  source.context = &turns;
   AVFormatContext *format = recording_source_format(&source);
   if (!format) return 1;
   const int stream_index = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
@@ -41,6 +48,7 @@ int audio_scan_main(const char *path) {
   const AVStream *stream = format->streams[stream_index];
   const double base = av_q2d(stream->time_base);
   const double origin = stream->start_time != AV_NOPTS_VALUE ? stream->start_time * base : 0;
+  turns.follows = how && !strcmp(how, "follow");
   AVPacket *packet = av_packet_alloc();
   AVFrame *frame = av_frame_alloc();
   struct silence_run run = {0, 0};

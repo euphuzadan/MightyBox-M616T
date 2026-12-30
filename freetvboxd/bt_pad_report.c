@@ -28,6 +28,7 @@
 #define PAGE_DESKTOP 0x01
 #define PAGE_SIMULATION 0x02
 #define PAGE_BUTTON 0x09
+#define PAGE_CONSUMER 0x0c
 #define USAGE_X 0x30
 #define USAGE_Y 0x31
 #define USAGE_Z 0x32
@@ -37,6 +38,13 @@
 #define USAGE_HAT 0x39
 #define USAGE_ACCELERATOR 0xc4
 #define USAGE_BRAKE 0xc5
+#define USAGE_RECORD 0xb2
+#define USAGE_BACK 0x224
+#define ANDROID_BUTTONS 15
+#define XBOX_ONE_BUTTONS 10
+#define PLAYSTATION_BUTTONS 14
+#define TRIGGER_PRESSED 64
+#define NO_BUTTON BT_PAD_BUTTON_COUNT
 #define HID_BUTTON_LIMIT 32
 
 struct switch_bit {
@@ -76,6 +84,21 @@ static const struct switch_bit simple_bits[] = {
   {2, 0x08, BT_PAD_R3}, {2, 0x10, BT_PAD_HOME}, {2, 0x20, BT_PAD_CAPTURE},
 };
 
+static const enum bt_pad_button android_buttons[ANDROID_BUTTONS] = {
+  BT_PAD_SOUTH, BT_PAD_EAST, NO_BUTTON, BT_PAD_WEST, BT_PAD_NORTH, NO_BUTTON, BT_PAD_L1, BT_PAD_R1,
+  BT_PAD_L2, BT_PAD_R2, BT_PAD_SELECT, BT_PAD_START, BT_PAD_HOME, BT_PAD_L3, BT_PAD_R3,
+};
+
+static const enum bt_pad_button xbox_one_buttons[XBOX_ONE_BUTTONS] = {
+  BT_PAD_SOUTH, BT_PAD_EAST, BT_PAD_WEST, BT_PAD_NORTH, BT_PAD_L1, BT_PAD_R1, BT_PAD_SELECT,
+  BT_PAD_START, BT_PAD_L3, BT_PAD_R3,
+};
+
+static const enum bt_pad_button playstation_buttons[PLAYSTATION_BUTTONS] = {
+  BT_PAD_WEST, BT_PAD_SOUTH, BT_PAD_EAST, BT_PAD_NORTH, BT_PAD_L1, BT_PAD_R1, BT_PAD_L2, BT_PAD_R2,
+  BT_PAD_SELECT, BT_PAD_START, BT_PAD_L3, BT_PAD_R3, BT_PAD_HOME, BT_PAD_CAPTURE,
+};
+
 static const char *const switch_names[BT_PAD_BUTTON_COUNT] = {
   "B/south", "A/east", "Y/west", "X/north", "L", "R", "ZL", "ZR", "Minus", "Plus", "Home",
   "Capture", "LStick", "RStick", "Up", "Down", "Left", "Right",
@@ -88,7 +111,7 @@ static const char *const hat_names[SWITCH_HAT_LIMIT] = {
 static void start_state(struct bt_pad_state *out, enum bt_pad_kind kind, uint8_t report_id);
 static uint32_t read_switch_bits(const uint8_t *report, const struct switch_bit *bits, size_t count);
 static uint32_t hat_buttons(int hat);
-static uint32_t stick_buttons(const struct bt_pad_state *state);
+static int stick_edge(const struct bt_pad_state *state, enum bt_pad_button button);
 static uint32_t button_bit(enum bt_pad_button button);
 static uint32_t key_bit(enum bt_pad_key key);
 static int pressed(uint32_t buttons, enum bt_pad_button button);
@@ -98,14 +121,23 @@ static int parse_item(struct parse_state *parse, int type, int tag, uint32_t val
   struct bt_hid_layout *out);
 static void add_input(struct parse_state *parse, uint32_t flags, struct bt_hid_layout *out);
 static void clear_locals(struct parse_state *parse);
-static void decode_field(const struct bt_hid_field *field, const uint8_t *data, size_t bits,
-  struct bt_pad_state *out);
-static void apply_value(const struct bt_hid_field *field, uint16_t usage, int32_t value,
-  struct bt_pad_state *out);
+static enum bt_hid_family family_of(const struct bt_hid_layout *layout);
+static int highest_button(const struct bt_hid_layout *layout);
+static int has_axis(const struct bt_hid_layout *layout, uint16_t usage);
+static int is_control(const struct bt_hid_field *field);
+static void decode_field(enum bt_hid_family family, const struct bt_hid_field *field,
+  const uint8_t *data, size_t bits, struct bt_pad_state *out);
+static void apply_value(enum bt_hid_family family, const struct bt_hid_field *field, uint16_t usage,
+  int32_t value, struct bt_pad_state *out);
+static void press_number(enum bt_hid_family family, int32_t number, struct bt_pad_state *out);
+static enum bt_pad_button button_at(enum bt_hid_family family, int32_t number);
+static void apply_axis(enum bt_hid_family family, const struct bt_hid_field *field, uint16_t usage,
+  int32_t value, struct bt_pad_state *out);
 static uint16_t field_usage(const struct bt_hid_field *field, int index);
 static int32_t read_bits(const uint8_t *data, size_t bit_offset, int bit_size, int is_signed);
 static int scale_axis(int32_t value, int32_t low, int32_t high);
-static int axis_for(uint16_t page, uint16_t usage);
+static int axis_for(enum bt_hid_family family, uint16_t page, uint16_t usage);
+static int is_trigger(enum bt_hid_family family, uint16_t page, int axis);
 static size_t append(char *out, size_t size, size_t used, const char *format, ...);
 
 int bt_pad_decode_switch(const uint8_t *report, size_t length, struct bt_pad_state *out) {
@@ -154,7 +186,13 @@ int bt_hid_layout_parse(const uint8_t *descriptor, size_t length, struct bt_hid_
     if (parse_item(&parse, (prefix >> 2) & 3, prefix >> 4, value, size, out)) return -1;
     at += 1 + (size_t)size;
   }
+  out->family = family_of(out);
   return out->field_count ? 0 : -1;
+}
+
+const char *bt_hid_family_name(enum bt_hid_family family) {
+  static const char *const names[] = {"plain", "android", "xbox_one", "playstation"};
+  return names[family];
 }
 
 int bt_pad_decode_hid(const struct bt_hid_layout *layout, const uint8_t *report, size_t length,
@@ -168,8 +206,8 @@ int bt_pad_decode_hid(const struct bt_hid_layout *layout, const uint8_t *report,
   for (int i = 0; i < layout->field_count; i++) {
     const struct bt_hid_field *field = &layout->fields[i];
     if (field->report_id != id) continue;
-    matched = 1;
-    decode_field(field, data, bits, out);
+    matched |= is_control(field);
+    decode_field(layout->family, field, data, bits, out);
   }
   return matched ? 0 : -1;
 }
@@ -192,7 +230,20 @@ uint32_t bt_pad_keys(const struct bt_pad_state *state) {
 }
 
 uint32_t bt_pad_held(const struct bt_pad_state *state) {
-  return state->buttons | hat_buttons(state->hat) | stick_buttons(state);
+  return state->buttons | hat_buttons(state->hat) | bt_pad_stick(state);
+}
+
+uint32_t bt_pad_stick(const struct bt_pad_state *state) {
+  if (!state->has_axes) return 0;
+  const int across = state->axes[BT_PAD_LX] - BT_PAD_AXIS_CENTRE;
+  const int raised = state->axes[BT_PAD_LY] - BT_PAD_AXIS_CENTRE;
+  const int upward = state->kind == BT_PAD_SWITCH ? raised : -raised;
+  uint32_t buttons = 0;
+  if (upward > stick_edge(state, BT_PAD_UP)) buttons |= button_bit(BT_PAD_UP);
+  if (-upward > stick_edge(state, BT_PAD_DOWN)) buttons |= button_bit(BT_PAD_DOWN);
+  if (-across > stick_edge(state, BT_PAD_LEFT)) buttons |= button_bit(BT_PAD_LEFT);
+  if (across > stick_edge(state, BT_PAD_RIGHT)) buttons |= button_bit(BT_PAD_RIGHT);
+  return buttons;
 }
 
 const char *bt_pad_key_name(enum bt_pad_key key) {
@@ -203,6 +254,7 @@ const char *bt_pad_key_name(enum bt_pad_key key) {
 
 int bt_pad_changed(const struct bt_pad_state *before, const struct bt_pad_state *after) {
   if (before->kind != after->kind || before->report_id != after->report_id) return 1;
+  if (before->numbers != after->numbers) return 1;
   if (before->buttons != after->buttons || before->hat != after->hat) return 1;
   if (before->battery != after->battery || before->has_axes != after->has_axes) return 1;
   for (int axis = 0; axis < BT_PAD_AXES; axis++) {
@@ -216,8 +268,9 @@ void bt_pad_describe(const struct bt_pad_state *state, char *out, size_t size) {
     state->kind == BT_PAD_SWITCH ? "switch" : "hid", state->report_id);
   int listed = 0;
   const int limit = state->kind == BT_PAD_SWITCH ? BT_PAD_BUTTON_COUNT : HID_BUTTON_LIMIT;
+  const uint32_t shown = state->kind == BT_PAD_SWITCH ? state->buttons : state->numbers;
   for (int bit = 0; bit < limit; bit++) {
-    if (!(state->buttons & (1u << bit))) continue;
+    if (!(shown & (1u << bit))) continue;
     used = state->kind == BT_PAD_SWITCH
       ? append(out, size, used, "%s%s", listed ? "," : "", switch_names[bit])
       : append(out, size, used, "%s%d", listed ? "," : "", bit + 1);
@@ -354,27 +407,72 @@ static void clear_locals(struct parse_state *parse) {
   parse->usage_max = 0;
 }
 
-static void decode_field(const struct bt_hid_field *field, const uint8_t *data, size_t bits,
-  struct bt_pad_state *out) {
+static enum bt_hid_family family_of(const struct bt_hid_layout *layout) {
+  const int buttons = highest_button(layout);
+  const int six_axes = has_axis(layout, USAGE_X) && has_axis(layout, USAGE_Y) &&
+    has_axis(layout, USAGE_Z) && has_axis(layout, USAGE_RX) && has_axis(layout, USAGE_RY) &&
+    has_axis(layout, USAGE_RZ);
+  if (buttons >= ANDROID_BUTTONS) return BT_HID_ANDROID;
+  if (six_axes && buttons == PLAYSTATION_BUTTONS) return BT_HID_PLAYSTATION;
+  if (six_axes && buttons == XBOX_ONE_BUTTONS) return BT_HID_XBOX_ONE;
+  return BT_HID_PLAIN;
+}
+
+static int highest_button(const struct bt_hid_layout *layout) {
+  int highest = 0;
+  for (int i = 0; i < layout->field_count; i++) {
+    const struct bt_hid_field *field = &layout->fields[i];
+    if (field->page != PAGE_BUTTON) continue;
+    const int last = field->variable ? field_usage(field, field->count - 1) : field->usage_max;
+    if (last > highest) highest = last;
+  }
+  return highest;
+}
+
+static int has_axis(const struct bt_hid_layout *layout, uint16_t usage) {
+  for (int i = 0; i < layout->field_count; i++) {
+    const struct bt_hid_field *field = &layout->fields[i];
+    if (field->page != PAGE_DESKTOP || !field->variable) continue;
+    for (int index = 0; index < field->count; index++) {
+      if (field_usage(field, index) == usage) return 1;
+    }
+  }
+  return 0;
+}
+
+static int is_control(const struct bt_hid_field *field) {
+  if (field->page == PAGE_BUTTON) return 1;
+  if (!field->variable) return 0;
+  const uint16_t usage = field_usage(field, 0);
+  return (field->page == PAGE_DESKTOP && usage == USAGE_HAT) ||
+    axis_for(BT_HID_PLAIN, field->page, usage) >= 0;
+}
+
+static void decode_field(enum bt_hid_family family, const struct bt_hid_field *field,
+  const uint8_t *data, size_t bits, struct bt_pad_state *out) {
   const int is_signed = field->logical_min < 0;
   for (int index = 0; index < field->count; index++) {
     const size_t at = field->bit_offset + (size_t)index * field->bit_size;
     if (at + field->bit_size > bits) return;
     const int32_t value = read_bits(data, at, field->bit_size, is_signed);
     if (field->variable) {
-      apply_value(field, field_usage(field, index), value, out);
+      apply_value(family, field, field_usage(field, index), value, out);
       continue;
     }
     if (field->page != PAGE_BUTTON || value < field->logical_min || value <= 0) continue;
-    const int32_t usage = field->usage_min + (value - field->logical_min);
-    if (usage >= 1 && usage <= HID_BUTTON_LIMIT) out->buttons |= 1u << (usage - 1);
+    press_number(family, field->usage_min + (value - field->logical_min), out);
   }
 }
 
-static void apply_value(const struct bt_hid_field *field, uint16_t usage, int32_t value,
-  struct bt_pad_state *out) {
+static void apply_value(enum bt_hid_family family, const struct bt_hid_field *field, uint16_t usage,
+  int32_t value, struct bt_pad_state *out) {
   if (field->page == PAGE_BUTTON) {
-    if (value && usage >= 1 && usage <= HID_BUTTON_LIMIT) out->buttons |= 1u << (usage - 1);
+    if (value) press_number(family, usage, out);
+    return;
+  }
+  if (field->page == PAGE_CONSUMER) {
+    if (value && usage == USAGE_BACK) out->buttons |= button_bit(BT_PAD_SELECT);
+    if (value && usage == USAGE_RECORD) out->buttons |= button_bit(BT_PAD_CAPTURE);
     return;
   }
   if (field->page == PAGE_DESKTOP && usage == USAGE_HAT) {
@@ -384,10 +482,34 @@ static void apply_value(const struct bt_hid_field *field, uint16_t usage, int32_
     out->hat = inside ? position : BT_PAD_NO_HAT;
     return;
   }
-  const int axis = axis_for(field->page, usage);
+  apply_axis(family, field, usage, value, out);
+}
+
+static void press_number(enum bt_hid_family family, int32_t number, struct bt_pad_state *out) {
+  if (number < 1 || number > HID_BUTTON_LIMIT) return;
+  out->numbers |= 1u << (number - 1);
+  const enum bt_pad_button button = button_at(family, number);
+  if (button < BT_PAD_BUTTON_COUNT) out->buttons |= button_bit(button);
+}
+
+static enum bt_pad_button button_at(enum bt_hid_family family, int32_t number) {
+  const int at = number - 1;
+  if (family == BT_HID_ANDROID) return at < ANDROID_BUTTONS ? android_buttons[at] : NO_BUTTON;
+  if (family == BT_HID_XBOX_ONE) return at < XBOX_ONE_BUTTONS ? xbox_one_buttons[at] : NO_BUTTON;
+  if (family == BT_HID_PLAYSTATION) {
+    return at < PLAYSTATION_BUTTONS ? playstation_buttons[at] : NO_BUTTON;
+  }
+  return at < BT_PAD_BUTTON_COUNT ? (enum bt_pad_button)at : NO_BUTTON;
+}
+
+static void apply_axis(enum bt_hid_family family, const struct bt_hid_field *field, uint16_t usage,
+  int32_t value, struct bt_pad_state *out) {
+  const int axis = axis_for(family, field->page, usage);
   if (axis < 0) return;
   out->has_axes = 1;
   out->axes[axis] = scale_axis(value, field->logical_min, field->logical_max);
+  if (!is_trigger(family, field->page, axis) || out->axes[axis] < TRIGGER_PRESSED) return;
+  out->buttons |= button_bit(axis == BT_PAD_LT ? BT_PAD_L2 : BT_PAD_R2);
 }
 
 static uint16_t field_usage(const struct bt_hid_field *field, int index) {
@@ -416,18 +538,27 @@ static int scale_axis(int32_t value, int32_t low, int32_t high) {
   return (int)(((int64_t)(value - low) * 255) / (high - low));
 }
 
-static int axis_for(uint16_t page, uint16_t usage) {
+static int axis_for(enum bt_hid_family family, uint16_t page, uint16_t usage) {
   if (page == PAGE_SIMULATION) {
     return usage == USAGE_ACCELERATOR ? BT_PAD_RT : usage == USAGE_BRAKE ? BT_PAD_LT : -1;
   }
   if (page != PAGE_DESKTOP) return -1;
   if (usage == USAGE_X) return BT_PAD_LX;
   if (usage == USAGE_Y) return BT_PAD_LY;
+  if (family == BT_HID_XBOX_ONE) {
+    return usage == USAGE_RX ? BT_PAD_RX : usage == USAGE_RY ? BT_PAD_RY
+      : usage == USAGE_Z ? BT_PAD_LT : usage == USAGE_RZ ? BT_PAD_RT : -1;
+  }
   if (usage == USAGE_Z) return BT_PAD_RX;
   if (usage == USAGE_RZ) return BT_PAD_RY;
   if (usage == USAGE_RX) return BT_PAD_LT;
   if (usage == USAGE_RY) return BT_PAD_RT;
   return -1;
+}
+
+static int is_trigger(enum bt_hid_family family, uint16_t page, int axis) {
+  const int known = page == PAGE_SIMULATION || family == BT_HID_XBOX_ONE;
+  return known && (axis == BT_PAD_LT || axis == BT_PAD_RT);
 }
 
 static size_t append(char *out, size_t size, size_t used, const char *format, ...) {
@@ -440,18 +571,10 @@ static size_t append(char *out, size_t size, size_t used, const char *format, ..
   return used + (size_t)wrote < size ? used + (size_t)wrote : size;
 }
 
-static uint32_t stick_buttons(const struct bt_pad_state *state) {
-  if (!state->has_axes) return 0;
-  const int dead = BT_PAD_AXIS_CENTRE * BT_PAD_DEAD_ZONE_PERCENT / 100;
-  const int across = state->axes[BT_PAD_LX] - BT_PAD_AXIS_CENTRE;
-  const int raised = state->axes[BT_PAD_LY] - BT_PAD_AXIS_CENTRE;
-  const int upward = state->kind == BT_PAD_SWITCH ? raised : -raised;
-  uint32_t buttons = 0;
-  if (upward > dead) buttons |= button_bit(BT_PAD_UP);
-  if (upward < -dead) buttons |= button_bit(BT_PAD_DOWN);
-  if (across < -dead) buttons |= button_bit(BT_PAD_LEFT);
-  if (across > dead) buttons |= button_bit(BT_PAD_RIGHT);
-  return buttons;
+static int stick_edge(const struct bt_pad_state *state, enum bt_pad_button button) {
+  const int percent = pressed(state->stick_before, button) ? BT_PAD_STICK_BACK_PERCENT
+    : BT_PAD_DEAD_ZONE_PERCENT;
+  return BT_PAD_AXIS_CENTRE * percent / 100;
 }
 
 static uint32_t button_bit(enum bt_pad_button button) {

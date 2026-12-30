@@ -8,6 +8,8 @@ import {reportText} from '../../../installer/src/report-text.js'
 import {describeFailure} from '../advice.js'
 import {NO_REPLY, OTHER_COMPUTER, describeReportFailure} from '../report-words.js'
 import {DRIVE_STEPS} from './views.js'
+import {NO_SIGNAL, noSignalPage} from '../../../installer/src/no-signal-words.js'
+import {NO_CHANNELS_YET, SCAN_THEN_NEXT, withoutTvLines} from '../../../installer/src/scan-words.js'
 import {REMOVE_QUESTION, removePrompt, removedAdvice, REMOVED_MESSAGE, sshStopPage}
   from '../../../installer/src/ssh-words.js'
 import {guiAdvice, nameButton} from '../advice.js'
@@ -23,6 +25,8 @@ const version = '1.0.0'
 const serviceModeBox = {
   kind: 'service-mode', host: '192.168.1.40', network: 'Ethernet', mac: null, action: 'install'
 }
+
+const otherDevice = {...serviceModeBox, host: '192.168.1.7', isOther: true}
 
 const installedBox = {
   kind: 'installed', host: '192.168.1.52', network: 'Wi-Fi', mac: '0C:56:5C:00:00:52',
@@ -216,7 +220,23 @@ const uninstalledScreen = ({level, loginDeleted = true, settingsKept = true, fil
 const sshStopped = (page) => ({...installRun, phases: phasesAt({done: 5, current: 5, status: 'running'}),
   prompt: {id: 9, kind: 'ssh-stop'}, sshStop: {stage: 'asking', page: sshStopPage(page)}})
 
+const askedWithoutSignal = (facts) => ({...installRun,
+  phases: phasesAt({done: 4, current: 4, status: 'running'}),
+  prompt: {id: 11, kind: NO_SIGNAL, page: noSignalPage({channels: 0, ...facts})}})
+
+const doneWithoutTv = (facts) => ({screen: 'done', steps: installSteps, step: 5, version, action: 'install',
+  result: {address: '192.0.2.40', wifiAddress: '192.0.2.41', webApp: 'http://192.0.2.41/', remoteLearnt: true,
+    welcomeWaits: true, channels: 0, across: null, autoPicks: [], isWithoutTv: true,
+    withoutTv: withoutTvLines({isWithoutTv: true, ...facts})}})
+
 export const fixtures = {
+  'no-signal': askedWithoutSignal({waitsForImport: true}),
+  'no-signal-trial': askedWithoutSignal({isTrial: true, waitsForImport: true}),
+  'no-signal-repair': {...askedWithoutSignal({channels: 34}), action: 'repair'},
+  'no-signal-steps': {...installRun, showSteps: true, phases: phasesAt({done: 7, current: 7, status: 'running'})
+    .map((phase, index) => [5, 6].includes(index) ? {...phase, status: 'skipped'} : phase)},
+  'done-without-tv': doneWithoutTv({waitsForImport: true}),
+  'done-without-tv-trial': doneWithoutTv({needsTvTest: true}),
   start: {screen: 'start', steps: installSteps, step: 1, version},
   'before-you-start': {screen: 'before-you-start', steps: installSteps, step: 1, version},
   'before-you-start-ticked': {screen: 'before-you-start', steps: installSteps, step: 1, version,
@@ -230,6 +250,11 @@ export const fixtures = {
     screen: 'find-the-box', steps: installSteps, step: 2, version,
     searching: false, boxes: [serviceModeBox, installedBox], chosen: serviceModeBox.host
   },
+  'find-another-device': {
+    screen: 'find-the-box', steps: installSteps, step: 2, version, searching: false,
+    boxes: [serviceModeBox, otherDevice], chosen: otherDevice.host
+  },
+  'find-only-another-device': {...findScreen, address: '', platform: 'darwin', boxes: [otherDevice]},
   'find-unfinished': {
     screen: 'find-the-box', steps: installSteps, step: 2, version, searching: false,
     boxes: ['stopped', 'running', 'waiting'].map((uninstall, index) => ({kind: 'unfinished', uninstall,
@@ -466,6 +491,9 @@ export const fixtures = {
     screen: 'installed', steps: installedSteps, step: 2, version,
     box: sameBox, chosen: 'keep', boxFacts
   },
+  'installed-needs-scan': {screen: 'installed', steps: installedSteps, step: 2, version, box: sameBox,
+    chosen: 'bring-in', boxFacts: {signedIn: true, needsScan: true, recordings: 0, kept: {recordings: 0}, sources: null},
+    notice: {kind: 'plain', title: NO_CHANNELS_YET, text: SCAN_THEN_NEXT}},
   'installed-nothing-left': {
     screen: 'installed', steps: installedSteps, step: 2, version, box: sameBox, chosen: 'keep',
     boxFacts: {...boxFacts, sources: {...noSources, isLater: true, isInstalled: true}, summary: null}
@@ -495,6 +523,16 @@ export const fixtures = {
   'clear-fetch-done': {screen: 'clear-fetch-done', steps: installedSteps, step: 4, version,
     action: 'clear-fetch', box: sameBox, result: {recordings: 560, freed: '707 GB', free: '740 GB',
       stays: otherFetchLine(fetchFiles)}},
+  'installed-another-version': {
+    screen: 'installed', steps: installedSteps, step: 2, version,
+    box: {...installedBox, version: '2.0.0-custom', action: 'update', isAnotherVersion: true},
+    chosen: 'keep', boxFacts
+  },
+  'progress-another-version': {
+    screen: 'progress', steps: installedSteps, step: 3, version, running: true, action: 'update',
+    box: {...installedBox, version: '2.0.0-custom', action: 'update', isAnotherVersion: true},
+    phases: phasesAt({done: 1, current: 1, status: 'running'})
+  },
   'installed-newer': {
     screen: 'installed', steps: installedSteps, step: 2, version,
     box: {...installedBox, version: '1.1.0', action: 'newer'}, chosen: 'keep', boxFacts

@@ -9,6 +9,8 @@ struct recording_source {
   uint64_t position;
   uint64_t size;
   int failed;
+  int (*turn)(void *context, int at_the_end, size_t bytes);
+  void *context;
 };
 
 int recording_source_open(struct recording_source *source, const char *path);

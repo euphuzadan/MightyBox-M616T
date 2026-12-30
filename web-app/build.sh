@@ -18,7 +18,7 @@ arm-linux-gnueabihf-gcc -std=gnu11 -Wall -Wextra -Werror -O2 -U_FORTIFY_SOURCE -
   /v/freetvboxd/large_file.c /v/freetvboxd/game_files.c /v/freetvboxd/game_times.c /v/freetvboxd/cancel_recording.c /v/freetvboxd/guide_event.c /v/freetvboxd/recording_rules.c /v/freetvboxd/watch_words.c /v/freetvboxd/watch_words_guide.c \
   /v/freetvboxd/recorded_length.c /v/freetvboxd/pin_gate.c /v/freetvboxd/own_stream_rules.c /v/freetvboxd/voice_intent.c \
   /v/build/generated/web-assets.c /v/web-app/scan/audio_scan.c \
-  /v/web-app/scan/recording_source.c /v/web-app/scan/picture_maker.c /v/web-app/scan/small_picture.c \
+  /v/web-app/scan/scan_turns.c /v/web-app/scan/recording_source.c /v/web-app/scan/picture_maker.c /v/web-app/scan/small_picture.c \
   /v/web-app/scan/screen_picture.c \
   /v/freetvboxd/recording_pictures_file.c \
   /v/build/arm/ffmpeg/lib/libavformat.a /v/build/arm/ffmpeg/lib/libavcodec.a \

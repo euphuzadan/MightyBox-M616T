@@ -1,8 +1,12 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import {missingPayloadFiles, updatesPossible, cleanRebootCommand, goodBootCopyCommand,
-  REQUIRED_PAYLOAD_FILES, loadPayload, embeddedPayloadModule, EMBEDDED_PAYLOAD_KEY} from '../src/payload.js'
+  REQUIRED_PAYLOAD_FILES, loadPayload, payloadVersion, embeddedPayloadModule,
+  EMBEDDED_PAYLOAD_KEY} from '../src/payload.js'
 
 const manifestOf = (names) =>
   ({built: 'now', files: Object.fromEntries(names.map((name) => [name, {md5: 'x', bytes: 1}]))})
@@ -99,4 +103,17 @@ test('a payload without the welcome video still loads', async () => {
   const {manifest, files} = sample()
   const payload = await loadPayload({embedded: evaluate(embeddedPayloadModule({manifest, files}))})
   assert.deepEqual(payload.welcome, {})
+})
+
+test('the version comes from the embedded payload when the computer has no payload folder', async () => {
+  const {manifest, files} = sample()
+  const embedded = evaluate(embeddedPayloadModule({manifest: {...manifest, version: '1.2.3'}, files}))
+  assert.equal(await payloadVersion({embedded, root: '/no/payload/here'}), '1.2.3')
+})
+
+test('the version comes from the payload folder when nothing is embedded', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'freetvbox-payload-'))
+  t.after(() => fs.rm(root, {recursive: true}))
+  await fs.writeFile(path.join(root, 'manifest.json'), JSON.stringify({version: '1.2.4'}))
+  assert.equal(await payloadVersion({embedded: null, root}), '1.2.4')
 })

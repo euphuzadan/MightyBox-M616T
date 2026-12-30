@@ -22,6 +22,7 @@ test('no login on this computer and no reply are told apart', async () => {
   assert.equal(await stopWith({error: {code: 'auth', keyRefused: false}}), NO_REPLY)
   for (const code of ['connect', 'closed', 'timeout']) assert.equal(await stopWith({error: {code}}), NO_REPLY)
   assert.equal(await stopWith({error: {}}), null)
+  assert.equal(await stopWith({error: {code: 'auth', isOther: true}, isSaved: false}), null)
 })
 
 test('any other stop keeps its own words and always says what to do next', () => {

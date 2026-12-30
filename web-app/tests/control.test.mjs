@@ -275,6 +275,16 @@ test('keys: each freetvboxd refusal keeps its own message', async () => {
   assert.equal((await call('POST', '/api/v1/keys/nosuchkey')).status, 404)
 })
 
+test('keys: the game pad marks a tap and a held button', async () => {
+  for (const press of ['tap', 'held']) {
+    const response = await call('POST', `/api/v1/keys/left/${press}`)
+    assert.equal(response.status, 200, press)
+    assert.deepEqual(await response.json(), {sent: 'left'}, press)
+  }
+  assert.equal((await call('POST', '/api/v1/keys/left/twice')).status, 404)
+  assert.equal((await call('POST', '/api/v1/keys/left/')).status, 404)
+})
+
 test('reminders: event id 0 is refused', async () => {
   assert.equal((await call('DELETE', '/api/v1/reminders/0')).status, 404)
 })

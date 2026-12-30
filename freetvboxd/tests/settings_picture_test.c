@@ -52,6 +52,12 @@ int main(void) {
   settings_load(path);
   expect(settings_picture_rate() == UI_PICTURE_RATE_COUNT, "an unknown rate counts as none");
   expect(settings_four_three() == UI_FOUR_THREE_BARS, "an unknown shape is black bars");
+  write_settings(path, "clock=12\n");
+  settings_load(path);
+  expect(!settings_resolution_offered(), "a new box had no offer of a sharper picture");
+  settings_set_resolution_offered();
+  expect(file_holds(path, "resolution_offered=1\n"), "the offer is saved");
+  expect(!file_holds(path, "resolution="), "the offer saves no resolution");
   durable_save_flush();
   unlink(path);
   if (failures) return 1;

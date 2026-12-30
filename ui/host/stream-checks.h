@@ -1,3 +1,5 @@
+#include "own_stream_reasons.h"
+
 #define STREAM_UUID(number) "stream-00000000000000" #number
 
 static struct ui_channel stream_channels[RADIO_SAMPLES + 5];
@@ -24,6 +26,13 @@ static void show_stream(const char *id, enum ui_stream_state state, const char *
   struct ui_stream_now now = {.state = state};
   snprintf(now.id, sizeof now.id, "%s", id);
   snprintf(now.title, sizeof now.title, "%s", title);
+  ui_player_set_stream(&now);
+}
+
+static void show_refused_stream(const char *id, const char *reason) {
+  struct ui_stream_now now = {.state = UI_STREAM_SILENT};
+  snprintf(now.id, sizeof now.id, "%s", id);
+  snprintf(now.reason, sizeof now.reason, "%s", reason);
   ui_player_set_stream(&now);
 }
 
@@ -86,6 +95,13 @@ static void capture_stream_station(lv_display_t *display, const char *directory)
   capture(display, directory, "streams-15-station-offline");
   expect(text_shown(lv_screen_active(), "This station isn't playing right now"),
     "streams: a station that is off air says so");
+  show_refused_stream(STREAM_UUID(92), own_stream_reason_of("refused_by_site")->text);
+  run_for(1000);
+  capture(display, directory, "streams-15a-station-reason");
+  char whole_reason[UI_LONG_TEXT * 2];
+  snprintf(whole_reason, sizeof whole_reason, "%s. " UI_STREAM_CHECK_TEXT,
+    own_stream_reason_of("refused_by_site")->text);
+  expect(text_shown(lv_screen_active(), whole_reason), "streams: and gives the whole reason");
   show_stream(STREAM_UUID(92), UI_STREAM_PLAYING, "");
   run_for(1000);
   expect(!text_shown(lv_screen_active(), "This station isn't playing right now"),
@@ -114,6 +130,12 @@ static void capture_stream_channel(lv_display_t *display, const char *directory)
   show_stream(STREAM_UUID(80), UI_STREAM_SILENT, "");
   capture_after(display, directory, "streams-16-channel-offline", 400);
   expect(ui_stream_silent_showing(), "streams: a TV channel that is off air says so");
+  const char *longest = own_stream_reason_of("refused_by_site")->text;
+  show_refused_stream(STREAM_UUID(80), longest);
+  capture_after(display, directory, "streams-16a-channel-reason", 400);
+  char shown_reason[UI_LONG_TEXT * 2];
+  snprintf(shown_reason, sizeof shown_reason, "%s. " UI_STREAM_CHECK_TEXT, longest);
+  expect(text_shown(lv_screen_active(), shown_reason), "streams: and gives the whole reason");
   ui_handle_key(UI_KEY_BACK);
   capture_after(display, directory, "streams-16b-menu-over-offline", 600);
   ui_handle_key(UI_KEY_EXIT);

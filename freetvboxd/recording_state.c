@@ -428,6 +428,7 @@ static enum purge_result purge(const struct deleted_recording *entry) {
   if (finding == TVH_NOT_FOUND) {
     return entry->tries + 1 < DELETED_PURGE_TRIES ? PURGE_FAILED : PURGE_REMOVED;
   }
+  ad_scan_release(recording.path);
   recording_pictures_release(recording.path);
   if (entry->origin == PURGE_BY_BOX && !still_deletable(entry, &recording)) return PURGE_REFUSED;
   if (tvh_remove_recording(entry->uuid)) return PURGE_FAILED;

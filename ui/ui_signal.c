@@ -2,8 +2,8 @@
 #include <string.h>
 #include "ui_internal.h"
 
-#define SIGNAL_ROW_HEIGHT ui_px(67)
-#define SIGNAL_LIST_PAD ui_px(6)
+#define SIGNAL_ROW_HEIGHT LIST_ROW_STEP
+#define SIGNAL_LIST_PAD 0
 #define SIGNAL_LIST_INSET ui_px(20)
 #define SIGNAL_VISIBLE_ROWS 6
 #define SIGNAL_NAMES_WIDTH ui_px(400)
@@ -25,13 +25,14 @@ struct signal_row {
 
 static lv_obj_t *list;
 static lv_obj_t *nothing;
+static lv_obj_t *scan_hint;
 static struct signal_row rows[SIGNAL_ROWS];
 static int row_count;
 static int top_row;
 
 static void build_row(struct signal_row *row, int index);
 static lv_obj_t *build_line(lv_obj_t *box, const lv_font_t *font, int x, int width);
-static void place_lines(lv_obj_t *upper, lv_obj_t *lower);
+static void place_lines(lv_obj_t *upper, lv_obj_t *lower, int height);
 static void show_group(struct signal_row *row, const struct ui_signal_group *group,
   const struct ui_status *status);
 static void show_reading(struct signal_row *row, const struct ui_signal_group *group);
@@ -52,7 +53,8 @@ lv_obj_t *ui_signal_create(lv_obj_t *parent, int y) {
   lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
   for (int i = 0; i < SIGNAL_ROWS; i++) build_row(&rows[i], i);
   nothing = ui_text(list, ui_fonts.body, COLOUR_TEXT_3, "Not read yet");
-  lv_obj_align(nothing, LV_ALIGN_LEFT_MID, 0, 0);
+  scan_hint = ui_text(list, ui_fonts.meta, COLOUR_TEXT_3, UI_SCAN_PATH);
+  place_lines(nothing, scan_hint, LIST_ROW_HEIGHT);
   return list;
 }
 
@@ -65,9 +67,15 @@ void ui_signal_show(const struct ui_status *status) {
   if (screen[0]) show_watching(&rows[row_count++], "Another screen", screen);
   if (apps[0]) show_watching(&rows[row_count++], "Plex or Jellyfin", apps);
   for (int i = 0; i < SIGNAL_ROWS; i++) set_shown(rows[i].box, i < row_count);
+  lv_label_set_text(nothing, ui_signal_unread_words(status));
   set_shown(nothing, row_count == 0);
-  const int visible = LV_CLAMP(1, row_count, SIGNAL_VISIBLE_ROWS);
-  lv_obj_set_height(list, visible * SIGNAL_ROW_HEIGHT + 2 * SIGNAL_LIST_PAD);
+  set_shown(scan_hint, row_count == 0 && status->no_tv_channels);
+  if (status->no_tv_channels) place_lines(nothing, scan_hint, LIST_ROW_HEIGHT);
+  else lv_obj_set_y(nothing, (LIST_ROW_HEIGHT - lv_font_get_line_height(ui_fonts.body)) / 2);
+  const int visible = LV_MIN(row_count, SIGNAL_VISIBLE_ROWS);
+  lv_obj_set_height(list, row_count
+    ? visible * SIGNAL_ROW_HEIGHT + 2 * SIGNAL_LIST_PAD
+    : LIST_ROW_HEIGHT);
   ui_signal_scroll(0);
 }
 
@@ -98,8 +106,8 @@ static void build_row(struct signal_row *row, int index) {
   row->reading = build_line(row->box, ui_fonts.body, SIGNAL_READING_X, reading_width);
   row->errors = build_line(row->box, ui_fonts.meta, SIGNAL_READING_X, reading_width);
   lv_obj_set_style_text_color(row->tuning, lv_color_hex(COLOUR_TEXT_3), 0);
-  place_lines(row->names, row->tuning);
-  place_lines(row->reading, row->errors);
+  place_lines(row->names, row->tuning, SIGNAL_ROW_HEIGHT);
+  place_lines(row->reading, row->errors, SIGNAL_ROW_HEIGHT);
   row->meter = lv_bar_create(row->box);
   lv_obj_set_size(row->meter, SIGNAL_METER_WIDTH, SIGNAL_METER_HEIGHT);
   lv_obj_align(row->meter, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -117,10 +125,10 @@ static lv_obj_t *build_line(lv_obj_t *box, const lv_font_t *font, int x, int wid
   return line;
 }
 
-static void place_lines(lv_obj_t *upper, lv_obj_t *lower) {
+static void place_lines(lv_obj_t *upper, lv_obj_t *lower, int height) {
   const int upper_height = lv_font_get_line_height(ui_fonts.body);
   const int lower_height = lv_font_get_line_height(ui_fonts.meta);
-  const int top = (SIGNAL_ROW_HEIGHT - upper_height - lower_height - SIGNAL_LINE_GAP) / 2;
+  const int top = (height - upper_height - lower_height - SIGNAL_LINE_GAP) / 2;
   lv_obj_set_y(upper, top);
   lv_obj_set_y(lower, top + upper_height + SIGNAL_LINE_GAP);
 }
@@ -150,7 +158,7 @@ static void show_reading(struct signal_row *row, const struct ui_signal_group *g
     return;
   }
   lv_obj_align(row->reading, LV_ALIGN_TOP_LEFT, SIGNAL_READING_X, 0);
-  place_lines(row->reading, row->errors);
+  place_lines(row->reading, row->errors, SIGNAL_ROW_HEIGHT);
   lv_label_set_text_fmt(row->reading, "%s · %d%%",
     weak ? "Weak" : unsteady ? "Unsteady" : "Strong", group->strength_percent);
   char errors[UI_TEXT];

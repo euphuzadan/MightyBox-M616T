@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "maker_library.h"
+#include "screen_copy.h"
 #include "picture_shape.h"
 #include "video_capture.h"
 
@@ -149,8 +150,10 @@ static int capture_into_target(void *template_surface, int screen_width, int scr
   const enum picture_shown shown = picture_shape_shown();
   *rect = shaped_rect(window_rect_on_screen(screen_width, screen_height), shown);
   const struct screen_rect picture = striped_size(striped_surface);
+  screen_copy_hold_engine();
   const int destripe = destripe_into_target(graphics, striped_surface, rect);
   const int waited = destripe ? destripe : wait_for_blits(graphics);
+  screen_copy_release_engine();
   NEXUS_VideoDecoder_DestroyStripedSurface(decoder, striped_surface);
   NEXUS_Surface_Flush(target_surface);
   if (!waited && shown == PICTURE_SHOWN_FILL) crop_to_fill(rect);
@@ -183,8 +186,10 @@ static int capture_source(const struct video_capture_source *source, int screen_
   const struct screen_rect shown = {source->x, source->y, source->width, source->height};
   const struct screen_rect rect = display_rect_on_screen(shown, screen_width, screen_height);
   const struct screen_rect picture = striped_size(striped_surface);
+  screen_copy_hold_engine();
   const int destripe = destripe_into_target(graphics, striped_surface, &rect);
   const int waited = destripe ? destripe : wait_for_blits(graphics);
+  screen_copy_release_engine();
   NEXUS_VideoDecoder_DestroyStripedSurface(source->decoder, striped_surface);
   log_capture(&picture, &rect, destripe, waited);
   return waited ? 4 : 0;
@@ -329,6 +334,7 @@ static int destripe_into_target(void *graphics, void *striped_surface,
 
 static int wait_for_blits(void *graphics) {
   int rc = NEXUS_Graphics2D_Checkpoint(graphics, NULL);
+  if (rc && screen_copy_known()) return screen_copy_wait_for_engine() ? rc : 0;
   for (int attempt = 0; attempt < BLIT_WAIT_ATTEMPTS && rc; attempt++) {
     usleep(BLIT_WAIT_US);
     rc = NEXUS_Graphics2D_Checkpoint(graphics, NULL);

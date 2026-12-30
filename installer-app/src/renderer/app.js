@@ -4,8 +4,11 @@ import {fixtures} from './fixtures.js'
 import {DARK_TV, SEVERAL_BOXES, stayedAddress} from '../../../installer/src/reach-words.js'
 import {answersFor, choicesOfLastTime, firstSource, firstTicks, hasSourceToOffer, sourceNote, sourceRows}
   from '../../../installer/src/source-choice.js'
+import {othersLast} from '../../../installer/src/other-device.js'
 import {isClearAgreed} from '../../../installer/src/clear-fetch-words.js'
 import {nameButton} from '../advice.js'
+import {NO_SIGNAL, NO_SIGNAL_ANSWERS} from '../../../installer/src/no-signal-words.js'
+import {NO_CHANNELS_YET, SCAN_THEN_NEXT} from '../../../installer/src/scan-words.js'
 import {spokenNote} from './settings-source.js'
 import {createNameQueue, isSlow, liveWords, planOf, progressAt, quietWords, timeWords}
   from './run-progress.js'
@@ -105,7 +108,7 @@ const focusOverlay = (mark) => {
 const closeOverlay = () => {
   if (state.ownershipOpen || state.prompt) bridge.note({action: 'escape'})
   if (state.ownershipOpen) return update({ownershipOpen: false})
-  if (!state.prompt || ['choose', 'ssh-stop'].includes(state.prompt.kind)) return
+  if (!state.prompt || ['choose', 'ssh-stop', NO_SIGNAL].includes(state.prompt.kind)) return
   answerPrompt(state.prompt.kind === 'confirm' ? false : null)
 }
 
@@ -224,12 +227,13 @@ const search = async () => {
   const known = state.boxes ?? []
   const merged = mergeBoxes(boxes, stillListed(known))
   if (state.flow === 'manage') return showOwnBoxes({merged, known, visit})
-  const {isNearby} = merged.length ? {} : await bridge.hasNearbyBox()
+  const hasBox = merged.some(({isOther}) => !isOther)
+  const {isNearby} = hasBox ? {} : await bridge.hasNearbyBox()
   if (visit !== state.visit) return
   const isTyping = Boolean(state.address)
   update({searching: false, boxes: merged, isNearby: Boolean(isNearby), isAddressOpen: isTyping,
     chosen: chosenOf({boxes: merged, known})})
-  if (!merged.length) return document.querySelector('#address')?.focus()
+  if (!hasBox) return document.querySelector('#address')?.focus()
   if (!isTyping && isOnlyChoice(merged)) return continueWithBox()
 }
 
@@ -238,13 +242,17 @@ const stillListed = (known) => known.filter(({kind, isTyped}) => kind !== 'servi
 
 const chosenOf = ({boxes, known}) => {
   const isIn = (list, host) => list.some((box) => box.host === host)
-  const added = boxes.find(({host}) => !isIn(known, host))
+  const own = boxes.filter(({isOther}) => !isOther)
+  const added = own.find(({host}) => !isIn(known, host))
   if (added) return added.host
-  return isIn(boxes, state.chosen) ? state.chosen : boxes[0]?.host ?? null
+  return isIn(boxes, state.chosen) ? state.chosen : own[0]?.host ?? null
 }
 
-const isOnlyChoice = ([only, ...others]) => !others.length && only.kind === 'service-mode' &&
-  !only.problem && only.host !== state.box?.host
+const isOnlyChoice = (boxes) => {
+  const [only, ...others] = boxes.filter(({isOther}) => !isOther)
+  return !others.length && only.kind === 'service-mode' && !only.problem &&
+    only.host !== state.box?.host
+}
 
 const nextVisit = () => {
   state.visit += 1
@@ -275,8 +283,8 @@ const noticeOf = ({kind, words, hasLog}) => ({kind, title: words.message, text: 
 const sameMac = (left, right) => Boolean(left && right) &&
   left.toLowerCase() === right.toLowerCase()
 
-const mergeBoxes = (found, known) => [...found,
-  ...known.filter((box) => !found.some(({host, mac}) => host === box.host || sameMac(mac, box.mac)))]
+const mergeBoxes = (found, known) => othersLast([...found,
+  ...known.filter((box) => !found.some(({host, mac}) => host === box.host || sameMac(mac, box.mac)))])
 
 const connect = async (address) => {
   if (state.checking) return
@@ -468,6 +476,10 @@ const chooseBringIn = async () => {
     mac: state.box.mac, mayAsk: true})
   if (visit !== state.visit) return
   if (cancelled) return update({checking: false, prompt: null})
+  if (facts?.needsScan) {
+    return update({checking: false, prompt: null, boxFacts: facts,
+      notice: {kind: 'plain', title: NO_CHANNELS_YET, text: SCAN_THEN_NEXT}})
+  }
   if (error || !facts.sources) {
     return update({checking: false, prompt: null, notice: {kind: 'error',
       title: error?.message ?? 'The recordings and settings on the hard drive couldn’t be read.',
@@ -860,6 +872,17 @@ const ACTIONS = {
     state.isLeaving = true
     return answerPrompt('leave')
   },
+  'signal-again': () => {
+    startPhase()
+    update({isSlow: false})
+    return answerPrompt(NO_SIGNAL_ANSWERS.again)
+  },
+  'signal-continue': () => {
+    startPhase()
+    update({isSlow: false})
+    return answerPrompt(NO_SIGNAL_ANSWERS.continue)
+  },
+  'signal-stop': () => answerPrompt(NO_SIGNAL_ANSWERS.stop),
   'try-again': () => startRun({...state.lastRun, isCarryingOn: true}),
   'carry-on': () => carryOn(),
   'go-back-to-fetch': () => goBackToFetch(),

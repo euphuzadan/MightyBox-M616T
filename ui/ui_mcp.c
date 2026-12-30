@@ -7,12 +7,12 @@
 #define TEXT_WIDTH ui_px(706)
 #define TEXT_X ui_px(4)
 #define LEAD_Y ui_px(72)
-#define ADDRESS_NAME_Y ui_px(212)
-#define ADDRESS_Y ui_px(244)
-#define MORE_ROWS_Y ui_px(290)
-#define ADD_KEYS_Y ui_px(436)
-#define KEY_ROWS_Y ui_px(126)
-#define NO_KEYS_NOTE_Y ui_px(164)
+#define ADDRESS_NAME_Y (ui_settings_row_y(2) + ui_px(2))
+#define ADDRESS_Y (ADDRESS_NAME_Y + ui_px(28))
+#define MORE_ROWS_Y ui_settings_row_y(3)
+#define ADD_KEYS_Y (ui_settings_row_y(5) + ui_px(8))
+#define KEY_ROWS_Y ui_settings_row_y(1)
+#define NO_KEYS_NOTE_Y (KEY_ROWS_Y + ui_px(38))
 #define REFERENCE_NAME_Y ui_px(154)
 #define REFERENCE_Y ui_px(186)
 #define GUIDE_NAME_Y ui_px(240)
@@ -46,6 +46,7 @@ static lv_obj_t *key_rows[UI_MCP_KEY_LIMIT];
 static lv_obj_t *no_keys_text;
 static lv_obj_t *no_keys_note;
 static lv_obj_t *remove_text;
+static lv_obj_t *remove_list;
 static lv_obj_t *remove_rows[2];
 static lv_obj_t *delete_rows[2];
 static lv_obj_t *reference_name;
@@ -126,7 +127,7 @@ int ui_mcp_ask_to_remove(int row) {
   snprintf(key_to_remove, sizeof key_to_remove, "%s", mcp.keys[row].id);
   snprintf(text, sizeof text, "%s can no longer use the box. To add it again, make a new key in "
     "the web app.", mcp.keys[row].name);
-  ui_set_wrapped_text(remove_text, text);
+  ui_settings_question_ask(remove_text, remove_list, text);
   return 1;
 }
 
@@ -192,10 +193,6 @@ static void build_keys_page(lv_obj_t *page) {
   key_list = ui_settings_list(page, UI_MCP_KEYS_SHOWN);
   lv_obj_set_y(key_list, KEY_ROWS_Y);
   for (int i = 0; i < UI_MCP_KEY_LIMIT; i++) key_rows[i] = ui_settings_noted_row_create(key_list);
-  lv_obj_update_layout(key_list);
-  const int pitch = lv_obj_get_y(key_rows[1]) - lv_obj_get_y(key_rows[0]);
-  const int gap = pitch - lv_obj_get_height(key_rows[0]);
-  lv_obj_set_height(key_list, UI_MCP_KEYS_SHOWN * pitch - gap);
   no_keys_text = build_text(page, ui_fonts.body, COLOUR_TEXT_3, KEY_ROWS_Y);
   ui_set_wrapped_text(no_keys_text, "No keys yet");
   no_keys_note = build_add_keys_note(page, NO_KEYS_NOTE_Y);
@@ -203,9 +200,9 @@ static void build_keys_page(lv_obj_t *page) {
 
 static void build_remove_page(lv_obj_t *page) {
   remove_text = ui_settings_question_create(page);
-  lv_obj_t *list = ui_settings_question_list(page);
-  remove_rows[0] = ui_settings_row_create(list, "Cancel");
-  remove_rows[1] = ui_settings_row_create(list, "Remove");
+  remove_list = ui_settings_question_list(page, remove_text);
+  remove_rows[0] = ui_settings_row_create(remove_list, "Cancel");
+  remove_rows[1] = ui_settings_row_create(remove_list, "Remove");
 }
 
 static void build_delete_page(lv_obj_t *page) {

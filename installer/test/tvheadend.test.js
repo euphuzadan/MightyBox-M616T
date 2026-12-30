@@ -96,7 +96,7 @@ const muxAt = ({mhz, tsid, services = 8, channels = 0, result = 1}) => ({uuid: `
   name: `${mhz} MHz`, iptv_url: `http://127.0.0.1:9990/mux/${mhz * MHZ}`, onid: 1, tsid,
   num_svc: services, num_chn: channels, scan_result: result, scan_state: 0, enabled: 1})
 
-const settle = async ({muxes, weak = [], services = [], measured = {}}) => {
+const settle = async ({muxes, weak = [], faint = [], services = [], measured = {}}) => {
   const deleted = []
   const client = {call: async (path, fields) => {
     if (path === 'idnode/delete') deleted.push(fields.uuid)
@@ -109,6 +109,7 @@ const settle = async ({muxes, weak = [], services = [], measured = {}}) => {
       [mhz * MHZ, {rounds: 3, badRounds, errors: badRounds, strength}]))
   }
   const settled = await settleMuxes({client, muxes, weakFrequencies: weak.map((mhz) => mhz * MHZ),
+    faintFrequencies: faint.map((mhz) => mhz * MHZ),
     measure, stopMs: 0})
   return {...settled, deleted, asked}
 }
@@ -126,6 +127,14 @@ test('a weak group is skipped, named and removed, and the rest stays', async () 
   assert.deepEqual(settled.kept, ['177.5 MHz'])
   assert.deepEqual(settled.deleted, ['mux-536.5'])
   assert.deepEqual(settled.weakGroups, [{frequency: 536.5 * MHZ, name: 'SBS', channels: 3}])
+})
+
+test('a clean weak group stays and is named', async () => {
+  const settled = await settle({faint: [536.5], services: sbsServices,
+    muxes: [muxAt({mhz: 177.5, tsid: 1}), muxAt({mhz: 536.5, tsid: 2})]})
+  assert.equal(settled.kept.length, 2)
+  assert.deepEqual([settled.weakGroups, settled.faintGroups],
+    [[], [{frequency: 536.5 * MHZ, name: 'SBS', channels: 3}]])
 })
 
 test('a group with no TV data is skipped instead of stopping the install', async () => {
@@ -209,12 +218,12 @@ test('a disabled mux does not fail the scan', async () => {
   assert.equal(muxes.length, 2)
 })
 
-const networkClient = ({networks}) => {
+const networkClient = ({networks, muxes = []}) => {
   const calls = []
   const call = async (path, fields) => {
     calls.push({path, fields})
     if (path.startsWith('mpegts/network/grid')) return {entries: networks}
-    if (path.startsWith('mpegts/mux/grid')) return {entries: []}
+    if (path.startsWith('mpegts/mux/grid')) return {entries: muxes}
     if (path === 'mpegts/network/create') return {uuid: 'new-net'}
     return {}
   }
@@ -223,7 +232,7 @@ const networkClient = ({networks}) => {
 
 test('a new network waits long enough for a busy tuner', async () => {
   const {client, calls} = networkClient({networks: []})
-  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990', frequencies: []})
+  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990'})
   const create = calls.find(({path}) => path === 'mpegts/network/create')
   assert.equal(create.fields.conf.max_timeout, STREAM_WAIT_SECONDS)
 })
@@ -231,7 +240,7 @@ test('a new network waits long enough for a busy tuner', async () => {
 test('an existing network with no stream wait gets one', async () => {
   const {client, calls} = networkClient({networks: [{uuid: 'old', networkname: 'Freetvbox',
     max_timeout: 0}]})
-  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990', frequencies: []})
+  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990'})
   const save = calls.find(({path}) => path === 'idnode/save')
   assert.equal(save.fields.node.uuid, 'old')
   assert.equal(save.fields.node.max_timeout, STREAM_WAIT_SECONDS)
@@ -240,8 +249,42 @@ test('an existing network with no stream wait gets one', async () => {
 test('an existing network that already waits long enough is left alone', async () => {
   const {client, calls} = networkClient({networks: [{uuid: 'old', networkname: 'Freetvbox',
     max_timeout: 30}]})
-  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990', frequencies: []})
+  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990'})
   assert.equal(calls.some(({path}) => path === 'idnode/save'), false)
+})
+
+test('a group in the list is not added again 125 kHz beside itself', async () => {
+  const stored = (mhz, channels) => ({...muxAt({mhz, tsid: 1, channels}), network_uuid: 'old'})
+  const addedTo = async (muxes, mhz) => {
+    const {client} = networkClient({networks: [{uuid: 'old', networkname: 'Freetvbox',
+      max_timeout: 30}], muxes})
+    const {added} = await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990',
+      tunings: [{frequency: mhz * MHZ, bandwidth: 7}]})
+    return added
+  }
+  assert.deepEqual(await addedTo([stored(191.625, 8)], 191.5), [])
+  assert.deepEqual(await addedTo([stored(191.5, 8)], 191.625), [])
+  assert.deepEqual(await addedTo([stored(191.625, 0)], 191.5), [191.5 * MHZ])
+  assert.deepEqual(await addedTo([stored(184.5, 8)], 191.5), [191.5 * MHZ])
+})
+
+test('a weak frequency beside a kept group is not reported as skipped', async () => {
+  for (const [good, weak] of [[191.5, 191.625], [191.625, 191.5]]) {
+    const settled = await settle({weak: [weak], muxes: [muxAt({mhz: good, tsid: 1}),
+      muxAt({mhz: weak, tsid: 0, services: 0, result: 2})]})
+    assert.deepEqual(settled.deleted, [`mux-${weak}`])
+    assert.deepEqual(settled.weakGroups, [])
+  }
+})
+
+test('the recorder gets the bandwidth of the search', async () => {
+  const {client, calls} = networkClient({networks: []})
+  await ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990', tunings: [
+    {frequency: 177500000, bandwidth: 7}, {frequency: 474000000, bandwidth: 8}]})
+  const urls = calls.filter(({path}) => path === 'mpegts/network/mux_create')
+    .map(({fields}) => fields.conf.iptv_url)
+  assert.deepEqual(urls, ['http://127.0.0.1:9990/mux/177500000',
+    'http://127.0.0.1:9990/mux/474000000/8'])
 })
 
 const scannedClient = (muxes) => ({call: async (path) => {

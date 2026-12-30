@@ -3,7 +3,8 @@ import {channelIndex, guideTitlesOf, uriPrefixesOf} from './fetch-channels.js'
 import {readFetchLibrary, importPlan, importedFileNamesOf, importRecordings, relinkPlan,
   relinkEntries, readProgressKeys, linkOf} from './fetch-recordings.js'
 import {DATA_DIR} from './box.js'
-import {assertChannelsComplete} from './tvheadend.js'
+import {assertChannelsComplete, countChannels} from './tvheadend.js'
+import {NO_CHANNELS_YET, SCAN_FIRST} from './scan-words.js'
 import {withAdvice} from './ui.js'
 import {seriesPlan, createSeriesRules} from './fetch-series.js'
 import {favouritesPlan, favouritesText, readFavourites, writeFavourites, fetchFavouriteWords,
@@ -24,6 +25,7 @@ export const markInstallImportDone = ({shell}) =>
   shell.run(`date > ${INSTALL_IMPORT_MARKER} && sync`)
 
 export const planFetchImport = async ({shell, client, includeDeleted = false}) => {
+  await requireChannels({client})
   await assertChannelsComplete({client}).catch((error) => {
     throw withAdvice(new Error(`The Fetch import needs every channel first. ${error.message}`),
       'Run "freetvbox install" again to rescan the channels, then import from Fetch.')
@@ -54,6 +56,13 @@ export const planFetchImport = async ({shell, client, includeDeleted = false}) =
     parental: parentalPlan({localSettings: sources.localSettings,
       status: await readParentalStatus({shell})}),
   }
+}
+
+export const NO_CHANNELS = 'no-channels'
+
+const requireChannels = async ({client}) => {
+  if (await countChannels({client})) return
+  throw withAdvice(Object.assign(new Error(NO_CHANNELS_YET), {code: NO_CHANNELS}), SCAN_FIRST)
 }
 
 export const loadImportContext = async ({client, dvb}) => {

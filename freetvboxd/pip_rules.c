@@ -76,6 +76,34 @@ int pip_window_zorder(int picture, int big) {
   return picture == big ? 0 : 1;
 }
 
+void pip_arrival_begin(struct pip_arrival *arrival, uint32_t displayed_before) {
+  *arrival = (struct pip_arrival){.displayed_before = displayed_before};
+}
+
+int pip_arrival_look(struct pip_arrival *arrival, const struct pip_look *look, int64_t now_ms) {
+  if (arrival->proof) return 1;
+  if (!look->readable) {
+    if (!arrival->unreadable_since_ms) arrival->unreadable_since_ms = now_ms;
+    if (now_ms - arrival->unreadable_since_ms >= PIP_DOUBT_MS) {
+      arrival->proof = PIP_PROOF_UNREADABLE;
+    }
+    return arrival->proof != PIP_PROOF_NONE;
+  }
+  arrival->unreadable_since_ms = 0;
+  if (!look->displayed || look->displayed < arrival->displayed_before) arrival->fresh = 1;
+  if (arrival->fresh && look->displayed >= PIP_DISPLAYED_ENOUGH) {
+    arrival->proof = PIP_PROOF_DISPLAYED;
+  }
+  if (look->pts && look->pts != arrival->pts) {
+    if (arrival->pts && !arrival->moves++) arrival->moving_since_ms = now_ms;
+    arrival->pts = look->pts;
+  }
+  const int moving = arrival->moves >= PIP_DOUBT_MOVES &&
+    now_ms - arrival->moving_since_ms >= PIP_DOUBT_MS;
+  if (!arrival->proof && moving) arrival->proof = PIP_PROOF_MOVING;
+  return arrival->proof != PIP_PROOF_NONE;
+}
+
 static int scaled(int design_value, int display_side, int design_side) {
   return design_value * display_side / design_side;
 }

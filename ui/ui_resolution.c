@@ -11,7 +11,7 @@
 #define REVERT_BUTTON 1
 #define BUTTON_COUNT 2
 
-static const char *const button_names[BUTTON_COUNT] = {"Keep", "Revert"};
+static const char *const button_names[BUTTON_COUNT] = {"Keep", "Go back"};
 
 static lv_obj_t *backdrop;
 static lv_obj_t *question;
@@ -22,6 +22,7 @@ static lv_obj_t *buttons[BUTTON_COUNT];
 static lv_obj_t *button_labels[BUTTON_COUNT];
 static char previous[UI_TEXT];
 static int selected = REVERT_BUTTON;
+static uint32_t shown_at;
 
 static lv_obj_t *confirm_text(lv_obj_t *card, const lv_font_t *font, uint32_t colour);
 static void build_buttons(lv_obj_t *card);
@@ -52,8 +53,11 @@ void ui_resolution_confirm_create(lv_obj_t *screen) {
   build_buttons(card);
 }
 
-void ui_resolution_confirm_show(const char *previous_format, int seconds_left) {
-  show_confirm("Keep this resolution?", previous_format, seconds_left);
+void ui_resolution_confirm_show(const char *tried_format, const char *previous_format,
+  int seconds_left) {
+  char title[UI_TEXT];
+  snprintf(title, sizeof title, "Showing %s now. Keep it?", tried_format);
+  show_confirm(title, previous_format, seconds_left);
 }
 
 void ui_picture_rate_confirm_show(enum ui_picture_rate tried, int seconds_left) {
@@ -88,6 +92,10 @@ int ui_resolution_confirm_showing(void) {
   return backdrop && !lv_obj_has_flag(backdrop, LV_OBJ_FLAG_HIDDEN);
 }
 
+int ui_resolution_confirm_holds_keys(void) {
+  return ui_resolution_confirm_showing() && ui_key_guard_running(shown_at);
+}
+
 int ui_resolution_confirm_handle_key(enum ui_key key) {
   if (key == UI_KEY_LEFT) selected = KEEP_BUTTON;
   if (key == UI_KEY_RIGHT) selected = REVERT_BUTTON;
@@ -107,6 +115,7 @@ static void show_question(const char *title, const char *explanation, const char
   ui_screensaver_stop();
   if (!ui_resolution_confirm_showing()) {
     ui_game_interrupt();
+    shown_at = lv_tick_get();
     ui_set_wrapped_text(question, title);
     ui_set_wrapped_text(detail, explanation);
     asks_for_address = explanation[0] != 0;
@@ -122,7 +131,7 @@ static void show_question(const char *title, const char *explanation, const char
 
 static void show_countdown(int seconds_left) {
   char text[UI_LONG_TEXT];
-  snprintf(text, sizeof text, "Returns to %s in %d second%s.", previous, seconds_left,
+  snprintf(text, sizeof text, "Goes back to %s in %d second%s if you don't answer.", previous, seconds_left,
     seconds_left == 1 ? "" : "s");
   ui_set_wrapped_text(countdown, text);
 }

@@ -731,6 +731,22 @@ int sprite_image_rotate(struct sprite_image *out, const struct sprite_image *fro
   return finish_runs(out);
 }
 
+int sprite_image_warp(struct sprite_image *out, const struct sprite_image *from, int width,
+  int height, sprite_warp source_of) {
+  if (sprite_image_make(out, width, height)) return 1;
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      const struct sprite_point at = source_of(from,
+        (struct sprite_point){((float)x + 0.5f) / (float)width, ((float)y + 0.5f) / (float)height});
+      const int inside = at.x > -1.0f && at.y > -1.0f && at.x < (float)from->width &&
+        at.y < (float)from->height;
+      out->pixels[(size_t)y * (size_t)width + (size_t)x] = inside ? edge_faded(from, at.x, at.y)
+        : 0;
+    }
+  }
+  return finish_runs(out);
+}
+
 int sprite_image_quarter_turn(struct sprite_image *out, const struct sprite_image *from) {
   if (sprite_image_make(out, from->height, from->width)) return 1;
   for (int y = 0; y < from->height; y++) {

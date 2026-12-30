@@ -117,7 +117,7 @@ Prefer to read? The [guide](https://furey.github.io/freetvbox/overview) is on th
 - A Fetch Mighty (`M616T`) that [belongs to you](https://furey.github.io/freetvbox/faq#is-my-box-mine-to-change), with its hard drive inside and at least 4&nbsp;GB free.
 - A closed Fetch account. Paused or suspended [isn't enough](https://furey.github.io/freetvbox/faq#does-my-fetch-account-have-to-be-closed).
 - The Fetch remote.
-- A TV with HDMI, and the aerial cable that the Fetch box used.
+- A TV with HDMI, and the aerial cable that the Fetch box used. You can also [install without an aerial](https://furey.github.io/freetvbox/install#no-aerial).
 - A network cable from the box to your router. If the box was on Wi-Fi, you only need the cable during the install.
 - A Mac, Windows PC or Linux PC on the same network, with an internet connection for about 160&nbsp;MB of downloads as well as the installer.
 
@@ -133,9 +133,9 @@ This is the easy way on a Mac or a Windows PC:
 
 | Computer                             | Download                                                                                                                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.14-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.14/Freetvbox-Installer-1.0.14-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.14-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.14/Freetvbox-Installer-1.0.14-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.14-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.14/Freetvbox-Installer-1.0.14-Windows.exe)                     |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.15-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.15-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Windows.exe)                     |
 
 The first time you open it, your computer warns you that it has no paid signing certificate. [First open](https://furey.github.io/freetvbox/install#first-open) shows how to get past that.
 
@@ -267,7 +267,7 @@ Freetvbox:
 
 - Is licensed under [GPL-3.0](./LICENSE), with a permission to link with the vendor libraries on the box.
 - Is not affiliated with or endorsed by Fetch TV, Telstra, Freeview or any broadcaster.
-- Receives only unencrypted free-to-air broadcasts and has no decryption.
+- Receives only unencrypted free-to-air broadcasts from the aerial. It can't open pay TV or copy protected streams.
 - Comes with no console games. Add only games you have the right to play.
 - Changes the software on your box, which may breach the terms of a Fetch or Telstra service. You install it by your own choice.
 - Shows sample programme titles in its screenshots for demonstration only.
@@ -277,7 +277,7 @@ Fetch and Telstra are trade marks of their owners.
 
 ## Support
 
-If you hit a problem, have an idea or want to compare notes, start a thread in [Discussions](https://github.com/furey/freetvbox/discussions). This is a one-person project, so issues and pull requests are turned off: we talk it through there, and I make the fix if it needs one. You're welcome to fork Freetvbox and change your own copy.
+If you hit a problem, have an idea or want to compare notes, start a thread in [Discussions](https://github.com/furey/freetvbox/discussions). This is a one-person project, so issues and pull requests are turned off: we talk it through there, and I make the fix if it needs one. You're welcome to make your own version, or try somebody else's: see [Forks](https://furey.github.io/freetvbox/forks).
 
 To report a security problem in private, see [SECURITY.md](SECURITY.md).
 

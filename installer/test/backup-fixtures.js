@@ -7,7 +7,7 @@ export const goodBackup = () => ({
   settings: {clock: '24', menu_title_name: 'Café télé', subtitles: '1',
     follow_late_programmes: '0', live_pause_hours: '2',
     skip_back_seconds: '10', skip_forward_seconds: '300', kids_intro: '0', kids_intro_music: '1',
-    network_symbol_always: '0',
+    network_symbol_always: '0', pip_focus_border: '0',
     from_a_later_version: '3'},
   favourites: [channel(UUIDS.sbs, 3, 'SBS ONE'), channel(UUIDS.abc, 2, 'ABC TV')],
   hidden_channels: [channel(UUIDS.abc, 20, 'ABC TV HD')],
@@ -121,5 +121,5 @@ export const NEWER_BACKUP = changed((backup) => { backup.version = 2 })
 
 export const LEFT_OUT_SETTINGS = changed((backup) => {
   Object.assign(backup.settings, {away_from_home: '1', share_tuners: '1',
-    share_tuner_count: '4', resolution: '1', picture_rate: '1'})
+    share_tuner_count: '4', resolution: '1', resolution_offered: '1', picture_rate: '1'})
 })

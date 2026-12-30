@@ -19,7 +19,7 @@ import {startTyping, stopTyping, wireTyping} from './typing.js'
 import {boxSummaries, hashOf, routeOf, tabsOf} from './settings-routes.js'
 import {setSettingsSummaries, showSettingsPage, wireSettings} from './settings.js'
 import {loadKids} from './kids.js'
-import {loadParental} from './parental.js'
+import {loadParental, parental} from './parental.js'
 import {cancelPin, enterView, openSettings, wireSettingsVisit} from './settings-visit.js'
 import {followHashLinksInPage} from './hash-links.js'
 import {refreshOnNow} from './stores/on-now.js'
@@ -182,16 +182,20 @@ const showCurrentView = async ({pin, hold} = {}) => {
   const route = routeInAddress()
   const wasPaired = session.paired
   const entersSettings = route.view === 'settings' && document.body.dataset.view !== 'settings'
-  if (wasPaired && !entersSettings) showView(route)
+  let isShown = wasPaired && !entersSettings
+  if (isShown) showView(route)
   const showIfStillWanted = () => {
-    if (!wasPaired && location.hash === route.shownAt) showView(route)
+    if (!wasPaired && !isShown && location.hash === route.shownAt) showView(route)
   }
   try {
     if (route.view === 'settings' && !await openSettings({ready: introDone})) {
       return leaveLockedSettings(route)
     }
     if (location.hash !== route.shownAt) return
-    if (wasPaired && entersSettings) showView(route)
+    if (entersSettings && (session.paired || parental.unlocked)) {
+      isShown = true
+      showView(route)
+    }
     const loading = Promise.all([loadView(route.view), firstStatusCheck(route.view)])
     loading.catch(() => {})
     await hold

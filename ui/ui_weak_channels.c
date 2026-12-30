@@ -3,14 +3,12 @@
 #include "ui_internal.h"
 
 #define WEAK_ROW_WIDTH (CONTENT_WIDTH - ui_px(8))
-#define WEAK_ROW_HEIGHT ui_px(76)
-#define WEAK_ROW_GAP ui_px(8)
-#define WEAK_ROW_STEP (WEAK_ROW_HEIGHT + WEAK_ROW_GAP)
+#define WEAK_ROW_HEIGHT LIST_ROW_HEIGHT
+#define WEAK_ROW_GAP LIST_ROW_GAP
+#define WEAK_ROW_STEP LIST_ROW_STEP
 #define WEAK_ROW_PAD ui_px(24)
-#define WEAK_NAME_MIDDLE ui_px(28)
-#define WEAK_DETAIL_MIDDLE ui_px(54)
 #define WEAK_NAME_WIDTH (WEAK_ROW_WIDTH - ui_px(290))
-#define WEAK_PAGE_ROWS 4
+#define WEAK_PAGE_ROWS 5
 #define WEAK_LIST_PAD ui_px(4)
 #define WEAK_NOTE_GAP ui_px(22)
 #define WEAK_SPINNER_GAP ui_px(22)
@@ -57,7 +55,6 @@ static void style_weak_row(const struct weak_row *row, int row_focused, int chec
 static void describe_detail(const struct ui_weak_group *group, char *out, size_t size);
 static void format_megahertz(uint32_t frequency_hz, char *out, size_t size);
 static void place_note(int count);
-static void centre_text(lv_obj_t *label, int middle);
 static void set_shown(lv_obj_t *object, int shown);
 
 void ui_set_weak_channels_handlers(const struct ui_weak_channels_handlers *weak_handlers) {
@@ -144,8 +141,8 @@ static struct weak_row build_weak_row(void) {
   out.value = ui_text(out.row, ui_fonts.body, COLOUR_WARNING, "");
   lv_obj_align(out.value, LV_ALIGN_RIGHT_MID, 0, 0);
   out.spinner = ui_spinner(out.row);
-  centre_text(out.name, WEAK_NAME_MIDDLE);
-  centre_text(out.detail, WEAK_DETAIL_MIDDLE);
+  lv_obj_set_y(out.name, LIST_NAME_TOP);
+  lv_obj_set_y(out.detail, LIST_DETAIL_TOP);
   return out;
 }
 
@@ -211,6 +208,8 @@ static void show_result(const struct ui_weak_result *result) {
   if (result->outcome == UI_WEAK_STRONG_NOW && added) {
     snprintf(message, sizeof message, "%s: strong signal \xc2\xb7 %d channel%s added", name, added,
       added == 1 ? "" : "s");
+  } else if (result->outcome == UI_WEAK_CLEAN_NOW) {
+    snprintf(message, sizeof message, "%s added. The picture may break up", name);
   } else if (result->outcome == UI_WEAK_STRONG_NOW) {
     snprintf(message, sizeof message, "%s: strong signal", name);
   } else if (result->outcome == UI_WEAK_ADDED_ANYWAY) {
@@ -301,11 +300,6 @@ static void place_note(int count) {
     lv_obj_set_pos(notes[i], WEAK_LIST_PAD, y);
     set_shown(notes[i], count && i == (count > 1));
   }
-}
-
-static void centre_text(lv_obj_t *label, int middle) {
-  const int height = lv_font_get_line_height(lv_obj_get_style_text_font(label, 0));
-  lv_obj_set_y(label, middle - height / 2);
 }
 
 static void set_shown(lv_obj_t *object, int shown) {

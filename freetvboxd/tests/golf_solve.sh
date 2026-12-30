@@ -3,5 +3,5 @@ set -eu
 cd "$(dirname "$0")/../.."
 mkdir -p build/tests
 cc -std=gnu11 -Wall -Wextra -Werror -O2 -Iui -o build/tests/golf_solve freetvboxd/tests/golf_solve.c \
-  ui/ui_golf_rules.c ui/ui_game_difficulty.c -lm -lpthread
+  freetvboxd/tests/golf_route.c ui/ui_golf_rules.c ui/ui_game_difficulty.c -lm -lpthread
 build/tests/golf_solve "$@"

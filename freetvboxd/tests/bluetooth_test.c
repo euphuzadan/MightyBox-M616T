@@ -39,6 +39,7 @@ static void test_bond_rejects_bad_files(void);
 static void test_bond_from_capture(void);
 static void test_dedupe(void);
 static void test_one_press_by_both_ways(void);
+static void test_held_key_beside_another(void);
 static void test_no_digits_in_the_log(void);
 static int used_presses(enum ui_key key);
 static const struct remote_signal *press_at(int64_t at_ms);
@@ -70,6 +71,7 @@ int main(void) {
   test_bond_from_capture();
   test_dedupe();
   test_one_press_by_both_ways();
+  test_held_key_beside_another();
   test_no_digits_in_the_log();
   test_remote_tagged_keys();
   test_state_message();
@@ -302,6 +304,22 @@ static void test_one_press_by_both_ways(void) {
   const struct remote_signal late = {.at_ms = 60000, .repeated = 1};
   expect(key_dedupe_accept(&last, UI_KEY_OK, KEY_SOURCE_INFRARED, &late), test,
     "a button held much later counts, also when its first code was missed");
+}
+
+static void test_held_key_beside_another(void) {
+  const char *test = "held key beside another";
+  struct remote_signal signal;
+  while (remote_pop_signal(&signal)) {}
+  remote_push_bluetooth_key(UI_KEY_UP, 0, 1);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 1);
+  remote_push_bluetooth_key(UI_KEY_UP, 1, 1);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 1);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 1, 1);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 1);
+  const int repeated[] = {0, 0, 0, 1, 0, 0};
+  int right = 1;
+  for (int i = 0; i < 6; i++) right &= remote_pop_signal(&signal) && signal.repeated == repeated[i];
+  expect(right, test, "Right stays held after Up goes up, and a quick second tap is a new press");
 }
 
 static int used_presses(enum ui_key key) {

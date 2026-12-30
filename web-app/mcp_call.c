@@ -75,8 +75,6 @@ static const struct refusal refusals[] = {
     "person can delete it on the TV or in the web app."},
   {"protected", "This recording is protected. The person can unprotect it."},
   {"reminders_full", "The reminder list is full. The person can cancel one on the TV."},
-  {"web_page", "This is a web page, not a stream. Look for an address that ends in .mp3, .aac or "
-    ".m3u8."},
   {"address_refused", "Use an address on the internet that starts with http:// or https://. An "
     "address in the home network is refused."},
   {"no_stream", "That stream is gone. Ask the person for the address, then call add_stream."},

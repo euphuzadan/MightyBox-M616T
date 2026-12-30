@@ -128,6 +128,7 @@ static void *sensors_thread(void *argument) {
         record_temperature(&sensors, TEMPERATURE_BOX, sensors.box_celsius);
       }
       tv_cec_copy_reply(&sensors.cec_reply, sensors.cec_name, sizeof sensors.cec_name);
+      sensors.cec_down_seconds = tv_cec_down_seconds();
     }
     publish(&sensors);
     if (checking) finish_check();

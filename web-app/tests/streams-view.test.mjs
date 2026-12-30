@@ -228,7 +228,9 @@ test('the grip changes the order and the numbers', {skip}, async () => {
   await page.mouse.down()
   await page.mouse.move(to.x + 20, to.y + 10, {steps: 6})
   await shot(page, 'web-09-drag')
+  const saved = page.waitForResponse((answer) => answer.url().endsWith('/streams/order'))
   await page.mouse.up()
+  await saved
   await page.getByText('901 · Not playing since 3:10pm').waitFor()
   const order = (await full.calls()).findLast((one) => one.path === '/streams/order')
   assert.deepEqual(JSON.parse(order.body), {radio: true, ids: ['stream-00000000000000a0',

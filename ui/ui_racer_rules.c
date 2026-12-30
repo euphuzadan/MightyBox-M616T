@@ -13,6 +13,8 @@
 #define ALL_LANES 7u
 #define CENTRE_LANE 1
 #define STEER_SLACK 0.05f
+#define TILT_PER_SECOND 60.0f
+#define SQUEAL_LOAD_SPAN 0.9f
 #define BEND_PUSH 40.0f
 #define SNOW_PUSH 1.5f
 #define FIRST_STRAIGHT 250.0f
@@ -46,6 +48,7 @@
 #define SAME_LANE_GAP 12.0f
 #define CAR_LENGTH 4.0f
 #define OVERRUN_MARGIN 0.3f
+#define STAGE_GAIN_MARGIN 0.05f
 #define CHANGE_STAGE 3
 #define CHANGE_SOONEST 2.0f
 #define CHANGE_LATEST 3.5f
@@ -112,6 +115,16 @@ static void follow_bends(struct racer_game *game);
 static void plan_bend(struct racer_game *game, float from);
 static float clear_of_reserved(const struct racer_game *game, float start, float length);
 static void move_car(struct racer_game *game, float seconds, float speed);
+static void drift_on_grass(struct racer_game *game, float seconds, float speed);
+static void keep_lane(struct racer_game *game);
+static unsigned lose_grip(struct racer_game *game, int ms);
+static void settle_bend(struct racer_game *game);
+static int grip_checked(const struct racer_game *game);
+static unsigned push_outward(struct racer_game *game);
+static int warned_inward(const struct racer_game *game);
+static void lean(struct racer_game *game, float seconds);
+static float wanted_tilt(const struct racer_game *game);
+static float bend_squeal(const struct racer_game *game);
 static int slide_time_ms(const struct racer_game *game);
 static unsigned check_verge(struct racer_game *game, int ms);
 static void move_items(struct racer_game *game, float closing, float road, int ms);
@@ -126,6 +139,7 @@ static void spawn_row(struct racer_game *game, float ahead);
 static int place_car(struct racer_game *game, int lane, float ahead);
 static int car_allowed(const struct racer_game *game, int lane, float ahead);
 static void spawn_chip_line(struct racer_game *game, float ahead);
+static int line_first_lane(struct racer_game *game, float ahead);
 static int line_allowed(const struct racer_game *game, const struct racer_item *line);
 static void spawn_hazard(struct racer_game *game, float ahead);
 static int hazard_allowed(const struct racer_game *game, const struct racer_hazard *hazard);
@@ -227,13 +241,17 @@ void racer_start(struct racer_game *game, uint32_t seed) {
 
 int racer_steer(struct racer_game *game, int delta) {
   if (game->over || game->crash_ms > 0 || !delta) return 0;
+  const int side = delta < 0 ? -1 : 1;
+  const int holds_lane = side == warned_inward(game);
+  settle_bend(game);
+  if (holds_lane) return 1;
+  game->pushed = 0;
   const float base = game->sliding ? game->target : game->x;
   const int lane = nearest_lane(base);
-  const float centre = racer_lane_x(lane);
-  const int short_of_centre = delta < 0 ? base > centre + STEER_SLACK : base < centre - STEER_SLACK;
-  const int wanted = short_of_centre ? lane : lane + (delta < 0 ? -1 : 1);
+  const int back_from_grass = fabsf(base) > RACER_ROAD_EDGE && (float)side * base < 0;
+  const int wanted = back_from_grass ? lane : lane + side;
   if (wanted < 0 || wanted >= RACER_LANES) return steer_to_verge(game, delta, base);
-  game->steady_ms = short_of_centre ? RACER_STEADY_MS : 0;
+  game->steady_ms = 0;
   game->target = racer_lane_x(wanted);
   game->sliding = 1;
   return 1;
@@ -261,6 +279,7 @@ unsigned racer_advance(struct racer_game *game, int elapsed_ms) {
 int racer_steer_due(const struct racer_game *game) {
   if (game->over || game->crash_ms > 0 || game->sliding || game->air) return 0;
   if (game->on_patch == RACER_ICE) return 0;
+  if (game->slip_ms) return warned_inward(game);
   const int lane = nearest_lane(game->x);
   const float drift = game->x - racer_lane_x(lane);
   if (fabsf(drift) > DRIFT_SLACK) return drift > 0 ? -1 : 1;
@@ -528,6 +547,24 @@ const struct racer_jump *racer_gap_due(const struct racer_game *game) {
   return NULL;
 }
 
+float racer_bend_load(const struct racer_game *game) {
+  return fabsf(game->curve) / SHARPEST_CURVE * game->throttle * game->throttle;
+}
+
+float racer_grip_load(const struct racer_game *game) {
+  const float grip = game->stage > 1 ? RACER_GRIP : RACER_GRIP_FIRST;
+  return fabsf(game->curve) / racer_sharpest_curve(game->stage) * game->throttle *
+    game->throttle / grip;
+}
+
+int racer_warning_ms(int stage) {
+  return stage <= 2 ? RACER_FIRST_SLIP_MS : stage <= 4 ? RACER_NEXT_SLIP_MS : RACER_SLIP_MS;
+}
+
+int racer_tyres_smoking(const struct racer_game *game) {
+  return game->slip_ms > 0 || (game->pushed && game->sliding);
+}
+
 float racer_crash_share(const struct racer_game *game) {
   if (game->crash_length_ms <= 0) return 1.0f;
   return 1.0f - (float)game->crash_ms / (float)game->crash_length_ms;
@@ -573,7 +610,9 @@ static unsigned advance_step(struct racer_game *game, int ms) {
   const int kmh = (int)lroundf(speed * RACER_KMH_PER_MPS);
   if (kmh > game->top_kmh) game->top_kmh = kmh;
   drive(game, speed * seconds);
+  events |= lose_grip(game, ms);
   move_car(game, seconds, speed);
+  lean(game, seconds);
   events |= check_verge(game, ms);
   if (game->crash_ms) return events;
   const float closing = speed - RACER_TRAFFIC_SPEED;
@@ -682,9 +721,20 @@ static float engine_load(const struct racer_game *game) {
 }
 
 static float tyre_squeal(const struct racer_game *game) {
-  if (!racer_braking(game) || game->air) return 0.0f;
+  if (game->air) return 0.0f;
+  if (!racer_braking(game)) return bend_squeal(game);
   const float slowing = (game->throttle - racer_gear_share(game->gear)) / RACER_SQUEAL_SPAN;
   return RACER_SQUEAL_HELD + (1 - RACER_SQUEAL_HELD) * fminf(1.0f, fmaxf(0.0f, slowing));
+}
+
+static float bend_squeal(const struct racer_game *game) {
+  if (racer_tyres_smoking(game)) {
+    const float warned = game->pushed ? 1.0f : (float)game->slip_ms / (float)racer_warning_ms(game->stage);
+    return RACER_SQUEAL_WARNING + (1.0f - RACER_SQUEAL_WARNING) * warned;
+  }
+  if (game_difficulty_hard() || fabsf(game->x) > RACER_ROAD_EDGE) return 0.0f;
+  const float over = (racer_bend_load(game) - RACER_SLIP_LOAD) / SQUEAL_LOAD_SPAN;
+  return RACER_SQUEAL_BEND * fminf(1.0f, fmaxf(0.0f, over));
 }
 
 static void count_burst(struct racer_game *game, int ms) {
@@ -758,10 +808,8 @@ static float clear_of_reserved(const struct racer_game *game, float start, float
 }
 
 static void move_car(struct racer_game *game, float seconds, float speed) {
-  if (!game->air && !game->steady_ms) {
-    const float push = game->land == RACER_SNOW ? SNOW_PUSH : 1.0f;
-    game->x -= game->curve * BEND_PUSH * push * speed / racer_cruise_speed(game) * seconds;
-  }
+  drift_on_grass(game, seconds, speed);
+  keep_lane(game);
   if (!game->sliding) return;
   const float slide = RACER_LANE_WIDTH * 1000.0f / (float)slide_time_ms(game) * seconds;
   const float left = game->target - game->x;
@@ -773,7 +821,80 @@ static void move_car(struct racer_game *game, float seconds, float speed) {
   }
 }
 
+static void drift_on_grass(struct racer_game *game, float seconds, float speed) {
+  const int on_grass = fabsf(game->x) > RACER_ROAD_EDGE;
+  if (!on_grass || game->sliding || game->air || game->steady_ms) return;
+  const float push = game->land == RACER_SNOW ? SNOW_PUSH : 1.0f;
+  game->x -= game->curve * BEND_PUSH * push * speed / racer_cruise_speed(game) * seconds;
+}
+
+static void keep_lane(struct racer_game *game) {
+  if (game->sliding || fabsf(game->x) > RACER_ROAD_EDGE) return;
+  game->target = racer_lane_x(nearest_lane(game->x));
+  game->sliding = game->x != game->target;
+}
+
+static unsigned lose_grip(struct racer_game *game, int ms) {
+  if (!game->sliding) game->pushed = 0;
+  if (game->curve == 0.0f) game->bend_settled = 0;
+  if (!grip_checked(game) || racer_grip_load(game) <= 1.0f) {
+    game->slip_ms = 0;
+    return 0;
+  }
+  if (racer_braking(game)) {
+    settle_bend(game);
+    return 0;
+  }
+  if (game->sliding) return 0;
+  game->slip_ms += ms;
+  return game->slip_ms < racer_warning_ms(game->stage) ? 0 : push_outward(game);
+}
+
+static void settle_bend(struct racer_game *game) {
+  if (game->slip_ms) game->bend_settled = 1;
+  game->slip_ms = 0;
+}
+
+static int grip_checked(const struct racer_game *game) {
+  if (!game_difficulty_hard() || game->bend_settled || game->blink_ms) return 0;
+  if (game->air || game->on_patch == RACER_ICE || racer_gap_due(game)) return 0;
+  return fabsf(game->x) <= RACER_ROAD_EDGE;
+}
+
+static unsigned push_outward(struct racer_game *game) {
+  const int outward = -warned_inward(game);
+  const int wanted = nearest_lane(game->x) + outward;
+  const int on_road = wanted >= 0 && wanted < RACER_LANES;
+  game->target = on_road ? racer_lane_x(wanted) : (float)outward * RACER_VERGE_X;
+  game->sliding = 1;
+  game->pushed = 1;
+  game->steady_ms = RACER_PUSH_SLIDE_MS + RACER_STEADY_MS;
+  game->slip_ms = 0;
+  game->bend_settled = 1;
+  return RACER_PUSHED;
+}
+
+static int warned_inward(const struct racer_game *game) {
+  if (!game->slip_ms) return 0;
+  return game->curve > 0 ? 1 : -1;
+}
+
+static void lean(struct racer_game *game, float seconds) {
+  const float left = wanted_tilt(game) - game->tilt;
+  const float step = TILT_PER_SECOND * seconds;
+  game->tilt += fmaxf(-step, fminf(step, left));
+}
+
+static float wanted_tilt(const struct racer_game *game) {
+  const float steer = !game->sliding ? 0.0f : game->target < game->x ? -RACER_STEER_TILT
+    : RACER_STEER_TILT;
+  const float most = racer_tyres_smoking(game) ? RACER_MOST_TILT : RACER_BEND_TILT;
+  const float bend = fmaxf(-most, fminf(most, game->curve * RACER_TILT_PER_CURVE));
+  return fmaxf(-RACER_MOST_TILT, fminf(RACER_MOST_TILT, bend + steer));
+}
+
 static int slide_time_ms(const struct racer_game *game) {
+  if (game->pushed) return RACER_PUSH_SLIDE_MS;
   if (game->air || game->on_patch == RACER_ICE) return RACER_LOOSE_SLIDE_MS;
   return game->land == RACER_SNOW ? RACER_SNOW_SLIDE_MS : RACER_SLIDE_MS;
 }
@@ -962,7 +1083,7 @@ static void spawn_chip_line(struct racer_game *game, float ahead) {
   const int count = LINE_SHORTEST + (int)(next_random(game) % lengths);
   const int crossing = game->stage >= CHANGE_STAGE && next_random(game) % 2;
   const int turn = crossing ? 1 + (int)(next_random(game) % (uint32_t)(count - 1)) : count;
-  const int first = (int)(next_random(game) % RACER_LANES);
+  const int first = line_first_lane(game, ahead);
   const float spacing = CHIP_SPACING * racer_cruise_speed(game);
   game->chip_due += RETRY_SECONDS * racer_cruise_speed(game);
   for (int i = 0; i < RACER_LANES; i++) {
@@ -978,6 +1099,14 @@ static void spawn_chip_line(struct racer_game *game, float ahead) {
     game->chip_due = between(game, LINE_SOONEST, LINE_LATEST) * racer_cruise_speed(game);
     return;
   }
+}
+
+static int line_first_lane(struct racer_game *game, float ahead) {
+  const uint32_t pick = next_random(game);
+  const float into = game->travelled + ahead - game->bend_start;
+  if (into < 0 || into > game->bend_length) return (int)(pick % RACER_LANES);
+  const int right_lane = (pick & 1) == (game->bend_peak > 0);
+  return right_lane ? RACER_LANES - 1 : 0;
 }
 
 static int line_allowed(const struct racer_game *game, const struct racer_item *line) {
@@ -1369,6 +1498,9 @@ static unsigned crash(struct racer_game *game, int side, unsigned cause) {
   game->crash_ms = game->crash_length_ms;
   game->crash_side = side;
   game->sliding = 0;
+  game->pushed = 0;
+  game->slip_ms = 0;
+  game->tilt = 0;
   racer_release_shift_keys(game);
   enter_flame(game, RACER_FLAME_OFF);
   game->flame_pop = 0;
@@ -1488,7 +1620,7 @@ static int jump_keeps_clear(const struct racer_game *game, unsigned lanes, float
     if (!jump->ramps) continue;
     const float ramp = racer_arrival(game, jump->ahead, 1);
     const float landing = racer_arrival(game, jump->ahead + jump->flight, 1) + RACER_LANDING_CLEAR;
-    const float clear_from = ramp - RACER_RAMP_CLEAR;
+    const float clear_from = ramp - RACER_RAMP_CLEAR - STAGE_GAIN_MARGIN;
     if ((lanes & jump->ramps) && from < landing && to > clear_from) return 0;
     if (jump->gap && from < landing && to > ramp - RACER_REACH_CLEAR) return 0;
   }

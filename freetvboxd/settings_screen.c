@@ -161,6 +161,14 @@ static void set_favourites_only(int radio, int enabled) {
   else settings_set_favourites_only(enabled);
 }
 
+static void start_scan(void) {
+  channel_scan_start();
+}
+
+static void stop_scan(void) {
+  channel_scan_stop();
+}
+
 static void check_weak_channels(uint32_t frequency_hz) {
   channel_scan_check_again(frequency_hz);
 }
@@ -195,6 +203,7 @@ void settings_screen_start(void) {
     set_button_choice, set_pin_hours, set_unlock_minutes, settings_set_keep_deleted,
     add_button, remove_button,
     settings_set_follow_late_programmes, settings_set_network_symbol_always,
+    settings_set_pip_focus_border,
   };
   ui_set_settings_handlers(&handlers);
   ui_set_mcp_handlers(&(struct ui_mcp_handlers){set_agent_access, set_agent_delete, remove_agent});
@@ -202,6 +211,7 @@ void settings_screen_start(void) {
     check_weak_channels, add_weak_channels,
   };
   ui_set_weak_channels_handlers(&weak_channels_handlers);
+  ui_set_channel_scan_handlers(&(struct ui_channel_scan_handlers){start_scan, stop_scan});
   const struct ui_playback_handlers playback_handlers = {
     settings_set_skip_back_seconds, settings_set_skip_forward_seconds,
     settings_set_live_pause_hours,
@@ -218,6 +228,7 @@ void settings_screen_start(void) {
   ui_set_shared_channels_handler(settings_set_share_tuner_count);
   ui_set_shared_channels(settings_share_tuner_count());
   ui_set_four_three(settings_four_three());
+  ui_set_pip_focus_border(settings_pip_focus_border());
   const struct ui_uninstall_handlers uninstall_handlers = {
     uninstall_open, uninstall_confirm, uninstall_close,
   };
@@ -321,6 +332,7 @@ static void fill_screen_values(int *values) {
   values[SETTING_NETWORK_SYMBOL_ALWAYS] = settings_network_symbol_always();
   values[SETTING_SURROUND_SOUND] = settings_surround_sound();
   values[SETTING_FOUR_THREE] = settings_four_three();
+  values[SETTING_PIP_FOCUS_BORDER] = settings_pip_focus_border();
   values[SETTING_HIDE_SCROLL_BARS] = settings_hide_scroll_bars();
   values[SETTING_RADIO_MOVE] = settings_radio_move();
   values[SETTING_RADIO_DIM] = settings_radio_dim();
@@ -514,6 +526,10 @@ static void apply_screen_field(enum settings_field field, int value) {
   if (field == SETTING_FOUR_THREE) {
     set_four_three((enum ui_four_three)value);
     ui_set_four_three(settings_four_three());
+  }
+  if (field == SETTING_PIP_FOCUS_BORDER) {
+    settings_set_pip_focus_border(value);
+    ui_set_pip_focus_border(value);
   }
   if (field == SETTING_RADIO_MOVE) {
     settings_set_radio_move(value);
@@ -927,6 +943,8 @@ static void apply_updates(void) {
   shown.rolled_back = status.rolled_back;
   shown.reverting = status.reverting;
   snprintf(shown.previous, sizeof shown.previous, "%s", status.previous);
+  shown.own_version = !update_version_valid(status.current);
+  snprintf(shown.source, sizeof shown.source, "%s", status.source);
   shown.state = ui_state_of(status.phase);
   shown.note = ui_note_of(status.result);
   snprintf(shown.current, sizeof shown.current, "%s", status.current);

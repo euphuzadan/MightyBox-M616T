@@ -7,6 +7,7 @@
 #include "channel_scan.h"
 #include "channel_scan_compare.h"
 #include "channel_scan_fresh.h"
+#include "channel_scan_known.h"
 #include "channel_scan_move.h"
 #include "channel_scan_report.h"
 #include "channel_scan_signal.h"
@@ -18,10 +19,15 @@
 #include "tvh.h"
 #include "tvh_node.h"
 
-#define TIMEZONE_FILE "/tmp/sda1/freetvbox/alpine/etc/timezone"
-#define RUNNING_FILE "/tmp/sda1/freetvbox/channel-scan.running"
-#define WEAK_FILE "/tmp/sda1/freetvbox/weak-channels.txt"
-#define REPORT_FILE "/tmp/sda1/freetvbox/channel-scan-last.json"
+#ifndef CHANNEL_SCAN_FOLDER
+#define CHANNEL_SCAN_FOLDER "/tmp/sda1/freetvbox"
+#endif
+#define TIMEZONE_FILE CHANNEL_SCAN_FOLDER "/alpine/etc/timezone"
+#define RUNNING_FILE CHANNEL_SCAN_FOLDER "/channel-scan.running"
+#define KNOWN_FILE CHANNEL_SCAN_FOLDER "/channel-scan.known"
+#define WEAK_FILE CHANNEL_SCAN_FOLDER "/weak-channels.txt"
+#define REPORT_FILE CHANNEL_SCAN_FOLDER "/channel-scan-last.json"
+#define LIST_TRIES 3
 #ifndef CHANNEL_SCAN_RETIRE_WAIT_SECONDS
 #define CHANNEL_SCAN_RETIRE_WAIT_SECONDS 75
 #endif
@@ -32,6 +38,8 @@
 #define MAP_LIMIT_SECONDS CHANNEL_SCAN_MAP_SECONDS
 #define MAP_START_GRACE_SECONDS 15
 #define NETWORK_NAME "Freetvbox"
+#define NETWORK_STREAMS 4
+#define NETWORK_WAIT_SECONDS 20
 #define SCAN_IDLE 0
 #define SCAN_WAITS 1
 #define MUX_STOP_SECONDS 1
@@ -49,20 +57,38 @@ struct group_job {
 static pthread_mutex_t view_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct ui_channel_scan_status view;
 static int running;
+static int stop_asked;
 static int settle_later;
 static int looks_twice;
+static int frequencies_locked;
+static uint32_t faint_hz[CHANNEL_SCAN_PLAN_LIMIT];
+static int faint_count;
 static struct group_job group_job;
+static int64_t offered_at;
 
 static void *scan_thread(void *argument);
 static void run_scan(void);
+static int stop_due(void);
+static int begin_adding(void);
+static int comparison_ends(void);
+static int pause_unless_stopped(int seconds);
+static void undo_scan(void);
+static void cancel_waiting_scans(const char *network);
+static int list_muxes(const char *network, struct channel_scan_mux *muxes);
+static void show_stopped(void);
 static enum ui_channel_scan_refusal current_refusal(int window_seconds);
 static void finish_done(int before, int added_count);
+static int no_signal_anywhere(const struct channel_scan_mux *muxes, int count);
+static void note_no_signal(void);
 static int refused_for(enum ui_channel_scan_stage stage, int frequencies_left);
 static int tidy_leftovers(const char *network, struct channel_scan_mux *muxes);
 static void note_running(int scanning);
 static void *recover_thread(void *argument);
 static void settle_leftovers(void);
 static int read_bookings(struct channel_scan_booking *out, int limit);
+static int find_or_create_network(char *uuid, size_t size);
+static int another_network_has_box_muxes(void);
+static int create_network(void);
 static int find_network(char *uuid, size_t size);
 static int read_muxes(const char *network, struct channel_scan_mux *out, int limit);
 static void read_zone(char *out, size_t size);
@@ -73,7 +99,7 @@ static enum ui_weak_outcome run_group_job(const struct ui_weak_group *group, int
 static void note_no_services(const struct ui_weak_group *group);
 static enum ui_weak_outcome refused_group_outcome(void);
 static enum ui_weak_outcome check_group_signal(uint32_t frequency_hz);
-static enum ui_weak_outcome add_group(uint32_t frequency_hz, int *added);
+static enum ui_weak_outcome add_group(const char *network, uint32_t frequency_hz, int *added);
 static int already_added(const char *network, uint32_t frequency_hz);
 static int scan_group(const char *network, uint32_t frequency_hz, struct channel_scan_mux *out);
 static int find_mux(const struct channel_scan_mux *muxes, int count, uint32_t frequency_hz);
@@ -85,9 +111,12 @@ static int check_frequencies(const char *network, const struct channel_scan_mux 
   int mux_count);
 static int channels_break_up(const struct channel_scan_mux *muxes, int count);
 static struct channel_scan_reading read_new_frequency(const struct channel_scan_tuning *tuning);
-static enum channel_scan_finding frequency_finding(const struct channel_scan_tuning *tuning);
+static enum channel_scan_finding find_near(struct channel_scan_tuning *tuning, int *offsets_left);
+static enum channel_scan_finding find_beside(struct channel_scan_tuning *tuning);
+static enum channel_scan_finding note_reading(const struct channel_scan_tuning *tuning,
+  const struct channel_scan_reading *reading);
 static int bandwidth_of(uint32_t frequency_hz);
-static int add_mux(const char *network, uint32_t frequency_hz);
+static int add_mux(const char *network, const struct channel_scan_tuning *tuning);
 static int scan_every_frequency(const char *network, struct channel_scan_mux *muxes);
 static int rescan_failed_new_muxes(const char *network, const struct channel_scan_mux *muxes,
   int count);
@@ -109,13 +138,15 @@ static int move_to_better_copies(const char *network, struct channel_scan_mux *m
 static int move_channels(struct channel_scan_mux *from, const struct channel_scan_mux *to);
 static int count_channels_again(const char *network, struct channel_scan_mux *muxes, int count);
 static int left_in_use(struct channel_scan_mux *mux);
-static void name_channels_that_break_up(void);
+static void name_channels_that_break_up(const struct channel_scan_mux *muxes, int count);
 static void retire_old_copies(const char *network, const struct channel_scan_mux *muxes, int count);
 static void retire(const struct channel_scan_mux *now, int count, const char *uuid);
 static void save_report(void);
 static void remove_duplicates(struct channel_scan_mux *muxes, int count);
 static int delete_mux(const struct channel_scan_mux *mux);
 static void mark_weak(struct channel_scan_mux *muxes, int count);
+static int is_faint(uint32_t frequency_hz);
+static int count_faint_added(const struct channel_scan_mux *muxes, int count);
 static void set_weak_aside(const struct channel_scan_mux *muxes, int count);
 static void name_weak_group(const struct channel_scan_mux *mux);
 static int read_service_names(const char *mux_uuid, uint32_t frequency_hz,
@@ -123,6 +154,8 @@ static int read_service_names(const char *mux_uuid, uint32_t frequency_hz,
 static int map_new_services(const struct channel_scan_mux *muxes, int count);
 static int unmapped_service(const cJSON *grid, const cJSON *service,
   const struct channel_scan_mux *muxes, int count);
+static int left_out_before(const cJSON *service, const struct channel_scan_mux *mux);
+static void note_offered(const struct channel_scan_mux *muxes, int count);
 static enum channel_scan_pairing on_another_copy(const cJSON *grid, const cJSON *service,
   const struct channel_scan_mux *muxes, int count, int at);
 static int mux_of(const cJSON *service, const struct channel_scan_mux *muxes, int count);
@@ -142,6 +175,7 @@ enum ui_channel_scan_refusal channel_scan_start(void) {
     return UI_CHANNEL_SCAN_ALREADY_RUNNING;
   }
   running = 1;
+  stop_asked = 0;
   const struct ui_weak_result last_result = view.weak_result;
   memset(&view, 0, sizeof view);
   view.weak_result = last_result;
@@ -155,6 +189,19 @@ enum ui_channel_scan_refusal channel_scan_start(void) {
   }
   pthread_detach(thread);
   return UI_CHANNEL_SCAN_ALLOWED;
+}
+
+int channel_scan_stop(void) {
+  pthread_mutex_lock(&view_lock);
+  const int reads_signals = view.stage == UI_CHANNEL_SCAN_CHECKING_FREQUENCIES ||
+    view.stage == UI_CHANNEL_SCAN_SCANNING;
+  const int stops = running && reads_signals && !view.weak_checking_hz;
+  if (stops) {
+    stop_asked = view.stopping = 1;
+    channel_scan_cut_readings(1);
+  }
+  pthread_mutex_unlock(&view_lock);
+  return stops;
 }
 
 enum ui_channel_scan_refusal channel_scan_check_again(uint32_t frequency_hz) {
@@ -211,7 +258,11 @@ char *channel_scan_describe_json(void) {
   cJSON_AddNumberToObject(json, "channels_before", copy.channels_before);
   cJSON_AddNumberToObject(json, "channels_after", copy.channels_after);
   cJSON_AddNumberToObject(json, "channels_moved", copy.channels_moved);
+  cJSON_AddNumberToObject(json, "weak_added", copy.faint_added);
   cJSON_AddBoolToObject(json, "not_compared", copy.not_compared);
+  cJSON_AddBoolToObject(json, "no_signal", copy.no_signal);
+  cJSON_AddBoolToObject(json, "stopping", copy.stopping);
+  cJSON_AddBoolToObject(json, "stopped", copy.stopped);
   cJSON_AddStringToObject(json, "still_break_up", copy.still_break_up);
   cJSON_AddStringToObject(json, "problem", copy.problem);
   add_weak_json(json, &copy);
@@ -246,16 +297,87 @@ static void *scan_thread(void *argument) {
   settle_later = 0;
   channel_scan_report_begin();
   run_scan();
+  if (stop_due()) undo_scan();
   save_report();
   if (access(RUNNING_FILE, F_OK) == 0 && !settle_later) settle_leftovers();
   finish();
   return NULL;
 }
 
+static int stop_due(void) {
+  pthread_mutex_lock(&view_lock);
+  const int due = stop_asked;
+  pthread_mutex_unlock(&view_lock);
+  return due;
+}
+
+static int begin_adding(void) {
+  pthread_mutex_lock(&view_lock);
+  const int stopped = stop_asked;
+  if (!stopped) view.stage = UI_CHANNEL_SCAN_ADDING_CHANNELS;
+  pthread_mutex_unlock(&view_lock);
+  return !stopped;
+}
+
+static int pause_unless_stopped(int seconds) {
+  for (int waited = 0; waited < seconds; waited++) {
+    if (stop_due()) return 1;
+    sleep(1);
+  }
+  return stop_due();
+}
+
+static void undo_scan(void) {
+  static struct channel_scan_mux muxes[CHANNEL_SCAN_MUX_LIMIT];
+  char network[40];
+  const int unknown = find_network(network, sizeof network);
+  if (!unknown) cancel_waiting_scans(network);
+  const int count = unknown ? 0 : list_muxes(network, muxes);
+  note_running(0);
+  int left = 0;
+  for (int i = 0; i < count; i++) {
+    if (muxes[i].added_now && !muxes[i].channels) left += delete_mux(&muxes[i]) != 0;
+  }
+  show_stopped();
+  printf("FREETVBOXD CHANNEL SCAN STOPPED MUXES=%d LEFT=%d\n", count, left);
+}
+
+static void cancel_waiting_scans(const char *network) {
+  cJSON *grid = tvh_get_json("/api/mpegts/mux/grid?limit=500");
+  const cJSON *mux;
+  cJSON_ArrayForEach(mux, cJSON_GetObjectItem(grid, "entries")) {
+    if (strcmp(tvh_string(mux, "network_uuid"), network)) continue;
+    if ((int)tvh_number(mux, "scan_state") == SCAN_IDLE) continue;
+    set_mux_field(tvh_string(mux, "uuid"), "scan_state", SCAN_IDLE);
+  }
+  cJSON_Delete(grid);
+}
+
+static int list_muxes(const char *network, struct channel_scan_mux *muxes) {
+  int count = -1;
+  for (int tries = 0; count < 0 && tries < LIST_TRIES; tries++) {
+    if (tries) sleep(1);
+    count = read_muxes(network, muxes, CHANNEL_SCAN_MUX_LIMIT);
+  }
+  return count;
+}
+
+static void show_stopped(void) {
+  pthread_mutex_lock(&view_lock);
+  const struct ui_weak_result last_result = view.weak_result;
+  memset(&view, 0, sizeof view);
+  view.weak_result = last_result;
+  view.stopped = 1;
+  channel_scan_cut_readings(0);
+  snprintf(view.problem, sizeof view.problem, "The scan was stopped");
+  stop_asked = 0;
+  pthread_mutex_unlock(&view_lock);
+}
+
 static void run_scan(void) {
   if (refused_for(UI_CHANNEL_SCAN_CHECKING_FREQUENCIES, CHANNEL_SCAN_PLAN_LIMIT)) return;
   char network[40];
-  if (find_network(network, sizeof network)) {
+  if (find_or_create_network(network, sizeof network)) {
     fail("TVHeadend has no Freetvbox network");
     return;
   }
@@ -273,13 +395,20 @@ static void run_scan(void) {
   looks_twice = channels_break_up(muxes, mux_count);
   const int added_count = check_frequencies(network, muxes, mux_count);
   if (added_count < 0 || refused_for(UI_CHANNEL_SCAN_SCANNING, 0)) return;
+  if (stop_due()) return;
+  if (!mux_count && !frequencies_locked) {
+    note_no_signal();
+    note_running(0);
+    finish_done(before, 0);
+    return;
+  }
   set_stage(UI_CHANNEL_SCAN_SCANNING);
   mux_count = scan_every_frequency(network, muxes);
-  if (mux_count < 0) return;
+  if (mux_count < 0 || stop_due()) return;
+  if (!frequencies_locked && no_signal_anywhere(muxes, mux_count)) note_no_signal();
   wait_for_numbers(network, muxes, mux_count);
   compare_copies(muxes, mux_count);
-  if (refused_for(UI_CHANNEL_SCAN_ADDING_CHANNELS, 0)) return;
-  set_stage(UI_CHANNEL_SCAN_ADDING_CHANNELS);
+  if (refused_for(UI_CHANNEL_SCAN_ADDING_CHANNELS, 0) || !begin_adding()) return;
   if (move_to_better_copies(network, muxes, mux_count)) {
     settle_later = 1;
     fail("Moving channels did not finish");
@@ -292,10 +421,29 @@ static void run_scan(void) {
     fail("Adding channels did not finish");
     return;
   }
+  const int faint_added = count_faint_added(muxes, mux_count);
+  pthread_mutex_lock(&view_lock);
+  view.faint_added = faint_added;
+  pthread_mutex_unlock(&view_lock);
+  if (!settle_later) note_offered(muxes, mux_count);
   retire_old_copies(network, muxes, mux_count);
   if (!settle_later) note_running(0);
-  name_channels_that_break_up();
+  name_channels_that_break_up(muxes, mux_count);
   finish_done(before, added_count);
+}
+
+static int no_signal_anywhere(const struct channel_scan_mux *muxes, int count) {
+  for (int i = 0; i < count; i++) {
+    if (muxes[i].scanned_ok || freetvboxd_frequency_streams(muxes[i].frequency_hz)) return 0;
+  }
+  return 1;
+}
+
+static void note_no_signal(void) {
+  pthread_mutex_lock(&view_lock);
+  view.no_signal = 1;
+  pthread_mutex_unlock(&view_lock);
+  printf("FREETVBOXD CHANNEL SCAN NO_SIGNAL\n");
 }
 
 static void finish_done(int before, int added_count) {
@@ -379,11 +527,16 @@ static void *group_thread(void *argument) {
 static enum ui_weak_outcome run_group_job(const struct ui_weak_group *group, int *added) {
   const enum ui_weak_outcome refused = refused_group_outcome();
   if (refused != UI_WEAK_NOTHING) return refused;
+  char network[40];
+  if (find_network(network, sizeof network)) return UI_WEAK_FAILED;
+  if (already_added(network, group->frequency_hz)) return UI_WEAK_STRONG_NOW;
+  enum ui_weak_outcome signal = UI_WEAK_ADDED_ANYWAY;
   if (!group_job.add_anyway) {
-    const enum ui_weak_outcome signal = check_group_signal(group->frequency_hz);
-    if (signal != UI_WEAK_STRONG_NOW) return signal;
+    signal = check_group_signal(group->frequency_hz);
+    if (signal != UI_WEAK_STRONG_NOW && signal != UI_WEAK_CLEAN_NOW) return signal;
   }
-  const enum ui_weak_outcome outcome = add_group(group->frequency_hz, added);
+  enum ui_weak_outcome outcome = add_group(network, group->frequency_hz, added);
+  if (outcome == UI_WEAK_STRONG_NOW && signal == UI_WEAK_CLEAN_NOW) outcome = signal;
   if (outcome == UI_WEAK_STILL_WEAK) note_no_services(group);
   return outcome;
 }
@@ -405,6 +558,7 @@ static enum ui_weak_outcome check_group_signal(uint32_t frequency_hz) {
   const struct channel_scan_tuning tuning = {frequency_hz, bandwidth_of(frequency_hz)};
   const struct channel_scan_reading reading = channel_scan_read_signal(&tuning);
   if (!reading.tuner_found) return UI_WEAK_TUNERS_BUSY;
+  if (channel_scan_faint(&reading)) return UI_WEAK_CLEAN_NOW;
   if (reading.locked && !channel_scan_weak(&reading)) return UI_WEAK_STRONG_NOW;
   weak_groups_note(frequency_hz, &reading, 1, (int64_t)time(NULL));
   return UI_WEAK_STILL_WEAK;
@@ -414,20 +568,18 @@ static int bandwidth_of(uint32_t frequency_hz) {
   struct channel_scan_tuning plan[CHANNEL_SCAN_PLAN_LIMIT];
   const int count = read_plan(plan);
   for (int i = 0; i < count; i++) {
-    if (plan[i].frequency_hz == frequency_hz) return plan[i].bandwidth_mhz;
+    if (channel_scan_near(plan[i].frequency_hz, frequency_hz)) return plan[i].bandwidth_mhz;
   }
   return plan[0].bandwidth_mhz;
 }
 
-static enum ui_weak_outcome add_group(uint32_t frequency_hz, int *added) {
-  char network[40];
-  if (find_network(network, sizeof network)) return UI_WEAK_FAILED;
-  if (already_added(network, frequency_hz)) return UI_WEAK_STRONG_NOW;
+static enum ui_weak_outcome add_group(const char *network, uint32_t frequency_hz, int *added) {
   const int before = count_channels();
   const int cut_scan_waits = access(RUNNING_FILE, F_OK) == 0;
   note_running(1);
   set_stage(UI_CHANNEL_SCAN_SCANNING);
-  if (add_mux(network, frequency_hz)) return UI_WEAK_FAILED;
+  const struct channel_scan_tuning tuning = {frequency_hz, bandwidth_of(frequency_hz)};
+  if (add_mux(network, &tuning)) return UI_WEAK_FAILED;
   struct channel_scan_mux mux;
   if (scan_group(network, frequency_hz, &mux)) return UI_WEAK_FAILED;
   if (!mux.scanned_ok || !mux.services) {
@@ -438,6 +590,7 @@ static enum ui_weak_outcome add_group(uint32_t frequency_hz, int *added) {
   set_stage(UI_CHANNEL_SCAN_ADDING_CHANNELS);
   if (refused_group_outcome() == UI_WEAK_RECORDING_NOW) return UI_WEAK_RECORDING_NOW;
   if (map_new_services(&mux, 1)) return UI_WEAK_FAILED;
+  if (!settle_later) note_offered(&mux, 1);
   weak_groups_remove(frequency_hz);
   if (!cut_scan_waits) note_running(0);
   const int after = count_channels();
@@ -506,7 +659,9 @@ static void settle_leftovers(void) {
   const int count = find_network(network, sizeof network) ? -1 : tidy_leftovers(network, muxes);
   const int failed = count < 0 || map_new_services(muxes, count);
   printf("FREETVBOXD CHANNEL SCAN SETTLED MUXES=%d RC=%d\n", count, failed);
-  if (!failed && !settle_later) note_running(0);
+  if (failed || settle_later) return;
+  note_offered(muxes, count);
+  note_running(0);
 }
 
 static enum ui_channel_scan_refusal current_refusal(int window_seconds) {
@@ -533,6 +688,40 @@ static int read_bookings(struct channel_scan_booking *out, int limit) {
   }
   cJSON_Delete(grid);
   return count;
+}
+
+static int find_or_create_network(char *uuid, size_t size) {
+  if (!find_network(uuid, size)) return 0;
+  if (another_network_has_box_muxes() || create_network()) return 1;
+  return find_network(uuid, size);
+}
+
+static int another_network_has_box_muxes(void) {
+  cJSON *grid = tvh_get_json("/api/mpegts/mux/grid?limit=500");
+  if (!grid) return 1;
+  int found = 0;
+  const cJSON *mux;
+  cJSON_ArrayForEach(mux, cJSON_GetObjectItem(grid, "entries")) {
+    found |= channel_scan_mux_frequency(tvh_string(mux, "iptv_url")) != 0;
+  }
+  cJSON_Delete(grid);
+  return found;
+}
+
+static int create_network(void) {
+  cJSON *conf = cJSON_CreateObject();
+  cJSON_AddStringToObject(conf, "networkname", NETWORK_NAME);
+  cJSON_AddStringToObject(conf, "pnetworkname", NETWORK_NAME);
+  cJSON_AddNumberToObject(conf, "max_streams", NETWORK_STREAMS);
+  cJSON_AddNumberToObject(conf, "max_bandwidth", 0);
+  cJSON_AddNumberToObject(conf, "max_timeout", NETWORK_WAIT_SECONDS);
+  cJSON_AddNumberToObject(conf, "scan_create", 1);
+  cJSON_AddNumberToObject(conf, "service_sid", 0);
+  cJSON_AddNumberToObject(conf, "bouquet", 0);
+  const int failed = tvh_post_node("/api/mpegts/network/create", "class=iptv_network&conf", conf);
+  cJSON_Delete(conf);
+  printf("FREETVBOXD CHANNEL SCAN NETWORK_CREATED RC=%d\n", failed);
+  return failed;
 }
 
 static int find_network(char *uuid, size_t size) {
@@ -593,10 +782,15 @@ static int check_frequencies(const char *network, const struct channel_scan_mux 
   view.frequencies_total = unknown_count;
   pthread_mutex_unlock(&view_lock);
   int found = 0;
+  int offsets_left = CHANNEL_SCAN_OFFSET_LIMIT;
+  frequencies_locked = 0;
+  faint_count = 0;
   for (int i = 0; i < unknown_count; i++) {
+    if (stop_due()) return -1;
     const int recheck = i > 0 && i % RECHECK_EVERY == 0;
     if (recheck && refused_for(UI_CHANNEL_SCAN_CHECKING_FREQUENCIES, unknown_count - i)) return -1;
-    const enum channel_scan_finding finding = frequency_finding(&unknown[i]);
+    const enum channel_scan_finding finding = find_near(&unknown[i], &offsets_left);
+    if (stop_due()) return -1;
     if (finding == CHANNEL_SCAN_UNCHECKED) {
       if (!refused_for(UI_CHANNEL_SCAN_CHECKING_FREQUENCIES, unknown_count - i)) {
         fail("All tuners stayed busy");
@@ -604,8 +798,8 @@ static int check_frequencies(const char *network, const struct channel_scan_mux 
       return -1;
     }
     const int locked = finding == CHANNEL_SCAN_SIGNAL;
-    const uint32_t frequency = unknown[i].frequency_hz;
-    if (locked && !add_mux(network, frequency)) found++;
+    frequencies_locked += locked;
+    if (locked && !add_mux(network, &unknown[i])) found++;
     printf("FREETVBOXD CHANNEL SCAN FREQUENCY=%u LOCKED=%d\n", unknown[i].frequency_hz, locked);
     pthread_mutex_lock(&view_lock);
     view.frequencies_checked = i + 1;
@@ -623,8 +817,9 @@ static int read_plan(struct channel_scan_tuning *plan) {
 
 static int channels_break_up(const struct channel_scan_mux *muxes, int count) {
   for (int i = 0; i < count; i++) {
-    const int errors = signal_check_errors_last_hour(muxes[i].frequency_hz);
-    if (muxes[i].channels && (errors >= UI_SIGNAL_MANY_ERRORS || !muxes[i].scanned_ok)) return 1;
+    const int breaks_up = ui_signal_breaks_up(signal_check_errors_last_hour(muxes[i].frequency_hz),
+      signal_check_bursts_last_hour(muxes[i].frequency_hz));
+    if (muxes[i].channels && (breaks_up || !muxes[i].scanned_ok)) return 1;
   }
   return 0;
 }
@@ -636,27 +831,55 @@ static struct channel_scan_reading read_new_frequency(const struct channel_scan_
   return second.tuner_found ? second : first;
 }
 
-static enum channel_scan_finding frequency_finding(const struct channel_scan_tuning *tuning) {
+static enum channel_scan_finding find_near(struct channel_scan_tuning *tuning, int *offsets_left) {
   const struct channel_scan_reading reading = read_new_frequency(tuning);
-  const enum channel_scan_finding finding = channel_scan_finding(&reading);
+  const enum channel_scan_finding finding = note_reading(tuning, &reading);
+  if (finding != CHANNEL_SCAN_NO_SIGNAL) return finding;
+  if (!channel_scan_worth_offsets(&reading) || !*offsets_left) return finding;
+  (*offsets_left)--;
+  return find_beside(tuning);
+}
+
+static enum channel_scan_finding find_beside(struct channel_scan_tuning *tuning) {
+  struct channel_scan_tuning beside[CHANNEL_SCAN_OFFSETS];
+  channel_scan_offsets(tuning, beside);
+  struct channel_scan_reading reading = channel_scan_read_signal(&beside[0]);
+  int chosen = 0;
+  if (reading.tuner_found && (!reading.locked || channel_scan_weak(&reading))) {
+    const struct channel_scan_reading other = channel_scan_read_signal(&beside[1]);
+    chosen = !other.tuner_found || channel_scan_takes_over(&reading, &other);
+    if (chosen) reading = other;
+  }
+  const enum channel_scan_finding finding = note_reading(&beside[chosen], &reading);
+  if (finding == CHANNEL_SCAN_SIGNAL) *tuning = beside[chosen];
+  return finding;
+}
+
+static enum channel_scan_finding note_reading(const struct channel_scan_tuning *tuning,
+  const struct channel_scan_reading *reading) {
+  const enum channel_scan_finding finding = channel_scan_finding(reading);
   if (finding == CHANNEL_SCAN_UNCHECKED) return finding;
   const uint32_t frequency = tuning->frequency_hz;
-  channel_scan_report_reading(frequency, &reading);
-  if (!channel_scan_weak(&reading)) weak_groups_remove(frequency);
-  else weak_groups_note(frequency, &reading, 0, (int64_t)time(NULL));
-  if (reading.locked) {
+  channel_scan_report_reading(frequency, reading);
+  if (!channel_scan_weak(reading)) weak_groups_remove(frequency);
+  else weak_groups_note(frequency, reading, 0, (int64_t)time(NULL));
+  if (channel_scan_faint(reading) && faint_count < CHANNEL_SCAN_PLAN_LIMIT) {
+    faint_hz[faint_count++] = frequency;
+  }
+  if (reading->locked) {
     printf("FREETVBOXD CHANNEL SCAN SIGNAL FREQUENCY=%u STRENGTH=%d ERRORS=%d WEAK=%d\n",
-      frequency, reading.strength_percent, reading.errors, channel_scan_weak(&reading));
+      frequency, reading->strength_percent, reading->errors, channel_scan_weak(reading));
   }
   return finding;
 }
 
-static int add_mux(const char *network, uint32_t frequency_hz) {
+static int add_mux(const char *network, const struct channel_scan_tuning *tuning) {
+  const uint32_t frequency_hz = tuning->frequency_hz;
   channel_scan_fresh_add(RUNNING_FILE, frequency_hz);
   cJSON *conf = cJSON_CreateObject();
   char url[96];
   char name[32];
-  snprintf(url, sizeof url, "%s%u", CHANNEL_SCAN_MUX_URL, frequency_hz);
+  channel_scan_mux_url(tuning, url, sizeof url);
   snprintf(name, sizeof name, "%.3f MHz", frequency_hz / 1e6);
   cJSON_AddStringToObject(conf, "iptv_url", url);
   cJSON_AddStringToObject(conf, "iptv_muxname", name);
@@ -696,10 +919,11 @@ static int rescan_failed_new_muxes(const char *network, const struct channel_sca
 
 static void wait_for_numbers(const char *network, const struct channel_scan_mux *muxes,
   int count) {
+  channel_scan_known_load(KNOWN_FILE, (int64_t)time(NULL));
   int unsure = count_unsure(muxes, count, 1);
   if (!unsure) return;
   for (int waited = 0; unsure && waited < CHANNEL_SCAN_NUMBER_SECONDS; waited += POLL_SECONDS) {
-    sleep(POLL_SECONDS);
+    if (pause_unless_stopped(POLL_SECONDS)) return;
     unsure = count_unsure(muxes, count, 0);
   }
   printf("FREETVBOXD CHANNEL SCAN NUMBERS FREQUENCIES_WITHOUT=%d\n", unsure);
@@ -710,7 +934,7 @@ static int count_unsure(const struct channel_scan_mux *muxes, int count, int sca
   cJSON *grid = tvh_get_json("/api/mpegts/service/grid?limit=2000");
   int unsure = 0;
   for (int i = 0; i < count; i++) {
-    if (!muxes[i].added_now || !has_unsure_service(grid, muxes, count, i)) continue;
+    if (!muxes[i].scanned_ok || !has_unsure_service(grid, muxes, count, i)) continue;
     if (scan_again) rescan_mux(muxes[i].uuid);
     unsure++;
   }
@@ -723,6 +947,7 @@ static int has_unsure_service(const cJSON *grid, const struct channel_scan_mux *
   const cJSON *service;
   cJSON_ArrayForEach(service, cJSON_GetObjectItem(grid, "entries")) {
     if (has_channel(service) || mux_of(service, muxes, count) != at) continue;
+    if (left_out_before(service, &muxes[at])) continue;
     if (on_another_copy(grid, service, muxes, count, at) == CHANNEL_SCAN_UNSURE_SERVICE) return 1;
   }
   return 0;
@@ -744,7 +969,7 @@ static int wait_for_scan(const char *network, uint32_t only_hz, int limit_second
   time_t progressed = started;
   int previous = -1;
   for (;;) {
-    sleep(POLL_SECONDS);
+    if (pause_unless_stopped(POLL_SECONDS)) return 1;
     cJSON *grid = tvh_get_json("/api/mpegts/mux/grid?limit=500");
     int total = 0;
     const int pending = count_pending(grid, network, only_hz, &total);
@@ -789,7 +1014,8 @@ static void mark_added(struct channel_scan_mux *muxes, int count) {
 
 static void compare_copies(struct channel_scan_mux *muxes, int count) {
   static const struct channel_scan_compare_hooks hooks = {
-    bandwidth_of, signal_check_errors_last_hour, recording_soon, show_comparison,
+    bandwidth_of, signal_check_errors_last_hour, signal_check_bursts_last_hour, comparison_ends,
+    show_comparison,
   };
   channel_scan_compare(&hooks, muxes, count);
   int not_compared = 0;
@@ -800,6 +1026,10 @@ static void compare_copies(struct channel_scan_mux *muxes, int count) {
   pthread_mutex_lock(&view_lock);
   view.not_compared = not_compared;
   pthread_mutex_unlock(&view_lock);
+}
+
+static int comparison_ends(void) {
+  return stop_due() || recording_soon();
 }
 
 static int recording_soon(void) {
@@ -883,9 +1113,14 @@ static int left_in_use(struct channel_scan_mux *mux) {
   return 0;
 }
 
-static void name_channels_that_break_up(void) {
+static void name_channels_that_break_up(const struct channel_scan_mux *muxes, int count) {
   char names[UI_TEXT];
-  signal_check_name_errors(names, sizeof names);
+  uint32_t switched_to[CHANNEL_SCAN_MUX_LIMIT];
+  int switched = 0;
+  for (int i = 0; i < count; i++) {
+    if (muxes[i].moved_away) switched_to[switched++] = muxes[i].moved_to_hz;
+  }
+  signal_check_name_errors(switched_to, switched, names, sizeof names);
   pthread_mutex_lock(&view_lock);
   snprintf(view.still_break_up, sizeof view.still_break_up, "%s", names);
   pthread_mutex_unlock(&view_lock);
@@ -943,10 +1178,25 @@ static int delete_mux(const struct channel_scan_mux *mux) {
 
 static void mark_weak(struct channel_scan_mux *muxes, int count) {
   for (int i = 0; i < count; i++) {
-    if (!weak_groups_find(muxes[i].frequency_hz, NULL)) continue;
-    if (muxes[i].channels) weak_groups_remove(muxes[i].frequency_hz);
-    else muxes[i].weak = 1;
+    muxes[i].faint = is_faint(muxes[i].frequency_hz);
+    muxes[i].weak = !muxes[i].channels && weak_groups_find(muxes[i].frequency_hz, NULL);
+    const int stored = muxes[i].channels || (muxes[i].scanned_ok && muxes[i].services);
+    if (stored && !muxes[i].weak) weak_groups_remove(muxes[i].frequency_hz);
   }
+}
+
+static int is_faint(uint32_t frequency_hz) {
+  for (int i = 0; i < faint_count; i++) if (faint_hz[i] == frequency_hz) return 1;
+  return 0;
+}
+
+static int count_faint_added(const struct channel_scan_mux *muxes, int count) {
+  int added = 0;
+  for (int i = 0; i < count; i++) {
+    const int is_new = muxes[i].added_now && muxes[i].faint && muxes[i].services;
+    added += is_new && channel_scan_mapped(muxes, count, i);
+  }
+  return added;
 }
 
 static void set_weak_aside(const struct channel_scan_mux *muxes, int count) {
@@ -992,6 +1242,8 @@ static int read_service_names(const char *mux_uuid, uint32_t frequency_hz,
 }
 
 static int map_new_services(const struct channel_scan_mux *muxes, int count) {
+  offered_at = (int64_t)time(NULL);
+  channel_scan_known_load(KNOWN_FILE, offered_at);
   cJSON *grid = tvh_get_json("/api/mpegts/service/grid?limit=2000");
   if (!grid) return 1;
   cJSON *node = cJSON_CreateObject();
@@ -1021,9 +1273,25 @@ static int unmapped_service(const cJSON *grid, const cJSON *service,
   if (cJSON_IsFalse(cJSON_GetObjectItem(service, "enabled")) || has_channel(service)) return 0;
   const int at = mux_of(service, muxes, count);
   if (at < 0 || !channel_scan_mapped(muxes, count, at)) return 0;
+  if (left_out_before(service, &muxes[at])) return 0;
+  if (cJSON_IsTrue(cJSON_GetObjectItem(service, "encrypted"))) return 0;
+  const int64_t last_seen = (int64_t)tvh_number(service, "last_seen");
+  if (!channel_scan_on_air(last_seen, (int64_t)time(NULL))) return 0;
   const enum channel_scan_pairing pairing = on_another_copy(grid, service, muxes, count, at);
   if (pairing == CHANNEL_SCAN_UNSURE_SERVICE) settle_later = 1;
   return pairing == CHANNEL_SCAN_DIFFERENT_SERVICE;
+}
+
+static int left_out_before(const cJSON *service, const struct channel_scan_mux *mux) {
+  return !channel_scan_unsettled(mux) &&
+    channel_scan_known_before(mux->frequency_hz, (int64_t)tvh_number(service, "created"));
+}
+
+static void note_offered(const struct channel_scan_mux *muxes, int count) {
+  for (int i = 0; i < count; i++) {
+    if (muxes[i].scanned_ok) channel_scan_known_note(muxes[i].frequency_hz, offered_at);
+  }
+  channel_scan_known_save(KNOWN_FILE);
 }
 
 static enum channel_scan_pairing on_another_copy(const cJSON *grid, const cJSON *service,
@@ -1082,6 +1350,7 @@ static void set_stage(enum ui_channel_scan_stage stage) {
 }
 
 static void fail(const char *problem) {
+  if (stop_due()) return;
   pthread_mutex_lock(&view_lock);
   view.stage = UI_CHANNEL_SCAN_FAILED;
   snprintf(view.problem, sizeof view.problem, "%s", problem);
@@ -1112,7 +1381,7 @@ static const char *refusal_name(enum ui_channel_scan_refusal answer) {
 static const char *outcome_name(enum ui_weak_outcome outcome) {
   static const char *const names[] = {
     "none", "strong", "added_anyway", "still_weak", "recording_now", "recording_soon",
-    "tuners_busy", "failed",
+    "tuners_busy", "failed", "clean",
   };
   return names[outcome];
 }

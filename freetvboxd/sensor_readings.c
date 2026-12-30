@@ -168,7 +168,8 @@ void sensors_json_of(const struct ui_sensors *s, char *out, size_t size) {
     "\"disk\":{\"checked\":%d,\"passed\":%d,\"hours\":%ld,\"power_cycles\":%ld,"
     "\"worn_sectors\":%ld,\"new_link_errors\":%ld,\"link_resets\":%ld,\"celsius\":%d,\"model\":\"%s\"},"
     "\"box_celsius\":%d,\"guide_programmes\":%d,\"guide_days\":%.2f,"
-    "\"tv\":{\"connected\":%d,\"lines\":%d,\"hertz\":%d,\"name\":\"%s\",\"model\":\"%s\"},"
+    "\"tv\":{\"connected\":%d,\"lines\":%d,\"hertz\":%d,\"name\":\"%s\",\"model\":\"%s\","
+    "\"hdmi_control_down_seconds\":%ld},"
     "\"uptime_seconds\":%ld,\"restarted_after_freezing\":%d,",
     s->signal_percent[0], s->signal_percent[1], s->signal_percent[2], s->signal_percent[3],
     s->quality_percent[0], s->quality_percent[1], s->quality_percent[2], s->quality_percent[3],
@@ -176,6 +177,7 @@ void sensors_json_of(const struct ui_sensors *s, char *out, size_t size) {
     s->disk_starts, s->disk_worn_sectors, s->disk_new_link_errors, s->disk_link_resets,
     s->disk_celsius, model,
     s->box_celsius, s->guide_programmes, s->guide_days, s->tv_connected, s->tv_lines, s->tv_hertz, tv_name, tv_model,
+    s->cec_down_seconds,
     s->uptime_seconds, s->restarted_after_freezing);
   const size_t used = strlen(out);
   if (used < size) temperatures_json_of(&s->temperatures, out + used, size - used);

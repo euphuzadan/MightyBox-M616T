@@ -13,6 +13,7 @@
 #define GOLF_WINDMILL_ARMS 4
 #define GOLF_WINDMILL_BARS (GOLF_WINDMILL_ARMS / 2)
 #define GOLF_TUNNEL_REACH 16.0f
+#define GOLF_TUNNEL_SPREAD 12.0f
 #define GOLF_STROKE_CAP 8
 #define GOLF_PIECES 10
 #define GOLF_HOLE_WALLS 6
@@ -38,15 +39,14 @@
 #define GOLF_FLAG_WIDTH 34.0f
 #define GOLF_LANE_REACH 7.8f
 #define GOLF_CUP_AIM_HOLES 3
-#define GOLF_AIM_STEP 5
-#define GOLF_AIM_FINE_STEP 1
-#define GOLF_TURN_FAST_AFTER_MS 400
-#define GOLF_TURN_REPEAT_GAP_MS 250
-#define GOLF_TURN_HELD_GAP_MS 1000
-#define GOLF_TURN_GAP_MOST_MS 200
-#define GOLF_TURN_FIRST_SPEED 90
-#define GOLF_TURN_SPEED_GAIN 300
-#define GOLF_TURN_TOP_SPEED 300
+#define GOLF_AIM_STEP 1.0f
+#define GOLF_AIM_FINE_STEP 0.25f
+#define GOLF_TURN_AFTER_MS 400
+#define GOLF_TURN_RISE_MS 1000
+#define GOLF_TURN_FIRST_SPEED 20.0f
+#define GOLF_TURN_TOP_SPEED 150.0f
+#define GOLF_TURN_FINE_SHARE 0.2f
+#define GOLF_TIP_MS 520
 #define GOLF_STAR_MOST 3
 
 enum golf_event {
@@ -118,7 +118,8 @@ struct golf_tunnel {
   struct golf_spot mouth;
   struct golf_spot exit;
   int exit_degrees;
-  float exit_speed;
+  float exit_slowest;
+  float exit_fastest;
   int travel_ms;
 };
 
@@ -160,35 +161,43 @@ struct golf_game {
   int sound_ms;
   int tunnel;
   int tunnel_ms;
-  int aim_degrees;
+  float entry_speed;
+  float entry_side;
+  float aim_degrees;
   int power_ms;
   int clock_ms;
   int rolled_ms;
   int done_ms;
+  int tip_ms;
+  struct golf_spot tip_from;
+  float tip_side;
   int carry_ms;
   int dropped;
   enum golf_phase phase;
 };
 
 struct golf_turn {
-  int direction;
+  float step;
   int held;
-  int started_ms;
-  int last_ms;
-  int carry;
+  int down_ms;
+  float carry;
 };
 
 void golf_start(struct golf_game *game);
 void golf_start_hole(struct golf_game *game, const struct golf_hole *hole);
-void golf_aim(struct golf_game *game, int degrees);
-int golf_turn_press(struct golf_turn *turn, int direction, int sends_release, int now_ms);
-void golf_turn_release(struct golf_turn *turn, int direction);
+void golf_aim(struct golf_game *game, float degrees);
+void golf_turn_press(struct golf_turn *turn, struct golf_game *game, float step);
+void golf_turn_hold(struct golf_turn *turn, float step);
+void golf_turn_release(struct golf_turn *turn, float step);
+void golf_turn_end(struct golf_turn *turn);
+void golf_turn_advance(struct golf_turn *turn, struct golf_game *game, int elapsed_ms);
 enum golf_event golf_hit(struct golf_game *game);
 enum golf_event golf_advance(struct golf_game *game, int elapsed_ms);
 enum golf_event golf_continue(struct golf_game *game);
 float golf_cup_radius(int hole);
 float golf_capture_speed(int hole);
-int golf_keeps_aim(int hole);
+float golf_tip_reach(int hole);
+int golf_keeps_aim(void);
 int golf_par(int hole);
 int golf_has_coin(const struct golf_hole *hole);
 int golf_coin_kept(const struct golf_game *game, int hole);
@@ -215,6 +224,8 @@ struct golf_wall golf_windmill_bar_at(const struct golf_windmill *windmill, int 
 struct golf_spot golf_tunnel_spot(const struct golf_game *game);
 int golf_power_notch(const struct golf_game *game);
 float golf_power(const struct golf_game *game);
+int golf_power_ms_after(const struct golf_game *game, int elapsed_ms);
+float golf_power_level(int power_ms);
 float golf_speed(const struct golf_game *game);
 int golf_strokes_between(const struct golf_game *game, int first, int count);
 int golf_par_between(int first, int count);
@@ -224,7 +235,7 @@ int golf_stars(int strokes, int par, int dropped);
 int golf_hole_stars(const struct golf_game *game, int hole);
 int golf_pack_stars(const int *stars, int first, int count);
 void golf_unpack_stars(int packed, int *stars, int first, int count);
-int golf_aim_path(const struct golf_hole *hole, struct golf_spot from, int degrees, int bounces,
+int golf_aim_path(const struct golf_hole *hole, struct golf_spot from, float degrees, int bounces,
   struct golf_spot *dots, int count, float first, float spacing);
 
 #endif

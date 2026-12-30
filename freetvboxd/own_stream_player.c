@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "own_stream_player.h"
+#include "own_stream_reasons.h"
 #include "own_stream_session.h"
 #include "own_streams.h"
 
@@ -19,6 +20,7 @@ static void connect_now(void);
 static void disconnect_now(void);
 static void note_video(void);
 static void note_health(void);
+static const char *silent_refusal(void);
 
 int own_stream_player_begin(const struct own_stream_player *player, const char *id) {
   own_stream_player_end();
@@ -36,6 +38,7 @@ void own_stream_player_follow(struct ui_stream_now *shown) {
   if (!hands) return;
   own_stream_session_read(run, &session);
   if (session.refusal[0]) snprintf(refusal, sizeof refusal, "%s", session.refusal);
+  if (session.link == OWN_STREAM_LINK_PLAYING) refusal[0] = 0;
   if (session.video && playing.radio) note_video();
   const enum own_stream_step step = own_stream_retry_step(&retry, session.link, hands->now_ms());
   if (step == OWN_STREAM_CONNECT) connect_now();
@@ -47,6 +50,10 @@ void own_stream_player_follow(struct ui_stream_now *shown) {
   shown->state = retry.silent ? UI_STREAM_SILENT
     : retry.playing ? UI_STREAM_PLAYING : UI_STREAM_CONNECTING;
   if (retry.playing) snprintf(shown->title, sizeof shown->title, "%s", session.title);
+  if (retry.silent) {
+    snprintf(shown->reason, sizeof shown->reason, "%s",
+      own_stream_reason_of(silent_refusal())->text);
+  }
 }
 
 void own_stream_player_end(void) {
@@ -82,13 +89,18 @@ static void note_video(void) {
   retry.next_ms = hands->now_ms() + START_AS_TV_MS;
 }
 
+static const char *silent_refusal(void) {
+  if (refusal[0]) return refusal;
+  return retry.has_played ? "stopped" : "timeout";
+}
+
 static void note_health(void) {
   if (retry.playing && !noted_plays) {
     own_streams_note_plays(playing.id, OWN_STREAM_KIND_UNKNOWN, hands->now());
     noted_plays = 1;
   }
   if (retry.silent && noted_plays >= 0) {
-    own_streams_note_silent(playing.id, refusal[0] ? refusal : "no_response", "", hands->now());
+    own_streams_note_silent(playing.id, silent_refusal(), "", hands->now());
     noted_plays = -1;
   }
   if (retry.playing && noted_plays < 0) noted_plays = 0;

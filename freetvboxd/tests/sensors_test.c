@@ -25,6 +25,7 @@ static void test_warning_rows(void);
 static void test_signal_groups(void);
 static void test_internet_speed(void);
 static void test_unknown_rows(void);
+static void test_no_tv_channels(void);
 static void test_check_age(void);
 static int64_t local_time(int year, int month, int day, int hour);
 static void expect_check_age(int64_t now, int64_t then, const char *wanted);
@@ -58,6 +59,7 @@ int main(void) {
   test_signal_groups();
   test_internet_speed();
   test_unknown_rows();
+  test_no_tv_channels();
   test_check_age();
   test_json();
   test_wifi_network();
@@ -215,13 +217,26 @@ static void test_healthy_rows(void) {
   expect(health.details[4].rows[1].muted, "guide detail", "schedule muted");
   expect_text(health.details[4].rows[2].value, "10,607", "guide programmes");
   expect_text(health.details[4].rows[3].value, "Saturday 26 December", "guide ends");
-  status.guide = (struct ui_guide_status){status.now - 3 * 60, 1, 40, 37};
+  status.guide = (struct ui_guide_status){status.now - 3 * 60, 1, 40, 37, {0}};
   ui_health_describe(&status, 1, &health);
   expect_text(health.details[4].rows[0].value, "Updating now", "guide updating");
   expect_text(health.details[4].rows[3].value, "37 of 40", "channels with a guide");
   status.guide.updating = 0;
   ui_health_describe(&status, 1, &health);
   expect_text(health.details[4].rows[0].value, "3 minutes ago", "guide updated");
+  status.guide.gaps = (struct ui_guide_gaps){1, 14, {"SBS ONE"}};
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.rows[4].value, "No guide for SBS ONE and 13 others", "network without a guide");
+  expect(!health.rows[4].needs_attention, "network without a guide", "no warning");
+  expect_text(health.details[4].rows[4].label, "No guide for", "guide gap label");
+  expect_text(health.details[4].rows[4].value, "SBS ONE and 13 others", "guide gap channels");
+  expect(health.details[4].footnote[0], "network without a guide", "footnote");
+  status.guide.gaps = (struct ui_guide_gaps){3, 25, {"SBS ONE", "10"}};
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.details[4].rows[4].value, "SBS ONE, 10 and 23 others", "three networks");
+  status.guide.gaps = (struct ui_guide_gaps){2, 2, {"SBS ONE", "10"}};
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.details[4].rows[4].value, "SBS ONE and 10", "two channels");
   status.guide = (struct ui_guide_status){0};
   expect(health.details[0].shows_signal, "every row", "Signal");
   for (int i = 1; i < health.count; i++) {
@@ -238,6 +253,13 @@ static void test_healthy_rows(void) {
   status.sensors.cec_reply = UI_CEC_NO_REPLY;
   ui_health_describe(&status, 1, &health);
   expect_text(health.details[6].rows[3].value, "No reply", "cec no reply");
+  status.sensors.cec_down_seconds = 59;
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.details[6].rows[3].value, "No reply", "a short time down is not shown");
+  status.sensors.cec_down_seconds = 17 * 60;
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.details[6].rows[3].value, "Not working for 17 minutes", "cec down");
+  status.sensors.cec_down_seconds = 0;
   status.sensors.box_celsius = 61;
   ui_health_describe(&status, 1, &health);
   expect_text(health.rows[3].value, "Normal · box 61°C · disk 52°C", "box temperature");
@@ -246,9 +268,13 @@ static void test_healthy_rows(void) {
 static void test_status_json(void) {
   struct ui_status status = healthy_status();
   status.sensors.disk_link_resets = 5;
+  status.sensors.cec_down_seconds = 1020;
   char text[1400];
   sensors_json_of(&status.sensors, text, sizeof text);
   cJSON *json = cJSON_Parse(text);
+  const cJSON *tv = cJSON_GetObjectItem(json, "tv");
+  const cJSON *down = cJSON_GetObjectItem(tv, "hdmi_control_down_seconds");
+  expect(cJSON_IsNumber(down) && down->valueint == 1020, "status json", "HDMI control down");
   const cJSON *disk = cJSON_GetObjectItem(json, "disk");
   const cJSON *resets = cJSON_GetObjectItem(disk, "link_resets");
   expect(cJSON_IsNumber(resets) && resets->valueint == 5, "status json", "link resets");
@@ -318,6 +344,10 @@ static void test_signal_groups(void) {
   expect(!health.rows[0].needs_attention, "unchecked group", "no warning");
   status.signal.groups[1].checked = 1;
   status.signal.groups[1].errors = 212;
+  status.signal.groups[1].bursts = 1;
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.rows[0].value, "Strong on all channels", "one short burst of errors");
+  status.signal.groups[1].bursts = 30;
   status.signal.groups[1].damaged_minutes = 1;
   ui_health_describe(&status, 1, &health);
   expect_text(health.rows[0].value, "Unsteady on SBS · check the aerial",
@@ -340,7 +370,8 @@ static void test_signal_groups(void) {
   struct ui_signal_group strong = {.locked = 1, .strength_percent = 50};
   struct ui_signal_group low = {.locked = 1, .strength_percent = 49};
   expect(!ui_signal_weak(&strong) && ui_signal_weak(&low), "weak rule", "50% is strong");
-  struct ui_signal_group reported = {.locked = 1, .strength_percent = 56, .errors = 20};
+  struct ui_signal_group reported = {.locked = 1, .strength_percent = 56, .errors = 20,
+    .bursts = 3};
   expect(ui_signal_unsteady(&reported) && !ui_signal_weak(&reported), "unsteady rule",
     "56% with 20 errors in an hour is not strong");
   reported.damaged_minutes = UI_SIGNAL_WEAK_DAMAGED_MINUTES;
@@ -361,6 +392,19 @@ static void test_unknown_rows(void) {
   for (int i = 0; i < health.count; i++) {
     if (i != 5) expect(!health.rows[i].needs_attention, "unknown rows", health.rows[i].label);
   }
+}
+
+static void test_no_tv_channels(void) {
+  struct ui_status status = {.no_tv_channels = 1, .sensors.guide_days = -1};
+  struct ui_health health;
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.rows[0].value, "No TV channels", "signal with no channels");
+  expect_text(health.rows[4].value, "No TV channels", "guide with no channels");
+  expect(!health.rows[4].needs_attention, "no channels", "an empty guide is no fault");
+  status.no_tv_channels = 0;
+  ui_health_describe(&status, 1, &health);
+  expect_text(health.rows[4].value, "No programmes yet", "guide with channels");
+  expect(health.rows[4].needs_attention, "with channels", "an empty guide needs attention");
 }
 
 static void test_check_age(void) {

@@ -3,6 +3,9 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,8 +48,10 @@
 #include "auto_delete.h"
 #include "low_space.h"
 #include "channel_scan.h"
+#include "recordings_wait.h"
 #include "bt_keymap.h"
 #include "infrared_hold.h"
+#include "game_hold.h"
 #include "key_dedupe.h"
 #include "input_shape.h"
 #include "fetch_keymap.h"
@@ -71,6 +76,7 @@
 #include "recorded_length.h"
 #include "recorder_question.h"
 #include "pending_follow.h"
+#include "picture_notices.h"
 #include "recording_light.h"
 #include "recording_pictures.h"
 #include "recording_state.h"
@@ -102,6 +108,7 @@
 #include "voice_actions.h"
 #include "panel_frames.h"
 #include "present_timing.h"
+#include "screen_copy.h"
 #include "vsync.h"
 #include "welcome_video.h"
 #include "welcome_video_rules.h"
@@ -137,6 +144,9 @@ int ygp_layer_destroyGraphics(word layer);
 int ygp_layer_setShow(word layer, int show);
 int ygp_layer_drawFilledRect(word layer, int x, int y, int width, int height, word argb);
 int ygp_layer_updateScreen(void);
+void NEXUS_Graphics2D_GetSettings(void *graphics, void *settings);
+int BKNI_SetEvent(void *event);
+int BKNI_WaitForEvent(void *event, int timeout_ms);
 int ygp_layer_getMemory(word layer, void **buffer, word *pitch);
 int yhw_input_getEvent(word *event, int timeout_ms);
 int yhw_board_enterFakeStandby(void);
@@ -144,8 +154,15 @@ int yhw_board_exitFakeStandby(void);
 
 #define BACKGROUND 0xff0b1117U
 #define DRAW_LINES 80
+#define KEPT_AREAS 64
+#define UI_NICE -5
+#define CHILDREN_START_NORMAL 0x40000000
+#define KEPT_PIXELS (SHARP_WIDTH * 1080)
+#define LAYER_LOCK_WAIT_MS 300
+#define GRAPHICS_SETTINGS_ROOM 1024
 #define STATUS_INTERVAL_MS 1000
 #define LIVE_CLASH_LEAD_SECONDS 90
+#define SOMEBODY_THERE_SECONDS 60
 #define LIVE_CLASH_FOLLOW_SECONDS 180
 #define LIVE_TAKEBACK_HOLD_OFF_MS 15000
 #define LOOP_SLEEP_MS 30
@@ -228,6 +245,12 @@ static int screen_height = UI_DESIGN_HEIGHT;
 static display_read_tuners_fn read_tuners;
 static char version_text[UI_TEXT];
 static uint32_t draw_buffer[SHARP_WIDTH * DRAW_LINES];
+static uint32_t *kept_pixels;
+static lv_area_t kept[KEPT_AREAS];
+static pthread_mutex_t layer_lock = PTHREAD_MUTEX_INITIALIZER;
+static int layer_changes;
+static int kept_areas;
+static size_t kept_count;
 static struct library_snapshot library_view;
 static char playing_stream[UI_CHANNEL_UUID_SIZE];
 static volatile int overlay_hides_layer;
@@ -260,6 +283,8 @@ static int progress_position_shown = -1;
 static struct ad_break ad_breaks[AD_BREAK_LIMIT];
 static int ad_break_count;
 static uint64_t ad_breaks_skipped;
+static unsigned ad_marks_seen;
+static char ad_breaks_path[UI_LONG_TEXT * 2];
 static int ad_break_end_shown = -1;
 static int progress_length_shown = -1;
 static struct ui_guide *shown_guide;
@@ -284,6 +309,8 @@ static int lists_held_now;
 static unsigned library_applied;
 static struct key_dedupe last_key;
 static struct infrared_hold infrared_hold;
+static struct game_hold game_hold;
+static volatile int game_hold_covers_silence = 1;
 static int restarting_box;
 static int64_t keys_read_since_ms;
 static volatile int wake_requested;
@@ -366,8 +393,15 @@ static int open_layer(int sharp);
 static int open_layer_sized(int width, int height);
 static int resize_screen(int width, int height);
 static void restore_screen(void);
+static void put_ui_first(void);
 static void *ui_thread(void *argument);
 static void prepare_infrared(void);
+static int game_takes_keys(void);
+static int keep_game_key(enum ui_key key, const struct remote_signal *signal);
+static void press_game_key(enum ui_key key, const struct remote_signal *signal);
+static void release_game_key(enum ui_key key);
+static void end_game_holds(void);
+static int waits_for_second_start(const struct remote_signal *signal);
 static void *input_thread(void *argument);
 static void note_odd_event(const word *event, word kind, word code);
 static void note_odd_result(int result, word raw);
@@ -400,6 +434,16 @@ static void update_screen(void);
 static uint32_t present_layer(void);
 static void wait_for_back_buffer(void);
 static void refresh_framebuffers(void);
+static void open_screen_copy(void);
+static void screen_copy_set_event(void *event);
+static int screen_copy_take_event(void *event);
+static void pause_us(unsigned microseconds);
+static int screen_copy_switched_off(void);
+static int keep_for_later(const lv_area_t *area, const uint8_t *pixels);
+static void write_kept_rows(void);
+static void begin_layer_change(void);
+static void end_layer_change(void);
+static uint32_t *copy_layer(void);
 static struct framebuffer_set read_framebuffers(void);
 static int32_t framebuffer_index(void);
 static int wait_for_flip(void);
@@ -417,7 +461,7 @@ static void apply_still_there_request(void);
 static void log_still_there(enum ui_still_there_step step, const char *game, int seconds);
 static void note_pad_use(void);
 static void step_animations(void);
-static void draw_panel_each_refresh(void);
+static void draw_each_refresh(void);
 static void note_kids_intro_frame(void);
 static void report_kids_intro(void);
 static void start_install_hold(int remote_learnt);
@@ -439,7 +483,9 @@ static void collect_status(struct ui_status *status);
 static int recordings_in_progress(void);
 static int recording_due(void);
 static void load_ad_breaks(const char *recording_path);
+static void refresh_ad_breaks(void);
 static void show_ad_marks(void);
+static void leave_recording(void);
 static void allow_tempo(const struct player_view *view, const struct playback_place *place);
 static enum ui_seek_picture_state read_seek_picture(int64_t time_ms, int width, int height,
   uint32_t *pixels, int64_t *shown_ms);
@@ -467,6 +513,7 @@ static void toggle_standby(void);
 static void apply_wake_request(void);
 static int wakes_from_standby(enum ui_key key);
 static void enter_standby(void);
+static int automatic_standby_turns_tv_off(void);
 static void show_standby(enum standby_cause cause, int turns_tv_off);
 static void enter_standby_when_stopped(void);
 static void wait_for_hardware(void);
@@ -616,6 +663,10 @@ static struct auto_delete_inputs auto_delete_inputs_of(const struct ui_status *s
 static void delete_to_make_room(const char *uuid, const struct auto_delete_inputs *inputs);
 static void note_low_space(const struct auto_delete_inputs *inputs);
 static void answer_notice(enum ui_notice_kind kind, enum ui_notice_answer answer);
+static void check_picture_notices(void);
+static int picture_offer_fits(void);
+static void offer_restart_for_menus(void);
+static enum box_control_answer restart_answer_now(void);
 static void play_media(enum ui_media media, int index);
 static void act_on_recording(enum ui_recording_action action, int index);
 static unsigned programme_start_ms(const struct ui_recording *recording);
@@ -635,6 +686,7 @@ static void swap_pip(void);
 static void move_pip(int corner);
 static void focus_pip(int window);
 static void close_pip(void);
+static void cover_pip_window(const struct player_pip_view *pip);
 static void apply_pip(const struct player_pip_view *pip);
 static int channel_index_of_service(const char *service);
 static int close_pip_for_recording(void);
@@ -759,6 +811,34 @@ int display_start(const char *version, display_read_tuners_fn tuners) {
   return 0;
 }
 
+static void open_screen_copy(void) {
+  static _Alignas(8) uint8_t settings[GRAPHICS_SETTINGS_ROOM];
+  static const struct screen_copy_vendor vendor = {screen_copy_set_event, screen_copy_take_event,
+    ygp_layer_updateScreen, monotonic_us, pause_us,
+    screen_copy_switched_off};
+  screen_copy_use(&vendor);
+  void *graphics = maker_can(MAKER_VIDEO_SCREENSHOT) ? maker_handle(MAKER_GRAPHICS) : NULL;
+  memset(settings, 0, sizeof settings);
+  if (graphics) NEXUS_Graphics2D_GetSettings(graphics, settings);
+  screen_copy_open(graphics ? settings : NULL, framebuffers == WANTED_FRAMEBUFFERS);
+}
+
+static void screen_copy_set_event(void *event) {
+  BKNI_SetEvent(event);
+}
+
+static int screen_copy_take_event(void *event) {
+  return BKNI_WaitForEvent(event, 0) == 0;
+}
+
+static void pause_us(unsigned microseconds) {
+  usleep(microseconds);
+}
+
+static int screen_copy_switched_off(void) {
+  return !vsync_period_us() || access(SCREEN_COPY_WAITS_SWITCH, F_OK) == 0;
+}
+
 static void refresh_framebuffers(void) {
   const struct framebuffer_set set = read_framebuffers();
   const int in_use = framebuffers_in_use(&set);
@@ -767,6 +847,7 @@ static void refresh_framebuffers(void) {
   last_present_index = -1;
   printf("FREETVBOXD UI FRAMEBUFFERS COUNT=%d RAW=%d HD=%p,%p SD=%p,%p SD_DISPLAY=%p\n",
     framebuffers, (int)set.count, set.hd[0], set.hd[1], set.sd[0], set.sd[1], set.sd_display);
+  open_screen_copy();
 }
 
 static struct framebuffer_set read_framebuffers(void) {
@@ -863,18 +944,27 @@ int display_send_screenshot(int fd) {
 
 static int send_layer(int fd, int shared) {
   if (!layer_memory) return 1;
-  if (send_bmp_start(fd, NULL)) return 2;
-  for (int row = 0; row < screen_height; row++) {
-    if (shared && private_page_hides(monotonic_ms())) return 3;
-    if (write_all(fd, layer_memory + (size_t)row * layer_pitch, (size_t)screen_width * 4)) return 3;
+  uint32_t *copy = copy_layer();
+  if (!copy) return 1;
+  int failed = send_bmp_start(fd, NULL) ? 2 : 0;
+  for (int row = 0; row < screen_height && !failed; row++) {
+    const int refused = shared && private_page_hides(monotonic_ms());
+    failed = refused || write_all(fd, copy + (size_t)row * (size_t)screen_width,
+      (size_t)screen_width * 4) ? 3 : 0;
   }
-  return 0;
+  free(copy);
+  return failed;
 }
 
 int display_send_video_screenshot(int fd) {
   if (!layer_memory) return 1;
-  const struct layer_picture live = {layer_memory, layer_pitch, layer_hidden};
-  return send_with_video(fd, &live);
+  uint32_t *copy = copy_layer();
+  if (!copy) return 1;
+  const struct layer_picture live = {(const uint8_t *)copy, (size_t)screen_width * 4,
+    layer_hidden};
+  const int sent = send_with_video(fd, &live);
+  free(copy);
+  return sent;
 }
 
 int display_send_agent_screen(int fd, const struct agent_screen_copy *copy) {
@@ -955,8 +1045,17 @@ static int ui_wanted(void) {
   return !flag || *flag != '0';
 }
 
+static void put_ui_first(void) {
+  const struct sched_param parameters = {0};
+  const pid_t thread = (pid_t)syscall(SYS_gettid);
+  const int failed = sched_setscheduler(thread, SCHED_OTHER | CHILDREN_START_NORMAL, &parameters)
+    || setpriority(PRIO_PROCESS, (id_t)thread, UI_NICE);
+  printf("FREETVBOXD UI PRIORITY NICE=%d FAILED=%d\n", UI_NICE, failed);
+}
+
 static void *ui_thread(void *argument) {
   (void)argument;
+  put_ui_first();
   lv_init();
   lv_tick_set_cb(monotonic_lvgl_tick);
   lv_display_t *display = lv_display_create(screen_width, screen_height);
@@ -1041,7 +1140,7 @@ static void *ui_thread(void *argument) {
   ui_set_welcome_video_handler(want_welcome_video);
   ui_set_welcome_answer_handler(answer_welcome_page);
   schedule_start();
-  ad_scan_start(display_standing_by);
+  ad_scan_start(&(struct ad_scan_hooks){display_standing_by, ui_game_playing});
   const struct voice_action_handlers voice_handlers = {
     set_subtitles, guide_request, set_sleep_timer, add_reminder,
   };
@@ -1085,6 +1184,7 @@ static void *ui_thread(void *argument) {
     apply_update_notices();
     settings_screen_poll();
     display_output_poll();
+    check_picture_notices();
     fixed_address_poll();
     imagery_apply();
     game_art_apply();
@@ -1115,7 +1215,7 @@ static void *ui_thread(void *argument) {
       continue;
     }
     step_animations();
-    draw_panel_each_refresh();
+    draw_each_refresh();
     private_page_note(ui_pin_showing() || ui_pair_showing(), monotonic_ms());
     const uint32_t idle_ms = lv_timer_handler();
     private_page_note(ui_pin_showing() || ui_pair_showing(), monotonic_ms());
@@ -1222,16 +1322,74 @@ static void flush_to_layer(lv_display_t *display, const lv_area_t *area, uint8_t
     return;
   }
   layer_written = 1;
+  begin_layer_change();
   const uint64_t copy_started_us = monotonic_us();
   struct ui_board_place board;
   if (board_owns_layer && ui_game_board_showing() && games_board_playing(&board)) {
+    write_kept_rows();
     copy_flush_rows(area, pixels, &board);
-  } else {
+  } else if (!keep_for_later(area, pixels)) {
     copy_flush_rows(area, pixels, NULL);
   }
   frame_copy_us += (uint32_t)(monotonic_us() - copy_started_us);
   if (!game_frame_showing()) dirty_px_total += (uint64_t)lv_area_get_size(area);
   finish_flush(display);
+}
+
+static int keep_for_later(const lv_area_t *area, const uint8_t *pixels) {
+  if (screen_copy_idle()) {
+    write_kept_rows();
+    return 0;
+  }
+  const size_t count = (size_t)lv_area_get_size(area);
+  if (!kept_pixels) kept_pixels = malloc(KEPT_PIXELS * sizeof *kept_pixels);
+  if (!kept_pixels || kept_areas == KEPT_AREAS || kept_count + count > KEPT_PIXELS) {
+    write_kept_rows();
+    return 0;
+  }
+  memcpy(kept_pixels + kept_count, pixels, count * sizeof *kept_pixels);
+  kept[kept_areas++] = *area;
+  kept_count += count;
+  return 1;
+}
+
+static void begin_layer_change(void) {
+  if (!layer_changes) pthread_mutex_lock(&layer_lock);
+  layer_changes = 1;
+}
+
+static void end_layer_change(void) {
+  if (layer_changes) pthread_mutex_unlock(&layer_lock);
+  layer_changes = 0;
+}
+
+static uint32_t *copy_layer(void) {
+  const size_t row_bytes = (size_t)screen_width * 4;
+  uint32_t *copy = malloc(row_bytes * (size_t)screen_height);
+  if (!copy) return NULL;
+  struct timespec until;
+  clock_gettime(CLOCK_REALTIME, &until);
+  until.tv_nsec += LAYER_LOCK_WAIT_MS * 1000000L;
+  until.tv_sec += until.tv_nsec / 1000000000L;
+  until.tv_nsec %= 1000000000L;
+  const int locked = !pthread_mutex_timedlock(&layer_lock, &until);
+  for (int y = 0; y < screen_height; y++) {
+    memcpy(copy + (size_t)y * (size_t)screen_width, layer_memory + (size_t)y * layer_pitch,
+      row_bytes);
+  }
+  if (locked) pthread_mutex_unlock(&layer_lock);
+  return copy;
+}
+
+static void write_kept_rows(void) {
+  screen_copy_wait();
+  size_t at = 0;
+  for (int i = 0; i < kept_areas; i++) {
+    copy_flush_rows(&kept[i], (const uint8_t *)(kept_pixels + at), NULL);
+    at += (size_t)lv_area_get_size(&kept[i]);
+  }
+  kept_areas = 0;
+  kept_count = 0;
 }
 
 static void keep_kids_warning(const lv_area_t *area, const uint8_t *pixels) {
@@ -1311,6 +1469,10 @@ static int presents_on_refresh(void) {
 }
 
 static int game_refresh(uint32_t *count) {
+  if (ui_game_board_showing() && vsync_period_us()) {
+    *count = vsync_count();
+    return 1;
+  }
   if (!presents_on_refresh()) return 0;
   *count = shown_refresh;
   return 1;
@@ -1318,7 +1480,13 @@ static int game_refresh(uint32_t *count) {
 
 static void present_on_refresh(void) {
   if (framebuffers < WANTED_FRAMEBUFFERS) wait_for_present_phase();
-  const uint32_t seen = present_waiting_frame() ? last_present_refresh : vsync_count();
+  const uint32_t finished = vsync_count();
+  const int presented = present_waiting_frame();
+  if (presented && last_present_refresh != finished && screen_copy_overlaps()) {
+    shown_refresh = last_present_refresh;
+    return;
+  }
+  const uint32_t seen = presented ? last_present_refresh : vsync_count();
   shown_refresh = vsync_wait_after(seen, REFRESH_WAIT_MS);
 }
 
@@ -1343,13 +1511,15 @@ static void update_screen(void) {
 }
 
 static uint32_t present_layer(void) {
+  write_kept_rows();
+  end_layer_change();
   wait_for_back_buffer();
   last_present_refresh = vsync_count();
   presented_once = 1;
   layer_waiting_for_game = 0;
   last_present_index = framebuffer_index();
   const uint64_t started_us = monotonic_us();
-  const int result = ygp_layer_updateScreen();
+  const int result = screen_copy_show();
   last_blit_us = (uint32_t)(monotonic_us() - started_us);
   if (vsync_count() != last_present_refresh) late_blits++;
   note_present_result(result);
@@ -1376,7 +1546,7 @@ static void wait_for_back_buffer(void) {
     .refresh = vsync_count(),
     .presented = presented_once,
     .last_present_refresh = last_present_refresh,
-    .blit_us = last_blit_us,
+    .blit_us = screen_copy_us(last_blit_us),
   };
   if (present_waits_for_refresh(&clock)) vsync_wait_after(clock.refresh, REFRESH_WAIT_MS);
   if (framebuffers < WANTED_FRAMEBUFFERS || last_present_index < 0) return;
@@ -1438,6 +1608,23 @@ static void log_health_when_due(void) {
   printf("%s\n", line);
 }
 
+static int recordings_wait_after_scan(const struct ui_channel_scan_status *scan) {
+  static const struct recordings_wait_places places = {
+    "/tmp/sda1/PVR", "/tmp/sda1/freetvbox/fetch-import.done", "/tmp/sda1/freetvbox-kept",
+    "/tmp/sda1/freetvbox/kept-restored",
+  };
+  static int known;
+  static int waits;
+  const int first_channels = scan->stage == UI_CHANNEL_SCAN_DONE && !scan->channels_before &&
+    scan->channels_after > 0;
+  if (!first_channels) known = waits = 0;
+  else if (!known) {
+    waits = recordings_wait(&places);
+    known = 1;
+  }
+  return waits;
+}
+
 static void collect_status(struct ui_status *status) {
   memset(status, 0, sizeof *status);
   if (read_tuners) read_tuners(status->tuners, UI_TUNERS);
@@ -1452,9 +1639,12 @@ static void collect_status(struct ui_status *status) {
   sensors_copy(&status->sensors);
   tv_cec_copy_reply(&status->sensors.cec_reply, status->sensors.cec_name,
     sizeof status->sensors.cec_name);
+  status->sensors.cec_down_seconds = tv_cec_down_seconds();
   guide_copy_status(&status->guide);
   channel_scan_copy(&status->channel_scan);
+  status->recordings_wait = recordings_wait_after_scan(&status->channel_scan);
   signal_check_copy(&status->signal);
+  status->no_tv_channels = library_aerial_channels() == 0;
   status->checking = sensors_checking();
   speed_test_copy(&status->speed);
   status->recordings_in_progress = recordings_in_progress();
@@ -1483,10 +1673,14 @@ static void restart_box(void) {
   restart_now();
 }
 
-static enum box_control_answer restart_now(void) {
+static enum box_control_answer restart_answer_now(void) {
   const struct restart_facts facts = {recordings_in_progress(), recording_due(),
     channel_scan_running()};
-  const enum box_control_answer answer = box_control_restart(&facts);
+  return box_control_restart(&facts);
+}
+
+static enum box_control_answer restart_now(void) {
+  const enum box_control_answer answer = restart_answer_now();
   if (answer != BOX_CONTROL_OK) {
     ui_show_message(box_control_restart_refusal(answer));
     return answer;
@@ -1507,10 +1701,11 @@ static void handle_codes(void) {
   struct remote_signal signal;
   while (remote_pop_button(&signal, settings_screen_capturing_button)) {
     const uint32_t code = signal.code;
+    if (signal.still_down && !game_takes_keys()) continue;
     if (remote_code_is_other_remote(code) && !other_remote_wanted(code)) continue;
     last_input_ms = (uint32_t)monotonic_ms();
     if (remote_code_is_release(code)) {
-      if (!standing_by) ui_games_handle_play_release(remote_translate(code));
+      if (!standing_by) release_game_key(remote_translate(code));
       continue;
     }
     if (remote_code_is_pad(code) && (standing_by || pad_key_goes_to_game(code))) continue;
@@ -1532,13 +1727,17 @@ static void handle_codes(void) {
       if (signal.infrared && remote_button_held(key, signal.repeated, signal.at_ms)) continue;
       const int accepted = key_dedupe_accept(&last_key, key, source, &signal);
       log_bluetooth_key(key, source, &signal, accepted);
-      if (!accepted) continue;
-      if (signal.infrared && !infrared_hold_accept(&infrared_hold, key, &signal)) continue;
+      if (signal.infrared) game_hold_learn_remote(&game_hold, key, &signal);
+      const int kept = keep_game_key(key, &signal);
+      if (!accepted || signal.still_down) continue;
+      const int pressed = !signal.infrared || infrared_hold_accept(&infrared_hold, key, &signal);
+      if (kept || (!pressed && waits_for_second_start(&signal))) continue;
       log_extra_button(key, code);
       if (switches_tv_to_box(code, key)) tv_cec_note_own_key();
-      ui_games_note_press_source(source == KEY_SOURCE_BLUETOOTH);
+      ui_games_note_press_source(source == KEY_SOURCE_BLUETOOTH || game_takes_keys(),
+        signal.infrared ? infrared_hold.held : signal.repeated);
       key_repeated = signal.repeated || (signal.infrared && infrared_hold.held);
-      handle_key(key);
+      press_game_key(key, &signal);
       continue;
     }
     if (remote_learning_cancels(code)) {
@@ -1555,9 +1754,63 @@ static void handle_codes(void) {
     else settings_screen_show_learning(remote_code_is_key(code));
   }
   const enum ui_key late = infrared_hold_late_press(&infrared_hold, monotonic_ms());
-  if (late == UI_KEY_NONE) return;
-  key_repeated = 0;
-  handle_key(late);
+  if (late != UI_KEY_NONE) {
+    key_repeated = 0;
+    ui_games_note_press_source(game_takes_keys(), 0);
+    press_game_key(late, &(struct remote_signal){.infrared = 1, .at_ms = monotonic_ms()});
+  }
+  end_game_holds();
+}
+
+static int game_takes_keys(void) {
+  return ui_game_file_showing() || ui_game_built_in_showing();
+}
+
+static int keep_game_key(enum ui_key key, const struct remote_signal *signal) {
+  if (!game_takes_keys()) return 0;
+  const int64_t until_ms = game_hold_keep(&game_hold, key, signal);
+  if (!until_ms) return 0;
+  if (!ui_game_file_showing()) return ui_games_handle_play_held(key);
+  games_keep_key(key, until_ms);
+  return 1;
+}
+
+static int waits_for_second_start(const struct remote_signal *signal) {
+  if (!ui_game_file_showing() || !infrared_hold.waits ||
+    infrared_hold.waits_since_ms != signal->at_ms) return 1;
+  infrared_hold_press_now(&infrared_hold);
+  return 0;
+}
+
+static void press_game_key(enum ui_key key, const struct remote_signal *signal) {
+  const int in_game = game_takes_keys();
+  if (in_game && game_hold_down(&game_hold, key)) games_lift_key(key);
+  if (signal->infrared && ui_game_file_showing()) {
+    games_lift_key(game_hold_end_other_arrow(&game_hold, key));
+  }
+  handle_key(key);
+  const int has_end = signal->infrared || signal->releases || remote_code_is_tv_key(signal->code);
+  if (!in_game || !game_takes_keys() || !has_end) return;
+  const struct game_held_key before = game_hold.keys[key];
+  const int64_t until_ms = game_hold_press(&game_hold, key, signal,
+    ui_game_file_showing() && game_hold_covers_silence);
+  if (ui_game_file_showing() && !games_hold_key(key, until_ms)) game_hold.keys[key] = before;
+  if (game_hold_end_known(&game_hold, key)) ui_games_handle_play_held(key);
+}
+
+static void release_game_key(enum ui_key key) {
+  ui_games_handle_play_release(key);
+  const int64_t until_ms = game_hold_release(&game_hold, key, monotonic_ms());
+  if (until_ms && ui_game_file_showing()) games_hold_key(key, until_ms);
+}
+
+static void end_game_holds(void) {
+  enum ui_key ended = UI_KEY_NONE;
+  while ((ended = game_takes_keys() ? game_hold_ended(&game_hold, monotonic_ms())
+    : game_hold_drop(&game_hold)) != UI_KEY_NONE) {
+    games_lift_key(ended);
+    ui_games_handle_play_release(ended);
+  }
 }
 
 static enum ui_key key_of_signal(const struct remote_signal *signal) {
@@ -1666,6 +1919,10 @@ void display_refresh_schedule(void) {
   schedule_refresh();
 }
 
+void display_set_game_hold_cover(int covers_silence) {
+  game_hold_covers_silence = covers_silence;
+}
+
 void display_request_wake(void) {
   wake_requested = 1;
 }
@@ -1714,6 +1971,8 @@ static enum game_display present_game_frame(void) {
   struct game_frame frame;
   if (!layer_memory || !games_frame(&frame)) return GAME_WAITING;
   const uint64_t started_us = monotonic_us();
+  write_kept_rows();
+  begin_layer_change();
   struct game_rect shown = game_screen_rect(screen_width, screen_height, frame.width,
     frame.height, frame.pixel_width, frame.pixel_height);
   game_by_hardware = show_game_by_hardware(&frame, &shown);
@@ -1734,6 +1993,8 @@ static enum game_display present_board_frame(void) {
   board_refresh_tried = refresh;
   struct game_board_frame frame;
   if (!games_board_frame(&frame, refresh, board_frame_due)) return GAME_WAITING;
+  write_kept_rows();
+  begin_layer_change();
   const uint64_t copy_started_us = monotonic_us();
   copy_board_frame(&frame, &place);
   show_kids_warning_over_game();
@@ -1856,8 +2117,10 @@ static void step_animations(void) {
   if (!ui_kids_intro_showing()) report_kids_intro();
 }
 
-static void draw_panel_each_refresh(void) {
-  if (!scene_is_panel(ui_animation_scene()) || !presents_on_refresh()) return;
+static void draw_each_refresh(void) {
+  const char *scene = ui_animation_scene();
+  if (!scene_is_panel(scene) && !scene_is_cover(scene)) return;
+  if (!presents_on_refresh()) return;
   lv_timer_ready(lv_display_get_refr_timer(lv_display_get_default()));
 }
 
@@ -2008,6 +2271,13 @@ static void enter_standby(void) {
   show_standby(STANDBY_CAUSE_BOX, settings_tv_control());
 }
 
+static int automatic_standby_turns_tv_off(void) {
+  if (!settings_tv_control()) return 0;
+  if (!tv_cec_tv_busy_elsewhere()) return 1;
+  printf("FREETVBOXD STANDBY TV_LEFT_ALONE\n");
+  return 0;
+}
+
 static void show_standby(enum standby_cause cause, int turns_tv_off) {
   clear_sleep_timer();
   pending_follow_forget(&pending_follow);
@@ -2038,6 +2308,8 @@ static void enter_standby_when_stopped(void) {
   const int stopped = player_is_stopped();
   const int64_t now = monotonic_ms();
   if (!standby_entry_due(&standby_entry, stopped, now)) return;
+  write_kept_rows();
+  screen_copy_settle();
   const int vendor = yhw_board_enterFakeStandby();
   printf("FREETVBOXD STANDBY ENTER VENDOR_RC=%d PLAYER_STOPPED=%d WAITED_MS=%lld\n", vendor,
     stopped, (long long)(now - standby_entry.since_ms));
@@ -2067,6 +2339,7 @@ static void leave_standby(int woken_by_tv) {
 
 static void wake_screen(void) {
   const int entered = standby_entry_end(&standby_entry);
+  screen_copy_measure_again();
   if (entered) display_output_rest(0);
   const int vendor = entered ? yhw_board_exitFakeStandby() : 0;
   sound_output_hold(SOUND_HOLD_STANDBY, 0);
@@ -3108,7 +3381,7 @@ static void play_media(enum ui_media media, int index) {
   }
   if (index < 0 || index >= library_view.channel_count) return;
   media_screen_stop();
-  recording_pictures_leave();
+  leave_recording();
   const struct ui_channel *channel = &library_view.channels[index];
   playing_stream[0] = 0;
   end_stream_trial(channel->uuid);
@@ -3173,6 +3446,7 @@ static void act_on_recording(enum ui_recording_action action, int index) {
   progress_length_shown = -1;
   media_screen_stop();
   load_ad_breaks(recording->path);
+  ad_scan_watch(recording);
   recording_pictures_watch(recording, start_ms);
   playing_stream[0] = 0;
   end_stream_trial("");
@@ -3244,6 +3518,7 @@ static void show_recording_progress(const struct player_view *view) {
   const struct playback_place place = {records, position, length};
   allow_tempo(view, &place);
   const int same = position == progress_position_shown && length == progress_length_shown;
+  refresh_ad_breaks();
   if (same && records == progress_records_shown) return;
   progress_records_shown = records;
   progress_position_shown = position;
@@ -3261,6 +3536,8 @@ static void allow_tempo(const struct player_view *view, const struct playback_pl
 }
 
 static void load_ad_breaks(const char *recording_path) {
+  snprintf(ad_breaks_path, sizeof ad_breaks_path, "%s", recording_path);
+  ad_marks_seen = ad_scan_marks_generation();
   ad_break_count = settings_ad_break_detection()
     ? ad_scan_read_breaks(recording_path, ad_breaks, AD_BREAK_LIMIT)
     : 0;
@@ -3268,6 +3545,28 @@ static void load_ad_breaks(const char *recording_path) {
   ad_break_end_shown = -1;
   ui_player_set_ad_break(-1, 0);
   show_ad_marks();
+}
+
+static void refresh_ad_breaks(void) {
+  const unsigned generation = ad_scan_marks_generation();
+  if (generation == ad_marks_seen || !settings_ad_break_detection()) return;
+  ad_marks_seen = generation;
+  struct ad_break fresh[AD_BREAK_LIMIT];
+  const int count = ad_scan_read_breaks(ad_breaks_path, fresh, AD_BREAK_LIMIT);
+  const size_t bytes = (size_t)count * sizeof fresh[0];
+  if (!count || (count == ad_break_count && !memcmp(fresh, ad_breaks, bytes))) return;
+  ad_breaks_skipped = ad_breaks_carry_skips(ad_breaks, ad_break_count, ad_breaks_skipped, fresh,
+    count);
+  memcpy(ad_breaks, fresh, bytes);
+  ad_break_count = count;
+  show_ad_marks();
+  apply_ad_break(progress_position_shown);
+  printf("FREETVBOXD AD_MARKS ADDED COUNT=%d AT_S=%d\n", count, progress_position_shown);
+}
+
+static void leave_recording(void) {
+  ad_scan_leave();
+  recording_pictures_leave();
 }
 
 static void show_ad_marks(void) {
@@ -3310,7 +3609,7 @@ static void apply_ad_break(int position) {
 }
 
 static void show_media_request(unsigned request) {
-  recording_pictures_leave();
+  leave_recording();
   recording_request = 0;
   player_request = request;
   player_state_shown = UI_PLAYER_IDLE;
@@ -3339,7 +3638,7 @@ static int no_stick_notices(void) {
 
 static void stop_media(void) {
   media_screen_stop();
-  recording_pictures_leave();
+  leave_recording();
   playing_stream[0] = 0;
   end_stream_trial("");
   player_request = player_stop();
@@ -3367,14 +3666,31 @@ static void close_pip(void) {
   pip_sent_id = player_pip_close("");
 }
 
+static void cover_pip_window(const struct player_pip_view *pip) {
+  static int drawn;
+  if (pip->window_picture || !pip->open) {
+    drawn = 0;
+    return;
+  }
+  if (drawn) {
+    player_pip_window_covered();
+    return;
+  }
+  ui_pip_cover_window();
+  lv_refr_now(NULL);
+  drawn = 1;
+}
+
 static void apply_pip(const struct player_pip_view *pip) {
   if (pip->notices != pip_notices_seen) {
     pip_notices_seen = pip->notices;
     if (pip->message[0]) ui_show_message(pip->message);
   }
   ui_pip_set_window_bars(pip->window_bars);
+  cover_pip_window(pip);
   if (pip->settled < pip_sent_id) return;
   pip_sent_id = pip->settled;
+  if (pip->open && pip->window_picture) ui_pip_show_window_picture();
   const struct ui_pip_truth truth = {
     pip->open, channel_index_of_service(pip->big_service),
     channel_index_of_service(pip->window_service), pip->window_focused, pip->unavailable,
@@ -3535,7 +3851,7 @@ static void show_welcome_availability(void) {
 
 static void start_welcome(void) {
   media_screen_stop();
-  recording_pictures_leave();
+  leave_recording();
   recording_request = 0;
   welcome_request = player_play_recording(WELCOME_VIDEO_CHROOT_PATH, 0);
   player_request = welcome_request;
@@ -3986,7 +4302,7 @@ static void apply_sleep_timer(void) {
     printf("FREETVBOXD SLEEP TIMER STANDBY\n");
     if (standing_by) return;
     standby_changed_ms = monotonic_ms();
-    enter_standby();
+    show_standby(STANDBY_CAUSE_BOX, automatic_standby_turns_tv_off());
     return;
   }
   if (phase == SLEEP_TIMER_WARNING) {
@@ -4079,14 +4395,14 @@ static void standby_after_no_use(void) {
   hide_no_use_countdown();
   printf("FREETVBOXD NO_USE STANDBY MINUTES=%d\n", no_use.minutes);
   standby_changed_ms = monotonic_ms();
-  enter_standby();
+  show_standby(STANDBY_CAUSE_BOX, automatic_standby_turns_tv_off());
 }
 
 static void standby_after_screensaver(void) {
   hide_no_use_countdown();
   printf("FREETVBOXD SCREENSAVER STANDBY\n");
   standby_changed_ms = monotonic_ms();
-  show_standby(STANDBY_CAUSE_TV_OFF, settings_tv_control());
+  show_standby(STANDBY_CAUSE_TV_OFF, automatic_standby_turns_tv_off());
 }
 
 static void keep_watching(void) {
@@ -4510,7 +4826,44 @@ static const char *service_of_channel(int number) {
   return channel ? channel->service : "";
 }
 
+static void check_picture_notices(void) {
+  if (ui_notice_shown() == UI_NOTICE_PICTURE) {
+    if (!picture_offer_fits()) ui_hide_notice(UI_NOTICE_PICTURE);
+    return;
+  }
+  if (standing_by || kids_control() || !ui_on_menu_screen()) return;
+  if (display_output_sharp_menus_due()) {
+    offer_restart_for_menus();
+    return;
+  }
+  if (!ui_welcome_page_has_room() || !picture_offer_fits()) return;
+  struct ui_notice notice;
+  display_output_describe_offer(&notice);
+  ui_show_notice(&notice);
+}
+
+static int picture_offer_fits(void) {
+  const int somebody_there = key_pressed_since_start &&
+    monotonic_seconds() - remote_pressed_at < SOMEBODY_THERE_SECONDS;
+  return somebody_there && display_output_offer_due() && player_is_stopped() &&
+    restart_answer_now() == BOX_CONTROL_OK && !updates_restart_expected() &&
+    !updates_prompt_due();
+}
+
+static void offer_restart_for_menus(void) {
+  display_output_sharp_menus_told();
+  if (restart_answer_now() != BOX_CONTROL_OK || updates_restart_expected()) {
+    ui_show_message(MENUS_SHARPER_LATER);
+    return;
+  }
+  struct ui_notice notice;
+  picture_notice_restart(&notice);
+  ui_show_notice(&notice);
+}
+
 static void answer_notice(enum ui_notice_kind kind, enum ui_notice_answer answer) {
+  if (kind == UI_NOTICE_PICTURE) display_output_answer_offer(answer == UI_NOTICE_ACCEPT);
+  if (kind == UI_NOTICE_SHARP_MENUS && answer == UI_NOTICE_ACCEPT) restart_now();
   if (kind == UI_NOTICE_RECORDING) answer_live_clash(answer == UI_NOTICE_ACCEPT);
   if (kind == UI_NOTICE_PLAYER_STOPPED) answer_player_stopped(answer);
   if (kind == UI_NOTICE_SLEEP) keep_watching();

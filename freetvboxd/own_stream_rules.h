@@ -21,6 +21,7 @@ static inline int own_stream_id_good(const char *id) {
 }
 
 int own_stream_address_good(const char *address);
+int own_stream_address_long(const char *address);
 size_t own_stream_host_end(const char *address);
 void own_stream_fold_text(const char *text, char *out, size_t size);
 

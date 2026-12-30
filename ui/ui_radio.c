@@ -13,6 +13,7 @@
 #define MARK_HEIGHT ui_px(56)
 #define MARK_GAP ui_px(20)
 #define TEXT_WIDTH (BLOCK_WIDTH - MARK_WIDTH - MARK_GAP)
+#define REASON_LINES 2
 #define LINE_GAP ui_px(6)
 #define PROGRESS_HEIGHT ui_px(4)
 #define PROGRESS_STEPS 1000
@@ -93,7 +94,7 @@ static void timing_changed(void);
 static void repaint(void);
 static void fill_texts(void);
 static void show_music_mark(int music);
-static void set_fitted(lv_obj_t *label, const char *text, int width);
+static void set_fitted(lv_obj_t *label, const char *text, int lines);
 static void refresh_progress(void);
 static int seconds_since(uint32_t then_ms);
 
@@ -126,6 +127,8 @@ void ui_radio_create(lv_obj_t *screen) {
   lv_obj_set_style_radius(progress, PROGRESS_HEIGHT / 2, LV_PART_INDICATOR);
   lv_obj_set_style_anim_duration(progress, 0, 0);
   next = build_line(column, ui_fonts.meta);
+  lv_label_set_long_mode(next, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_set_style_max_width(next, TEXT_WIDTH, 0);
   lv_obj_add_flag(backdrop, LV_OBJ_FLAG_HIDDEN);
   repaint();
 }
@@ -382,9 +385,9 @@ static void fill_texts(void) {
     lv_obj_remove_flag(mark_number, LV_OBJ_FLAG_HIDDEN);
   }
   show_music_mark(shown.music);
-  set_fitted(name, shown.name, TEXT_WIDTH);
-  set_fitted(title, shown.title, TEXT_WIDTH);
-  set_fitted(next, shown.next, TEXT_WIDTH);
+  set_fitted(name, shown.name, 1);
+  set_fitted(title, shown.title, 1);
+  set_fitted(next, shown.next, shown.next_is_reason ? REASON_LINES : 1);
   if (shown.title[0]) lv_obj_remove_flag(title, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
   if (shown.next[0]) lv_obj_remove_flag(next, LV_OBJ_FLAG_HIDDEN);
@@ -403,9 +406,9 @@ static void show_music_mark(int music) {
   lv_obj_remove_flag(mark_icon, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void set_fitted(lv_obj_t *label, const char *text, int width) {
+static void set_fitted(lv_obj_t *label, const char *text, int lines) {
   char fitted[FITTED_SIZE];
-  ui_text_fit(fitted, sizeof fitted, label, text, width, 1);
+  ui_text_fit(fitted, sizeof fitted, label, text, TEXT_WIDTH, lines);
   lv_label_set_text(label, fitted);
 }
 

@@ -10,7 +10,7 @@ trap 'docker rm -f $server > /dev/null 2>&1; docker network rm $network > /dev/n
 alpine_with() {
   printf 'FROM alpine:3.23\nRUN apk add --no-cache %s\n' "$1"
 }
-tools=$(alpine_with "ffmpeg python3 exfatprogs" | docker build -q -)
+tools=$(alpine_with "ffmpeg python3 exfatprogs openssl" | docker build -q -)
 box=$(alpine_with "iproute2" | docker build -q --platform "$platform" -)
 mkdir -p build/media
 docker run --rm -v "$PWD":/v "$tools" sh /v/freetvbox-media/tests/make-clips.sh /v/build/media/clips
@@ -25,7 +25,7 @@ docker run -d --privileged --name "$server" --network "$network" -w /v/build/med
   -v "$PWD":/v "$tools" sleep 900 > /dev/null
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")
 docker exec "$server" ip addr add $public/32 dev eth0
-docker exec -d "$server" python3 /v/freetvbox-media/tests/stream_server.py \
+docker exec -d "$server" python3 -B /v/freetvbox-media/tests/stream_server.py \
   "$address" "$address" $public ::1 ::1
 docker run --rm --init --privileged --network "$network" --platform "$platform" -v "$PWD":/v \
   "$box" sh -c "ip route add $public/32 dev eth0 && cp /v/$program /tmp/media-program &&

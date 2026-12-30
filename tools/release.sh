@@ -33,15 +33,17 @@ check_ready() {
 }
 
 build_unsigned() {
+  local tested=
   rm -rf "$out" "$source_out"
+  ! sh tools/health/preflight-tier.sh --full > /dev/null 2>&1 || tested=tested
   if [ -z "$build_mac" ]; then
     echo "Building the release on this Mac"
-    sh tools/release-build.sh "$version"
+    sh tools/release-build.sh "$version" $tested
     return 0
   fi
   echo "Building the release on the build Mac"
   FTB_SUFFIX=-release FTB_INPUTS="$build_mac_inputs" "$build_mac" "$PWD" \
-    "rm -rf build/release && sh tools/health/build-mac.sh ready && sh tools/release-build.sh $version"
+    "rm -rf build/release && sh tools/health/build-mac.sh ready && sh tools/release-build.sh $version $tested"
 }
 
 check_update_set() {

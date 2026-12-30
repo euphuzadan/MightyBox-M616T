@@ -11,6 +11,11 @@
 #define TV_SYSTEM_720P_60 6
 #define TV_SYSTEM_1080I_60 8
 #define TV_SYSTEM_1080P_60 9
+#define TV_SYSTEM_2160P_24 14
+#define TV_SYSTEM_2160P_25 15
+#define TV_SYSTEM_2160P_30 16
+#define TV_SYSTEM_2160P_50 17
+#define TV_SYSTEM_2160P_60 18
 #define OUTPUT_TRIAL_MS 15000
 #define OUTPUT_REVERT_FIRST_WAIT_MS 1000
 #define OUTPUT_REVERT_LONGEST_WAIT_MS 30000
@@ -19,6 +24,7 @@
 #define TV_READ_MS 30000
 #define TV_MAKER_TEXT 4
 #define TV_MODEL_TEXT 16
+#define OUTPUT_NAME_TEXT 24
 
 enum tv_listing { TV_LISTING_UNKNOWN, TV_LISTING_NO, TV_LISTING_YES };
 
@@ -65,6 +71,11 @@ struct output_revert {
   int wait_ms;
 };
 
+struct output_names {
+  char tried[OUTPUT_NAME_TEXT];
+  char previous[OUTPUT_NAME_TEXT];
+};
+
 struct output_state {
   struct output_choice choice;
   int tv_system;
@@ -91,8 +102,12 @@ enum ui_picture_rate output_choice_rate(struct output_choice choice, int current
 int output_choice_made(struct output_choice choice);
 int output_rate_chosen(enum ui_picture_rate rate);
 const char *output_format_name(int tv_system);
+int output_format_4k_of_rate(int hertz);
 int output_format_sixty_hertz_of(int tv_system);
 const char *output_format_short_name(int tv_system);
+int output_format_offer(struct output_choice choice, const struct tv_formats *tv,
+  int current_tv_system);
+struct output_names output_question_names(int tried_tv_system, int previous_tv_system);
 const char *output_setting_key(enum ui_resolution setting);
 int output_setting_chosen(enum ui_resolution setting);
 enum ui_resolution output_setting_valid(int value);

@@ -8,6 +8,7 @@
 #define SAME_SILENCE_SECONDS 3.0
 #define MIN_SPOTS 3
 #define MERGE_GAP_SECONDS 45.0
+#define SAME_BREAK_SECONDS 1.0
 #define EDL_COMMERCIAL 3
 #define EDL_CUT 0
 #define EDL_LINE_TEXT 96
@@ -102,6 +103,19 @@ int ad_breaks_index_at(const struct ad_break *breaks, int count, double position
     if (position >= breaks[i].start && position < breaks[i].end) return i;
   }
   return -1;
+}
+
+uint64_t ad_breaks_carry_skips(const struct ad_break *old, int old_count, uint64_t skipped,
+  const struct ad_break *fresh, int fresh_count) {
+  uint64_t carried = 0;
+  for (int i = 0; i < fresh_count && i < AD_BREAK_LIMIT; i++) {
+    for (int j = 0; j < old_count && j < AD_BREAK_LIMIT; j++) {
+      const int same = fabs(fresh[i].start - old[j].start) < SAME_BREAK_SECONDS &&
+        fabs(fresh[i].end - old[j].end) < SAME_BREAK_SECONDS;
+      if (same && (skipped >> j & 1)) carried |= (uint64_t)1 << i;
+    }
+  }
+  return carried;
 }
 
 int ad_breaks_edl_path(const char *recording_path, char *out, size_t size) {

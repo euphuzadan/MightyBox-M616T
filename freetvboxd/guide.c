@@ -10,6 +10,7 @@
 #include "cancel_recording.h"
 #include "guide_event.h"
 #include "guide.h"
+#include "guide_gaps.h"
 #include "guide_grab.h"
 #include "guide_icons.h"
 #include "guide_store.h"
@@ -17,6 +18,7 @@
 #include "recording_rules.h"
 #include "schedule.h"
 #include "settings.h"
+#include "signal_check.h"
 #include "stopped_episodes.h"
 #include "tvh.h"
 #include "watch_words.h"
@@ -40,6 +42,7 @@
 #define UPDATE_LIMIT_SECONDS 1200
 #define UPDATE_FAILED "The guide could not be updated"
 #define UPDATE_RUNNING -1
+#define SIGNAL_CHANNEL_LIMIT 256
 #define SAME_SHOW_SUFFIX "( ?[-:(].*)?$"
 #define REGEX_SYNTAX ".*+?^${}()|[]\\"
 #define START_CHECK_SECONDS 30
@@ -170,6 +173,8 @@ static int grab_running(void);
 static void finish_update(int fresh);
 static void set_updating(int updating);
 static void note_guide_read(int channels, int with_programmes);
+static void note_guide_gaps(const unsigned char *has_programmes, int count);
+static void tell_guide_gaps(void);
 static void queue_request(const struct request *request);
 static struct ui_recording_rules default_rules(void);
 static int run_requests(void);
@@ -553,7 +558,17 @@ static int grab_running(void) {
 
 static void finish_update(int fresh) {
   if (!fresh) set_message(UPDATE_FAILED);
+  else tell_guide_gaps();
   set_updating(0);
+}
+
+static void tell_guide_gaps(void) {
+  struct ui_guide_status status;
+  guide_copy_status(&status);
+  char gaps[UI_LONG_TEXT];
+  char text[UI_LONG_TEXT];
+  if (!ui_health_describe_guide_gaps(&status.gaps, gaps, sizeof gaps)) return;
+  if (snprintf(text, sizeof text, "Guide updated. %s", gaps) < (int)sizeof text) set_message(text);
 }
 
 static void set_updating(int updating) {
@@ -567,6 +582,19 @@ static void note_guide_read(int channels, int with_programmes) {
   guide_status.updated_at = (int64_t)time(NULL);
   guide_status.channels = channels;
   guide_status.channels_with_programmes = with_programmes;
+  pthread_mutex_unlock(&guide_lock);
+}
+
+static void note_guide_gaps(const unsigned char *has_programmes, int count) {
+  static struct signal_channel channels[SIGNAL_CHANNEL_LIMIT];
+  if (grab_running() != 0) return;
+  const int found = signal_check_channels(channels, SIGNAL_CHANNEL_LIMIT);
+  if (found <= 0) return;
+  const struct ui_guide_gaps gaps = guide_gaps_of(channels, found, guide_channels, has_programmes,
+    count);
+  printf("FREETVBOXD GUIDE NETWORKS_WITHOUT=%d CHANNELS=%d\n", gaps.networks, gaps.channels);
+  pthread_mutex_lock(&guide_lock);
+  guide_status.gaps = gaps;
   pthread_mutex_unlock(&guide_lock);
 }
 
@@ -1508,6 +1536,7 @@ static int refresh_guide(void) {
   if (guide_builder_init(&builder)) return 0;
   int events = 0;
   int with_programmes = 0;
+  static unsigned char has_programmes[UI_GUIDE_CHANNELS];
   for (int i = 0; i < count; i++) {
     const int channel = guide_builder_add_channel(&builder, guide_channels[i].number,
       guide_channels[i].name);
@@ -1518,7 +1547,8 @@ static int refresh_guide(void) {
       return 0;
     }
     events += fetched;
-    with_programmes += fetched > 0;
+    has_programmes[i] = fetched > 0;
+    with_programmes += has_programmes[i];
     run_requests();
     usleep(CHANNEL_PAUSE_US);
   }
@@ -1528,7 +1558,10 @@ static int refresh_guide(void) {
     return 0;
   }
   guide_read_at = monotonic_seconds();
-  if (events) note_guide_read(count, with_programmes);
+  if (events) {
+    note_guide_read(count, with_programmes);
+    note_guide_gaps(has_programmes, count);
+  }
   struct ui_guide *guide = with_history(guide_builder_finish(&builder, 1));
   if (events && guide_store_save(guide, cache_file)) printf("FREETVBOXD GUIDE CACHE SAVE FAILED\n");
   publish_guide_with_marks(guide);

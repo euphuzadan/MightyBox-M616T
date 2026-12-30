@@ -5,11 +5,12 @@ import {NO_PROGRAMME_INFORMATION} from '../on-now.js'
 import {PLAY_LABELS, playOnTv} from '../on-tv.js'
 import {filterNote, listedChannels} from '../radio-list.js'
 import {favouritesStore} from '../stores/favourites.js'
+import {emptyWords, streamChannels} from '../no-channels.js'
+import {channelScanStore} from '../stores/channel-scan.js'
 import {onNowStore, refreshOnNow} from '../stores/on-now.js'
+import {streamsStore} from '../streams.js'
 import {PlayIcon, StarIcon} from './icons.js'
-
-const EMPTY_TEXT = {tv: 'No TV channels found. Scan for channels on the TV.',
-  radio: 'No radio stations found. Scan for channels on the TV.'}
+import {EmptyWords} from './empty-words.js'
 
 export const mountOnNowView = ({target, kind}) => createApp(OnNowList, {kind}).mount(target)
 
@@ -86,12 +87,29 @@ const OnNowRow = {
   },
 }
 
+const StreamRow = {
+  components: {PlayChannelButton},
+  props: {channel: {type: Object, required: true}, kind: String},
+  template: `
+    <div class="on-now-row is-stream">
+      <span class="channel-tile">{{ channel.number }}</span>
+      <span class="on-now-text"><span class="on-now-title">{{ channel.name }}</span></span>
+      <play-channel-button :channel="channel" :kind="kind" />
+    </div>
+  `,
+}
+
 export const OnNowList = {
-  components: {OnNowRow},
+  components: {EmptyWords, OnNowRow, StreamRow},
   props: {kind: {type: String, required: true}},
   template: `
     <template v-if="store.guide">
-      <p v-if="!channels.length" class="empty">{{ emptyText }}</p>
+      <template v-if="!channels.length">
+        <empty-words :words="words" :refresh="refresh" />
+        <div v-if="streams.length" class="on-now own-streams">
+          <stream-row v-for="stream in streams" :key="stream.uuid" :channel="stream" :kind="kind" />
+        </div>
+      </template>
       <div v-else class="on-now-list">
         <p v-if="note" class="summary on-now-note">{{ note }}</p>
         <div class="on-now">
@@ -108,7 +126,11 @@ export const OnNowList = {
       favourites: store.favourites, kind: props.kind}))
     const note = computed(() => filterNote({guide: store.guide, favourites: store.favourites,
       kind: props.kind}))
-    return {store, channels, note, emptyText: EMPTY_TEXT[props.kind]}
+    const words = computed(() => emptyWords({guide: store.guide, kind: props.kind,
+      scan: channelScanStore.scan}))
+    const streams = computed(() => streamChannels({guide: store.guide, streams: streamsStore.list,
+      kind: props.kind}))
+    return {store, channels, note, words, streams, refresh: refreshOnNow}
   },
 }
 

@@ -1,9 +1,12 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "channel_scan_rules.h"
 
 #define MHZ 1000000.0
 #define UNKNOWN_ID 65535
+#define OFFSET_7_MHZ_HZ 125000
+#define OFFSET_8_MHZ_HZ 167000
 
 static const double au_vhf_mhz[] = {177.5, 184.5, 191.5, 198.5, 205.625, 212.5, 219.5, 226.5};
 
@@ -16,7 +19,9 @@ static int first_with_channels(const struct channel_scan_mux *muxes, const int *
   int count);
 static int preferred(const struct channel_scan_mux *a, const struct channel_scan_mux *b);
 static int unsound(const struct channel_scan_mux *mux);
+static int strong(const struct channel_scan_mux *mux);
 static int mostly_bad(const struct channel_scan_quality *quality);
+static int breaks_up(const struct channel_scan_quality *quality);
 static int proven_good(const struct channel_scan_quality *quality);
 static int usable(const struct channel_scan_mux *mux);
 static int doomed(const struct channel_scan_mux *muxes, int count,
@@ -27,13 +32,30 @@ int channel_scan_plan(const char *zone, struct channel_scan_tuning *out, int lim
   return australian_plan(out, limit);
 }
 
+int channel_scan_near(uint32_t one_hz, uint32_t other_hz) {
+  const uint32_t apart = one_hz > other_hz ? one_hz - other_hz : other_hz - one_hz;
+  return apart < CHANNEL_SCAN_NEAR_HZ;
+}
+
+int channel_scan_worth_offsets(const struct channel_scan_reading *reading) {
+  return reading->tuner_found && !reading->locked && reading->half_locked;
+}
+
+void channel_scan_offsets(const struct channel_scan_tuning *centre,
+  struct channel_scan_tuning out[CHANNEL_SCAN_OFFSETS]) {
+  const uint32_t step = centre->bandwidth_mhz == 8 ? OFFSET_8_MHZ_HZ : OFFSET_7_MHZ_HZ;
+  out[0] = (struct channel_scan_tuning){centre->frequency_hz + step, centre->bandwidth_mhz};
+  out[1] = (struct channel_scan_tuning){centre->frequency_hz - step, centre->bandwidth_mhz};
+}
+
 int channel_scan_worst_case_seconds(enum ui_channel_scan_stage stage, int frequencies_left) {
   const int map = CHANNEL_SCAN_MOVE_SECONDS + CHANNEL_SCAN_MAP_SECONDS;
   const int scans = 2 * CHANNEL_SCAN_SCAN_SECONDS + 2 * CHANNEL_SCAN_NUMBER_SECONDS +
     CHANNEL_SCAN_COMPARE_SECONDS;
   if (stage == UI_CHANNEL_SCAN_ADDING_CHANNELS) return map;
   if (stage == UI_CHANNEL_SCAN_SCANNING) return scans + map;
-  return frequencies_left * CHANNEL_SCAN_LOCK_SECONDS + scans + map;
+  const int offsets = CHANNEL_SCAN_OFFSET_LIMIT * CHANNEL_SCAN_OFFSETS;
+  return (frequencies_left + offsets) * CHANNEL_SCAN_LOCK_SECONDS + scans + map;
 }
 
 enum channel_scan_finding channel_scan_finding(const struct channel_scan_reading *reading) {
@@ -43,24 +65,35 @@ enum channel_scan_finding channel_scan_finding(const struct channel_scan_reading
 
 int channel_scan_weak(const struct channel_scan_reading *reading) {
   if (!reading->tuner_found || !reading->locked) return 0;
-  return reading->strength_percent < UI_SIGNAL_WEAK_PERCENT || reading->errors > 0 ||
-    reading->errors == CHANNEL_SCAN_UNREADABLE;
+  if (reading->errors > 0 || reading->errors == CHANNEL_SCAN_UNREADABLE) return 1;
+  return reading->strength_percent < UI_SIGNAL_WEAK_PERCENT &&
+    reading->clean_samples < CHANNEL_SCAN_CLEAN_SAMPLES;
+}
+
+int channel_scan_faint(const struct channel_scan_reading *reading) {
+  return reading->tuner_found && reading->locked && !channel_scan_weak(reading) &&
+    reading->strength_percent < UI_SIGNAL_WEAK_PERCENT;
 }
 
 struct channel_scan_reading channel_scan_better(const struct channel_scan_reading *first,
   const struct channel_scan_reading *second) {
-  if (!second->tuner_found || !second->locked) return *first;
-  if (channel_scan_weak(first) != channel_scan_weak(second)) {
-    return channel_scan_weak(first) ? *second : *first;
-  }
-  if (second->errors == CHANNEL_SCAN_UNREADABLE) return *first;
-  if (first->errors == CHANNEL_SCAN_UNREADABLE) return *second;
-  return second->errors < first->errors ? *second : *first;
+  return channel_scan_takes_over(first, second) ? *second : *first;
+}
+
+int channel_scan_takes_over(const struct channel_scan_reading *first,
+  const struct channel_scan_reading *second) {
+  if (!second->tuner_found || !second->locked) return 0;
+  if (!first->locked) return 1;
+  if (channel_scan_weak(first) != channel_scan_weak(second)) return channel_scan_weak(first);
+  if (second->errors == CHANNEL_SCAN_UNREADABLE) return 0;
+  if (first->errors == CHANNEL_SCAN_UNREADABLE) return 1;
+  return second->errors < first->errors;
 }
 
 int channel_scan_mapped(const struct channel_scan_mux *muxes, int count, int at) {
   const struct channel_scan_mux *mux = &muxes[at];
-  if (!channel_scan_unsettled(mux) || mux->weak || mux->moved_away || mux->left_alone) return 0;
+  if (mux->weak || mux->moved_away || mux->left_alone) return 0;
+  if (!channel_scan_unsettled(mux)) return mux->scanned_ok;
   return mux->channels || channel_scan_rival(muxes, count, at) < 0;
 }
 
@@ -71,6 +104,10 @@ int channel_scan_set_aside(const struct channel_scan_mux *muxes, int count, int 
     if (mux->weak && !mux->channels && !mux->moved_away && !doomed(muxes, count, mux)) out[found++] = i;
   }
   return found;
+}
+
+int channel_scan_on_air(int64_t last_seen, int64_t now) {
+  return last_seen <= 0 || now - last_seen < CHANNEL_SCAN_OFF_AIR_SECONDS;
 }
 
 int channel_scan_unsettled(const struct channel_scan_mux *mux) {
@@ -108,6 +145,21 @@ uint32_t channel_scan_mux_frequency(const char *iptv_url) {
   return (uint32_t)frequency;
 }
 
+int channel_scan_mux_bandwidth(const char *iptv_url) {
+  if (!channel_scan_mux_frequency(iptv_url)) return CHANNEL_SCAN_USUAL_BANDWIDTH_MHZ;
+  const char *bandwidth = strchr(iptv_url + strlen(CHANNEL_SCAN_MUX_URL), '/');
+  const int megahertz = bandwidth ? atoi(bandwidth + 1) : 0;
+  return megahertz ? megahertz : CHANNEL_SCAN_USUAL_BANDWIDTH_MHZ;
+}
+
+void channel_scan_mux_url(const struct channel_scan_tuning *tuning, char *out, size_t size) {
+  char bandwidth[8] = "";
+  if (tuning->bandwidth_mhz != CHANNEL_SCAN_USUAL_BANDWIDTH_MHZ) {
+    snprintf(bandwidth, sizeof bandwidth, "/%d", tuning->bandwidth_mhz);
+  }
+  snprintf(out, size, "%s%u%s", CHANNEL_SCAN_MUX_URL, tuning->frequency_hz, bandwidth);
+}
+
 int channel_scan_unknown(const struct channel_scan_tuning *plan, int plan_count,
   const struct channel_scan_mux *muxes, int mux_count, struct channel_scan_tuning *out) {
   int count = 0;
@@ -133,7 +185,9 @@ int channel_scan_strength(const struct channel_scan_quality *quality) {
 }
 
 int channel_scan_poor(const struct channel_scan_quality *quality) {
-  return mostly_bad(quality) || channel_scan_strength(quality) < UI_SIGNAL_WEAK_PERCENT;
+  if (mostly_bad(quality)) return 1;
+  const int clean = !quality->bad_rounds && quality->rounds >= CHANNEL_SCAN_ROUNDS;
+  return !clean && channel_scan_strength(quality) < UI_SIGNAL_WEAK_PERCENT;
 }
 
 int channel_scan_clearly_better(const struct channel_scan_quality *candidate,
@@ -141,7 +195,7 @@ int channel_scan_clearly_better(const struct channel_scan_quality *candidate,
   if (!proven_good(candidate) || !current->rounds) return 0;
   const int gain = channel_scan_strength(candidate) - channel_scan_strength(current);
   if (mostly_bad(current)) return gain >= -CHANNEL_SCAN_SAME_POINTS;
-  if (current->errors_last_hour >= UI_SIGNAL_MANY_ERRORS) return gain >= CHANNEL_SCAN_SAME_POINTS;
+  if (breaks_up(current)) return gain >= CHANNEL_SCAN_SAME_POINTS;
   return gain >= CHANNEL_SCAN_BETTER_POINTS;
 }
 
@@ -158,19 +212,19 @@ int channel_scan_more_rounds(const struct channel_scan_mux *candidate,
   const struct channel_scan_mux *current) {
   const struct channel_scan_quality *quality = &candidate->quality;
   if (!candidate->channels) return channel_scan_undecided(quality, &current->quality);
-  return quality->errors_last_hour < UI_SIGNAL_MANY_ERRORS && quality->bad_rounds <= 1 &&
+  return !breaks_up(quality) && quality->bad_rounds <= 1 &&
     quality->rounds < CHANNEL_SCAN_ROUND_LIMIT &&
     quality->rounds - quality->bad_rounds < CHANNEL_SCAN_ROUNDS;
 }
 
 int channel_scan_undecided(const struct channel_scan_quality *candidate,
   const struct channel_scan_quality *current) {
-  if (candidate->errors_last_hour >= UI_SIGNAL_MANY_ERRORS) return 0;
+  if (breaks_up(candidate)) return 0;
   if (candidate->rounds >= CHANNEL_SCAN_ROUND_LIMIT || candidate->bad_rounds > 1) return 0;
   if (candidate->rounds - candidate->bad_rounds >= CHANNEL_SCAN_ROUNDS) return 0;
   if (!candidate->rounds || !current->rounds || current->bad_rounds) return 1;
   const int gain = channel_scan_strength(candidate) - channel_scan_strength(current);
-  const int wanted = current->errors_last_hour >= UI_SIGNAL_MANY_ERRORS
+  const int wanted = breaks_up(current)
     ? CHANNEL_SCAN_SAME_POINTS
     : CHANNEL_SCAN_BETTER_POINTS;
   return gain >= wanted / 2;
@@ -188,8 +242,12 @@ int channel_scan_copies_of(const struct channel_scan_mux *muxes, int count, int 
 
 int channel_scan_best_copy(const struct channel_scan_mux *muxes, const int *copies, int count) {
   int sound = 0;
+  int any_strong = 0;
   int strongest = 0;
-  for (int i = 0; i < count; i++) sound += !unsound(&muxes[copies[i]]);
+  for (int i = 0; i < count; i++) {
+    sound += !unsound(&muxes[copies[i]]);
+    any_strong += strong(&muxes[copies[i]]);
+  }
   for (int i = 0; i < count; i++) {
     if (sound && unsound(&muxes[copies[i]])) continue;
     const int strength = channel_scan_strength(&muxes[copies[i]].quality);
@@ -198,7 +256,7 @@ int channel_scan_best_copy(const struct channel_scan_mux *muxes, const int *copi
   int best = -1;
   for (int i = 0; i < count; i++) {
     const struct channel_scan_mux *mux = &muxes[copies[i]];
-    if (sound && unsound(mux)) continue;
+    if ((sound && unsound(mux)) || (any_strong && !strong(mux))) continue;
     if (channel_scan_strength(&mux->quality) < strongest - CHANNEL_SCAN_SAME_POINTS) continue;
     if (best < 0 || preferred(mux, &muxes[best])) best = copies[i];
   }
@@ -253,7 +311,7 @@ static int add_tuning(struct channel_scan_tuning *out, int count, int limit, dou
 }
 
 static int has_frequency(const struct channel_scan_mux *muxes, int count, uint32_t frequency) {
-  for (int i = 0; i < count; i++) if (muxes[i].frequency_hz == frequency) return 1;
+  for (int i = 0; i < count; i++) if (channel_scan_near(muxes[i].frequency_hz, frequency)) return 1;
   return 0;
 }
 
@@ -290,13 +348,24 @@ static int unsound(const struct channel_scan_mux *mux) {
   return mux->quality.rounds ? mostly_bad(&mux->quality) : mux->weak;
 }
 
+static int strong(const struct channel_scan_mux *mux) {
+  if (unsound(mux)) return 0;
+  return mux->quality.rounds ? channel_scan_strength(&mux->quality) >= UI_SIGNAL_WEAK_PERCENT
+    : !mux->faint;
+}
+
+static int breaks_up(const struct channel_scan_quality *quality) {
+  return ui_signal_breaks_up(quality->errors_last_hour, quality->bursts_last_hour);
+}
+
 static int mostly_bad(const struct channel_scan_quality *quality) {
   return quality->bad_rounds * 2 > quality->rounds;
 }
 
 static int proven_good(const struct channel_scan_quality *quality) {
   return quality->rounds - quality->bad_rounds >= CHANNEL_SCAN_ROUNDS &&
-    quality->errors_last_hour < UI_SIGNAL_MANY_ERRORS && !channel_scan_poor(quality);
+    !breaks_up(quality) && !mostly_bad(quality) &&
+    channel_scan_strength(quality) >= UI_SIGNAL_WEAK_PERCENT;
 }
 
 static int usable(const struct channel_scan_mux *mux) {

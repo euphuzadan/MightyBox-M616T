@@ -19,13 +19,14 @@
 #include "ui_tennis_rules.h"
 
 #define FRAME_MS 20
-#define GOLF_RANDOM_SHOTS 10000
+#define GOLF_RANDOM_SHOTS 4000
 #define GOLF_LONGEST_ROLL_MS 15000
 #define GOLF_PAR_LEAST 54
 #define GOLF_PAR_MOST 58
 #define GOLF_OK_LEAST_NOTCH 12
 #define GOLF_OK_MOST_NOTCH 32
 #define GOLF_OK_PLAYERS 50
+#define GOLF_ALL_PHASES_MS 24000
 #define GOLF_OK_SHARE 0.75f
 #define GOLF_BOARD_MARGIN 20.0f
 #define GOLF_LANE_GAP_CELLS 5
@@ -85,7 +86,6 @@
 #define RACER_LAG_FRAMES 15
 #define RACER_END_STAGE 60
 #define RACER_BUSY_SECONDS 2.0f
-#define FIRST_BEND_CURVE 0.005f
 
 static int failures;
 
@@ -3543,7 +3543,7 @@ static const struct golf_hole test_sand = {.par = 3, .tee = {100, 300}, .cup = {
 static const struct golf_hole test_arc = {.par = 3, .tee = {200, 500}, .cup = {800, 500},
   .pieces = {{GOLF_ARC, 500, 500, 500, 500, 300, 180, 180, 60, 60}}};
 static const struct golf_hole test_tunnel = {.par = 3, .tee = {100, 300}, .cup = {850, 500},
-  .pieces = {TEST_BOX}, .tunnels = {{{300, 300}, {700, 150}, 90, 5.0f, 400}}};
+  .pieces = {TEST_BOX}, .tunnels = {{{300, 300}, {700, 150}, 90, 5.0f, 13.0f, 400}}};
 static const struct golf_hole test_windmill = {.par = 3, .tee = {500, 180}, .cup = {500, 410},
   .pieces = {TEST_DISC(500, 300, 130)}, .windmill = {{500, 300}, 80, 2400}};
 static const struct golf_hole test_ramp = {.par = 3, .tee = {100, 300}, .cup = {850, 500},
@@ -3629,6 +3629,30 @@ static void test_golf_power_wave(void) {
   golf_advance(&whole, 5 * FRAME_MS);
   for (int i = 0; i < 5; i++) golf_advance(&split, FRAME_MS);
   expect(!memcmp(&whole, &split, sizeof whole), "a late batch of frames matches single frames");
+}
+
+static void test_golf_power_level(void) {
+  struct golf_game game;
+  golf_start(&game);
+  int same = 1;
+  int ahead = 1;
+  float longest = 0;
+  for (int i = 0; i < 2 * GOLF_POWER_MS / FRAME_MS; i++) {
+    const int next_ms = golf_power_ms_after(&game, FRAME_MS);
+    same = same && fabsf(golf_power_level(game.power_ms) - golf_power(&game)) < 1e-6f;
+    const float step = fabsf(golf_power_level(next_ms) - golf_power_level(game.power_ms));
+    if (step > longest) longest = step;
+    golf_advance(&game, FRAME_MS);
+    ahead = ahead && game.power_ms == next_ms;
+  }
+  expect(same, "the power shown is the power that a hit uses");
+  expect(ahead, "the power after a frame is known before the frame");
+  expect(longest <= 1.0f / GOLF_POWER_NOTCHES + 1e-6f, "the power never moves more than a notch a frame");
+  expect(golf_power_level(GOLF_POWER_MS / 4 + 5) > golf_power_level(GOLF_POWER_MS / 4),
+    "the power level has no steps in it");
+  golf_hit(&game);
+  expect(golf_power_ms_after(&game, 5 * FRAME_MS) == game.power_ms,
+    "the power after a hit is the power of the hit");
 }
 
 static void test_golf_timing_whole_frames(void) {
@@ -3801,24 +3825,66 @@ static void test_golf_cup_stages(void) {
   expect(event != GOLF_HOLED, "a putt that drops on hole 1 lips out on the back nine");
 }
 
-static void test_golf_kept_aim(void) {
+static void test_golf_aim_after_a_shot(void) {
   struct golf_game game;
+  for (int hole = 0; hole < GOLF_HOLES; hole++) {
+    golf_start_at(&game, hole);
+    golf_aim(&game, 90);
+    golf_wait_for_notch(&game, 3);
+    golf_hit(&game);
+    golf_roll_frames(&game);
+    if (game.phase != GOLF_AIMING) continue;
+    const struct golf_spot rest = {game.ball_x, game.ball_y};
+    expect(game.aim_degrees == (float)golf_route_aim(game.course, rest),
+      "the aim turns back to the route after each shot");
+  }
+  game_difficulty_set(GAME_DIFFICULTY_HARD);
   golf_start_at(&game, GOLF_CUP_AIM_HOLES);
-  const int start = game.aim_degrees;
+  golf_aim(&game, 90);
+  const float turned = game.aim_degrees;
   golf_wait_for_notch(&game, 3);
-  game.aim_degrees = (start + 90) % 360;
   golf_hit(&game);
   golf_roll_frames(&game);
-  expect(game.phase == GOLF_AIMING && game.aim_degrees == (start + 90) % 360,
-    "from hole 4 the aim stays where the last shot went");
-  golf_start_at(&game, 0);
-  golf_wait_for_notch(&game, 3);
-  game.aim_degrees = 90;
-  golf_hit(&game);
-  golf_roll_frames(&game);
-  const struct golf_spot rest = {game.ball_x, game.ball_y};
-  expect(game.aim_degrees == golf_route_aim(game.course, rest),
-    "on holes 1 to 3 the aim turns back to the route after each shot");
+  expect(game.phase == GOLF_AIMING && game.aim_degrees == turned,
+    "on Hard the aim stays where the last shot went");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
+static int golf_sees_route(const struct golf_hole *hole, struct golf_spot from) {
+  if (golf_clear_line(hole, from, hole->cup)) return 1;
+  for (int i = 0; i < golf_aim_count(hole); i++) {
+    if (golf_clear_line(hole, from, hole->aims[i])) return 1;
+  }
+  return 0;
+}
+
+static int golf_leads_round(const struct golf_hole *hole, struct golf_spot from, int degrees) {
+  const float across = cosf((float)degrees / 57.29578f);
+  const float down = sinf((float)degrees / 57.29578f);
+  for (float reach = 10; reach < GOLF_WIDTH; reach += 10) {
+    const struct golf_spot at = {from.x + across * reach, from.y + down * reach};
+    if (!golf_clear_line(hole, from, at)) return 0;
+    if (golf_sees_route(hole, at)) return 1;
+  }
+  return 0;
+}
+
+static void test_golf_aim_behind_a_corner(void) {
+  int hidden = 0;
+  int led = 0;
+  for (int hole = 0; hole < GOLF_HOLES; hole++) {
+    const struct golf_hole *course = golf_hole_at(hole);
+    for (int x = 10; x < (int)GOLF_WIDTH; x += 20) {
+      for (int y = 10; y < (int)GOLF_HEIGHT; y += 20) {
+        const struct golf_spot from = {(float)x, (float)y};
+        if (!golf_on_lane(course, from.x, from.y) || golf_sees_route(course, from)) continue;
+        hidden++;
+        led += golf_leads_round(course, from, golf_route_aim(course, from));
+      }
+    }
+  }
+  expect(hidden > 100 && led * 100 >= hidden * 75,
+    "with no clear line to the route the aim leads round the corner, not into the wall");
 }
 
 static void test_golf_coins(void) {
@@ -3873,6 +3939,14 @@ static void test_golf_stroke_cap(void) {
   expect(game.hole == 1 && game.phase == GOLF_AIMING, "play moves on after the stroke limit");
 }
 
+static struct golf_spot golf_tunnel_exit(float speed, float off_middle) {
+  struct golf_game game;
+  golf_play(&game, &test_tunnel, 200, 300 + off_middle, speed, 0);
+  for (int frame = 0; frame < 60 && !game.tunnel_ms; frame++) golf_advance(&game, FRAME_MS);
+  while (game.tunnel_ms) golf_advance(&game, FRAME_MS);
+  return (struct golf_spot){game.speed_x, game.speed_y};
+}
+
 static void test_golf_tunnels(void) {
   struct golf_game game;
   const struct golf_tunnel *tunnel = &test_tunnel.tunnels[0];
@@ -3889,8 +3963,16 @@ static void test_golf_tunnels(void) {
     "the tube dot is half way along the tube half way through the travel time");
   golf_advance(&game, tunnel->travel_ms / 2);
   expect(game.tunnel_ms == 0 && fabsf(game.ball_x - tunnel->exit.x) < 6 &&
-    fabsf(game.speed_y - tunnel->exit_speed) < 0.5f && fabsf(game.speed_x) < 0.01f,
-    "the ball comes out of the exit in the exit direction at the exit speed");
+    game.speed_y > tunnel->exit_slowest && game.speed_y < tunnel->exit_fastest &&
+    fabsf(game.speed_x) < 0.01f, "a ball through the middle comes out straight");
+  const float soft = golf_tunnel_exit(8, 0).y;
+  const float hard = golf_tunnel_exit(24, 0).y;
+  expect(soft >= tunnel->exit_slowest && hard > soft + 2 && hard <= tunnel->exit_fastest,
+    "a harder shot comes out of the tunnel faster, inside the limits");
+  const struct golf_spot left = golf_tunnel_exit(12, 8);
+  const struct golf_spot right = golf_tunnel_exit(12, -8);
+  expect(left.x < -0.5f && right.x > 0.5f && fabsf(left.x + right.x) < 0.01f,
+    "a ball off the middle of the mouth comes out at an angle to the same side");
   golf_play(&game, &test_tunnel, 700, 100, 0, 6);
   event = GOLF_NOTHING;
   for (int frame = 0; frame < 30; frame++) {
@@ -4002,29 +4084,30 @@ static void test_golf_start_aim(void) {
   expect(game.aim_degrees == (at_spot + 360) % 360, "a dogleg aims at the corner, not the wall");
 }
 
-static void test_golf_scripted_round(void) {
+static void golf_scripted_round(int level) {
+  game_difficulty_set(level);
   struct golf_game game;
   golf_start(&game);
   int within = 1;
   int dropped = 1;
   enum golf_event last = GOLF_NOTHING;
   for (int hole = 0; hole < GOLF_HOLES; hole++) {
-    for (int shot = 0; shot < GOLF_STROKE_CAP && golf_course_shots[hole][shot].notch; shot++) {
+    for (int shot = 0; shot < GOLF_STROKE_CAP && golf_level_shots[level][hole][shot].notch; shot++) {
       if (game.phase != GOLF_AIMING) break;
-      golf_wait_for_notch(&game, golf_course_shots[hole][shot].notch);
-      game.aim_degrees = golf_course_shots[hole][shot].aim;
+      golf_wait_for_notch(&game, golf_level_shots[level][hole][shot].notch);
+      game.aim_degrees = (float)golf_level_shots[level][hole][shot].aim;
       golf_hit(&game);
       golf_roll_frames(&game);
     }
     dropped = dropped && game.phase == GOLF_HOLE_DONE && game.dropped;
-    within = within && game.strokes[hole] <= golf_hole_at(hole)->par + 2;
-    if (!dropped) printf("golf hole %d not holed by the script\n", hole + 1);
+    within = within && game.strokes[hole] == 1;
+    if (!dropped) printf("golf level %d hole %d not holed by the script\n", level, hole + 1);
     for (int frames = 0; game.hole == hole && game.phase != GOLF_OVER && frames < 500; frames++) {
       last = golf_advance(&game, FRAME_MS);
     }
   }
   expect(dropped, "the scripted shots hole out every one of the 18 holes");
-  expect(within, "the scripted shots finish every hole within par + 2");
+  expect(within, "every hole has a hole-in-one");
   expect(last == GOLF_ROUND_OVER && game.phase == GOLF_OVER, "the round ends after hole 18");
   int total = 0;
   for (int hole = 0; hole < GOLF_HOLES; hole++) total += game.strokes[hole];
@@ -4034,12 +4117,93 @@ static void test_golf_scripted_round(void) {
     "the front and back nine add to the total");
 }
 
+static void test_golf_scripted_rounds(void) {
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    golf_scripted_round(level);
+  }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
+static int golf_obstacles(const struct golf_hole *hole) {
+  return golf_wall_count(hole) + golf_bumper_count(hole) + golf_post_count(hole) +
+    golf_blocker_count(hole) + golf_sand_count(hole) + golf_water_count(hole);
+}
+
+static int golf_aces(int hole, float aim) {
+  int aces = 0;
+  for (int notch = 1; notch <= GOLF_POWER_NOTCHES; notch++) {
+    struct golf_game game;
+    golf_start_at(&game, hole);
+    golf_wait_for_notch(&game, notch);
+    game.aim_degrees = aim;
+    golf_hit(&game);
+    golf_roll_frames(&game);
+    aces += game.dropped;
+  }
+  return aces;
+}
+
+static void test_golf_levels(void) {
+  int added[GAME_DIFFICULTY_HARD + 1] = {0};
+  int most = 0;
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    for (int hole = 0; hole < GOLF_HOLES; hole++) {
+      game_difficulty_set(GAME_DIFFICULTY_EASY);
+      const int easy = golf_obstacles(golf_hole_at(hole));
+      game_difficulty_set(level);
+      const int more = golf_obstacles(golf_hole_at(hole)) - easy;
+      added[level] += more;
+      most = more > most ? more : most;
+    }
+  }
+  expect(added[GAME_DIFFICULTY_NORMAL] >= 10 &&
+    added[GAME_DIFFICULTY_HARD] >= added[GAME_DIFFICULTY_NORMAL] + 8,
+    "Normal has more obstacles than Easy, and Hard more than Normal");
+  expect(most <= 3, "no hole gets more than three added obstacles");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
+static int golf_straight_aces(int hole) {
+  int aces = 0;
+  struct golf_game tee;
+  golf_start_at(&tee, hole);
+  for (int frame = 0; frame < GOLF_ALL_PHASES_MS / FRAME_MS; frame++) {
+    struct golf_game game = tee;
+    golf_hit(&game);
+    golf_roll_frames(&game);
+    aces += game.dropped && game.strokes[hole] == 1;
+    golf_advance(&tee, FRAME_MS);
+  }
+  return aces;
+}
+
+static void test_golf_straight_shots(void) {
+  int free_aces = 0;
+  for (int level = GAME_DIFFICULTY_NORMAL; level <= GAME_DIFFICULTY_HARD; level++) {
+    game_difficulty_set(level);
+    for (int hole = 0; hole < GOLF_HOLES; hole++) {
+      const struct golf_hole *course = golf_hole_at(hole);
+      for (int i = 0; i < golf_blocker_count(course); i++) {
+        expect(!(GOLF_ALL_PHASES_MS % course->blockers[i].period_ms),
+          "the straight shots meet each gate at every moment");
+      }
+      const int aces = hole ? golf_straight_aces(hole) : 0;
+      if (aces) printf("golf level %d hole %d: %d straight shots go in\n", level, hole + 1, aces);
+      free_aces += aces;
+    }
+  }
+  expect(!free_aces, "after hole 1 no shot with the start aim goes in with one stroke, at any "
+    "power and any moment, on Normal and Hard");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
 static uint32_t golf_random(uint32_t *seed) {
   *seed = *seed * 1664525u + 1013904223u;
   return *seed >> 8;
 }
 
 static void test_golf_ok_only(void) {
+  game_difficulty_set(GAME_DIFFICULTY_EASY);
   int failed = 0;
   for (int hole = 0; hole < GOLF_CUP_AIM_HOLES; hole++) {
     int holed = 0;
@@ -4060,10 +4224,131 @@ static void test_golf_ok_only(void) {
     printf("golf hole %d: %d of %d OK-only players hole out\n", hole + 1, holed, GOLF_OK_PLAYERS);
     failed++;
   }
-  expect(!failed, "players who only press OK hole out holes 1 to 3 within the limit");
+  expect(!failed, "players who only press OK hole out holes 1 to 3 within the limit on Easy");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
 }
 
-static void test_golf_random_shots(void) {
+static int golf_aces_to_right(int hole) {
+  int widest = 0;
+  int run = 0;
+  for (int press = 0; press <= 24; press++) {
+    struct golf_game game;
+    golf_start_at(&game, hole);
+    golf_aim(&game, (float)press * GOLF_AIM_FINE_STEP);
+    const float aim = game.aim_degrees;
+    run = golf_aces(hole, aim) > 5 ? run + 1 : 0;
+    if (run > widest) widest = run;
+  }
+  return widest;
+}
+
+static void test_golf_tunnel_aces(void) {
+  static const int tunnel_holes[] = {2, 11};
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_NORMAL; level++) {
+    game_difficulty_set(level);
+    for (int i = 0; i < 2; i++) {
+      const int hole = tunnel_holes[i];
+      struct golf_game game;
+      golf_start_at(&game, hole);
+      const int wide = golf_aces_to_right(hole);
+      if (wide < 9) printf("golf hole %d: %d fine steps\n", hole + 1,
+        wide);
+      expect(wide >= 9,
+        "a good shot through the tunnel goes in with one stroke all the way across three presses");
+      expect(!golf_aces(hole, game.aim_degrees), "the start aim does not go in with one stroke");
+    }
+  }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
+static void golf_putt(struct golf_game *game, float off_cup, float speed) {
+  golf_start_at(game, 0);
+  const struct golf_spot cup = game->course->cup;
+  game->phase = GOLF_ROLLING;
+  game->strokes[0] = 1;
+  game->ball_x = cup.x - 30;
+  game->ball_y = cup.y + off_cup;
+  game->speed_x = speed;
+}
+
+static void golf_rest_beside_cup(struct golf_game *game, float over_edge) {
+  golf_putt(game, 0, 0);
+  game->ball_x = game->course->cup.x - golf_cup_radius(0) - GOLF_BALL_RADIUS +
+    2 * GOLF_BALL_RADIUS * over_edge;
+}
+
+static int golf_putt_drops(float off_cup, float speed) {
+  struct golf_game game;
+  golf_putt(&game, off_cup, speed);
+  golf_roll_frames(&game);
+  return game.dropped;
+}
+
+static void test_golf_tip_in(void) {
+  static const float shares[] = {0.3f, 0.375f, 0.5f};
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    game_difficulty_set(level);
+    struct golf_game game;
+    golf_rest_beside_cup(&game, shares[level] + 0.02f);
+    golf_roll_frames(&game);
+    expect(game.dropped, "a ball that rests far enough over the edge of the cup drops in");
+    golf_rest_beside_cup(&game, shares[level] - 0.02f);
+    golf_roll_frames(&game);
+    expect(!game.dropped && game.phase == GOLF_AIMING, "a ball outside that edge stays out");
+    golf_rest_beside_cup(&game, shares[level] + 0.02f);
+    int wobble_ms = 0;
+    float farthest = 0;
+    enum golf_event event = GOLF_NOTHING;
+    while (event != GOLF_HOLED && wobble_ms < 1000) {
+      const float before_x = game.ball_x;
+      const float before_y = game.ball_y;
+      event = golf_advance(&game, FRAME_MS);
+      wobble_ms += FRAME_MS;
+      farthest = fmaxf(farthest, hypotf(game.ball_x - before_x, game.ball_y - before_y));
+    }
+    const int wobbles = level != GAME_DIFFICULTY_HARD;
+    expect(wobbles ? wobble_ms >= 300 && wobble_ms <= 600 : wobble_ms <= 2 * FRAME_MS,
+      "the ball wobbles on the rim on Easy and Normal, not on Hard");
+    expect(!wobbles || farthest < 5, "the wobble has no jump");
+  }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+  expect(golf_putt_drops(16, 4) && !golf_putt_drops(16, 9),
+    "a soft ball on the rim curls in and a fast one runs off");
+  game_difficulty_set(GAME_DIFFICULTY_HARD);
+  expect(!golf_putt_drops(16, 4), "a ball with its middle outside the cup stays out on Hard");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
+static int golf_rests_on_cup(int hole, uint32_t seed) {
+  int resting = 0;
+  struct golf_game game;
+  golf_start_at(&game, hole);
+  for (int shot = 0; shot < GOLF_RANDOM_SHOTS / 4; shot++) {
+    if (game.phase != GOLF_AIMING) golf_start_at(&game, hole);
+    game.strokes[hole] = 1;
+    golf_advance(&game, FRAME_MS * (int)(golf_random(&seed) % 80));
+    game.aim_degrees = (float)golf_route_aim(game.course, (struct golf_spot){game.ball_x,
+      game.ball_y});
+    golf_hit(&game);
+    golf_roll_frames(&game);
+    const float away = hypotf(game.ball_x - game.course->cup.x, game.ball_y - game.course->cup.y);
+    resting += game.phase == GOLF_AIMING && away < golf_tip_reach(hole);
+  }
+  return resting;
+}
+
+static void test_golf_no_ball_on_the_cup(void) {
+  int resting = 0;
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_NORMAL; level++) {
+    game_difficulty_set(level);
+    for (int hole = 0; hole < GOLF_HOLES; hole++) resting += golf_rests_on_cup(hole, 99);
+  }
+  expect(!resting, "no ball rests over the edge of the cup on Easy and Normal, on any hole");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+}
+
+static void golf_random_shots(int level) {
+  game_difficulty_set(level);
   uint32_t seed = 12345;
   int broken = 0;
   int escaped = 0;
@@ -4092,6 +4377,13 @@ static void test_golf_random_shots(void) {
   expect(!broken, "random golf shots never produce NaN");
   expect(!escaped, "random golf shots never leave the lane");
   expect(!slow, "every random golf shot stops within 15 s");
+}
+
+static void test_golf_random_shots(void) {
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    golf_random_shots(level);
+  }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
 }
 
 static void golf_piece_extent(const struct golf_piece *piece, float *least_x, float *least_y,
@@ -4187,7 +4479,8 @@ static int golf_lanes_apart(const struct golf_hole *hole) {
   return 1;
 }
 
-static void test_golf_hole_data(void) {
+static void golf_hole_data(int level) {
+  game_difficulty_set(level);
   int off_lane = 0;
   int near_edge = 0;
   int crowded = 0;
@@ -4223,7 +4516,8 @@ static void test_golf_hole_data(void) {
       const struct golf_tunnel *tunnel = &course->tunnels[i];
       off_lane += !golf_on_lane(course, tunnel->mouth.x, tunnel->mouth.y);
       off_lane += !golf_on_lane(course, tunnel->exit.x, tunnel->exit.y);
-      over_limits += tunnel->exit_speed < 3 || tunnel->exit_speed > 9;
+      over_limits += tunnel->exit_slowest < 3 || tunnel->exit_slowest > 9;
+      over_limits += tunnel->exit_fastest <= tunnel->exit_slowest || tunnel->exit_fastest > 22;
       over_limits += tunnel->travel_ms < 300 || tunnel->travel_ms > 600;
       for (int j = 0; j < golf_tunnel_count(course); j++) {
         const struct golf_spot mouth = course->tunnels[j].mouth;
@@ -4237,12 +4531,19 @@ static void test_golf_hole_data(void) {
     }
     crowded += !golf_lanes_apart(course);
     const int after = off_lane + near_edge + crowded + over_limits;
-    if (after > before) printf("golf hole %d data fails\n", hole + 1);
+    if (after > before) printf("golf level %d hole %d data fails\n", level, hole + 1);
   }
   expect(!off_lane, "every tee, cup, aim spot, tunnel mouth and exit is on the lane");
   expect(!near_edge, "every lane stays 20 units inside the board");
   expect(!crowded, "lanes that do not join are 40 units apart");
   expect(!over_limits, "every hole keeps to the piece, wall, windmill and tunnel limits");
+}
+
+static void test_golf_hole_data(void) {
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    golf_hole_data(level);
+  }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
 }
 
 static void test_golf_stars(void) {
@@ -4281,41 +4582,6 @@ static void test_golf_aim_path(void) {
   const int blocked = golf_aim_path(&test_box, at_wall, 270, 0, dots, 20, 34, 24);
   expect(blocked == 2 && dots[0].y < at_wall.y && dots[1].y < dots[0].y,
     "a ball against the lane edge still shows two aim dots in the aim direction");
-}
-
-static int golf_turn_full_ms(int first_repeat_ms, int repeat_ms, int sends_release) {
-  struct golf_turn turn = {0};
-  int turned = golf_turn_press(&turn, 1, sends_release, 0);
-  int now = first_repeat_ms;
-  while (turned < 360 && now < 10000) {
-    turned += golf_turn_press(&turn, 1, sends_release, now);
-    now += repeat_ms;
-  }
-  return now - repeat_ms;
-}
-
-static void test_golf_turn(void) {
-  struct golf_turn turn = {0};
-  int turned = 0;
-  for (int i = 0; i < 72; i++) turned += golf_turn_press(&turn, 1, 0, 0);
-  expect(turned == 360, "presses with no time between turn the aim by one step each");
-  turn = (struct golf_turn){0};
-  turned = 0;
-  for (int i = 0; i < 6; i++) turned += golf_turn_press(&turn, -1, 0, i * 300);
-  expect(turned == -6 * GOLF_AIM_STEP, "taps apart turn the aim by one step each");
-  const int bluetooth_ms = golf_turn_full_ms(500, 150, 1);
-  expect(bluetooth_ms >= 1500 && bluetooth_ms <= 2000,
-    "a held Bluetooth key turns the aim a full circle in 1.5 to 2 seconds");
-  const int infrared_ms = golf_turn_full_ms(110, 110, 0);
-  expect(infrared_ms >= 1500 && infrared_ms <= 2000,
-    "a held infrared key turns the aim a full circle in 1.5 to 2 seconds");
-  turn = (struct golf_turn){0};
-  for (int now = 0; now <= 1500; now += 150) golf_turn_press(&turn, 1, 1, now);
-  golf_turn_release(&turn, 1);
-  expect(golf_turn_press(&turn, 1, 1, 1600) == GOLF_AIM_STEP,
-    "a tap after letting go turns the aim by one step");
-  expect(golf_turn_press(&turn, -1, 1, 1700) == -GOLF_AIM_STEP,
-    "the other direction starts again at one step");
 }
 
 static void test_golf_totals_and_best(void) {
@@ -4442,107 +4708,187 @@ static void test_racer_steering(void) {
     "Right from the right lane steers onto the verge");
   expect(!racer_steer(&game, 1), "Right stops at the verge");
   racer_advance(&game, 500);
-  game.x = racer_lane_x(1) + 0.3f;
-  racer_steer(&game, -1);
-  expect(game.target == racer_lane_x(1), "a press toward the lane takes a drifted car back to it");
+}
+
+static void enter_bend(struct racer_game *game, int side, int gear) {
+  open_road(game);
+  game->stage = RACER_TOP_STAGE;
+  game->bend_start = -200;
+  game->bend_length = 400;
+  game->bend_peak = (float)side * racer_sharpest_curve(RACER_TOP_STAGE);
+  set_gear(game, gear);
+  racer_advance(game, FRAME_MS);
 }
 
 static void test_racer_bends(void) {
-  struct racer_game game;
-  open_road(&game);
-  game.bend_start = 0;
-  game.bend_peak = racer_sharpest_curve(1);
-  racer_advance(&game, 1000);
-  expect(game.curve > 0 && game.x < racer_lane_x(1), "a right bend pushes the car left");
-  const unsigned events = race_until(&game, RACER_OFFROAD, 20000);
-  expect(events & RACER_OFFROAD && !(events & RACER_LIFE_LOST),
-    "a bend left alone drifts the car onto the grass");
-  struct racer_game left;
-  open_road(&left);
-  left.bend_start = 0;
-  left.bend_peak = -racer_sharpest_curve(1);
-  racer_advance(&left, 1000);
-  expect(left.x > racer_lane_x(1), "a left bend pushes the car right");
-  struct racer_game held;
-  open_road(&held);
-  held.bend_start = 0;
-  held.bend_peak = racer_sharpest_curve(RACER_TOP_STAGE);
-  unsigned held_events = 0;
-  for (int spent = 0; spent < 20000; spent += FRAME_MS) {
-    const int due = racer_steer_due(&held);
-    if (due) racer_steer(&held, due);
-    held_events |= racer_advance(&held, FRAME_MS);
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_NORMAL; level++) {
+    game_difficulty_set(level);
+    int kept = 1;
+    int bends = 0;
+    for (uint32_t seed = 1; seed <= RACER_SEEDS; seed++) {
+      for (int gear = 1; gear <= RACER_GEARS; gear += 2) {
+        struct racer_game game;
+        racer_start(&game, seed);
+        const int lane = (int)(seed % RACER_LANES);
+        game.stage = RACER_TOP_STAGE;
+        game.travelled = (RACER_TOP_STAGE - 1) * RACER_STAGE_METRES;
+        game.bend_start = game.travelled + 100;
+        game.x = racer_lane_x(lane);
+        float bend = game.bend_start;
+        while (game.stage == RACER_TOP_STAGE) {
+          keep_gear(&game, gear);
+          game.blink_ms = RACER_BLINK_MS;
+          game.carry_ms = RACER_BLINK_MS;
+          racer_advance(&game, FRAME_MS);
+          kept = kept && game.x == racer_lane_x(lane);
+          bends += game.bend_start != bend;
+          bend = game.bend_start;
+        }
+      }
+    }
+    expect(kept && bends > RACER_SEEDS,
+      "on Easy and Normal the car keeps its lane for a whole stage with no press");
   }
-  expect(!(held_events & (RACER_OFFROAD | RACER_LIFE_LOST)),
-    "steering against the sharpest bend keeps the car on the road");
-  struct racer_game slow;
-  struct racer_game fast;
-  open_road(&slow);
-  open_road(&fast);
-  fast.stage = 20;
-  slow.curve = fast.curve = racer_sharpest_curve(1);
-  slow.bend_start = fast.bend_start = -1e6f;
-  slow.bend_length = fast.bend_length = 1e7f;
-  slow.bend_peak = fast.bend_peak = racer_sharpest_curve(1);
-  racer_advance(&slow, 200);
-  racer_advance(&fast, 200);
-  expect(fabsf((slow.x - fast.x) / slow.x) < 0.02f,
-    "the push in a bend per second is the same at every speed");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
 }
 
-static int taps_reach_inner_lane(const struct racer_game *start, int tap_ms, int limit_ms) {
-  struct racer_game game = *start;
-  const int inward = game.curve > 0 ? 1 : -1;
-  const float inner = racer_lane_x((int)lroundf(game.x / RACER_LANE_WIDTH) + 1 + inward);
-  for (int spent = 0; spent < limit_ms; spent += FRAME_MS) {
-    if (spent % tap_ms == 0) racer_steer(&game, inward);
-    if (racer_advance(&game, FRAME_MS) & (RACER_LIFE_LOST | RACER_TAKE_OFF)) return 1;
-    if (fabsf(game.x - inner) < RACER_LANE_WIDTH / 8) return 1;
+static int press_moves_one_lane(int side, int gear, int land, int lane, int press) {
+  struct racer_game game;
+  enter_bend(&game, side, gear);
+  game.land = land;
+  game.x = racer_lane_x(lane);
+  game.slip_ms = 0;
+  int steady = 1;
+  if (!racer_steer(&game, press)) return 0;
+  float before = game.x;
+  for (int spent = 0; spent < 600; spent += FRAME_MS) {
+    racer_advance(&game, FRAME_MS);
+    steady = steady && (game.x - before) * (float)press >= 0;
+    before = game.x;
   }
-  return 0;
+  return steady && game.x == racer_lane_x(lane + press);
 }
 
 static void test_racer_steering_in_bends(void) {
-  struct racer_game game;
-  open_road(&game);
-  game.bend_start = 0;
-  game.bend_peak = racer_sharpest_curve(RACER_TOP_STAGE);
-  racer_advance(&game, 1000);
-  const float drifted = game.x;
-  expect(racer_steer(&game, 1) && game.target == racer_lane_x(1),
-    "a press against the bend takes the drifted car back to its lane");
-  racer_advance(&game, 300);
-  expect(game.x == racer_lane_x(1), "the car holds its lane for a moment after a re-centre");
-  expect(racer_steer(&game, 1) && game.target == racer_lane_x(2),
-    "the next press against the bend moves a lane");
-  open_road(&game);
-  game.bend_start = 0;
-  game.bend_peak = racer_sharpest_curve(RACER_TOP_STAGE);
-  racer_advance(&game, 1000);
-  expect(game.x == drifted && taps_reach_inner_lane(&game, 250, 700),
-    "taps every 250 ms against the sharpest bend reach the inner lane");
-  int probes = 0;
-  int reached = 0;
-  for (uint32_t seed = 1; seed <= RACER_SEEDS / 2; seed++) {
-    racer_start(&game, seed);
-    while (game.travelled < RACER_DRIVE_METRES / 3 && !game.over) {
-      const int due = racer_steer_due(&game);
-      if (due) racer_steer(&game, due);
-      racer_advance(&game, FRAME_MS);
-      const int lane = (int)lroundf(game.x / RACER_LANE_WIDTH) + 1;
-      const int inward = game.curve > 0 ? 1 : -1;
-      const int inner_lane = lane + inward >= 0 && lane + inward < RACER_LANES;
-      const int ready = !game.air && !game.sliding && !game.crash_ms && !game.on_patch;
-      if (!ready || !inner_lane || fabsf(game.curve) < FIRST_BEND_CURVE) continue;
-      if (game.distance % 7) continue;
-      probes++;
-      reached += taps_reach_inner_lane(&game, 300, 900);
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    game_difficulty_set(level);
+    int whole = 1;
+    for (int side = -1; side <= 1; side += 2) {
+      for (int gear = 1; gear <= RACER_GEARS; gear++) {
+        for (int land = 0; land < RACER_LANDS; land++) {
+          whole = whole && press_moves_one_lane(side, gear, land, 0, 1) &&
+            press_moves_one_lane(side, gear, land, 1, 1) &&
+            press_moves_one_lane(side, gear, land, 1, -1) &&
+            press_moves_one_lane(side, gear, land, 2, -1);
+        }
+      }
     }
+    expect(whole, "one press in the sharpest bend moves the car exactly one lane on every level");
   }
-  printf("racer: %d of %d tap runs against a bend reach the inner lane within 900 ms\n", reached,
-    probes);
-  expect(probes > 100 && reached == probes,
-    "taps every 300 ms against any bend reach the inner lane within 900 ms");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
+  struct racer_game game;
+  enter_bend(&game, 1, 3);
+  float most_tilt_step = 0;
+  float tilt = game.tilt;
+  for (int spent = 0; spent < 1500; spent += FRAME_MS) {
+    if (spent == 200) racer_steer(&game, -1);
+    if (spent == 700) racer_steer(&game, 1);
+    racer_advance(&game, FRAME_MS);
+    most_tilt_step = fmaxf(most_tilt_step, fabsf(game.tilt - tilt));
+    tilt = game.tilt;
+  }
+  expect(most_tilt_step < 1.3f, "the car leans by about one degree a frame, with no flick");
+}
+
+static int first_warning_stage(uint32_t seed, int gear) {
+  struct racer_game game;
+  racer_start(&game, seed);
+  while (game.stage <= RACER_TOUR_STAGES && !game.slip_ms) {
+    keep_gear(&game, gear);
+    game.lives = RACER_START_LIVES;
+    game.over = 0;
+    const int due = racer_steer_due(&game);
+    if (due) racer_steer(&game, due);
+    racer_advance(&game, FRAME_MS);
+  }
+  return game.stage;
+}
+
+static void test_racer_first_slides(void) {
+  struct racer_game game;
+  enter_bend(&game, 1, 5);
+  game.stage = 1;
+  game.bend_peak = racer_sharpest_curve(1);
+  game.slip_ms = 0;
+  const int early = racer_advance(&game, RACER_FIRST_SLIP_MS - FRAME_MS) & RACER_PUSHED;
+  expect(!early && racer_advance(&game, FRAME_MS) & RACER_PUSHED,
+    "in stage 1 the warning lasts 1.8 seconds");
+  enter_bend(&game, 1, 3);
+  game.stage = 1;
+  game.bend_peak = racer_sharpest_curve(1);
+  game.slip_ms = 0;
+  racer_advance(&game, 100);
+  expect(!racer_tyres_smoking(&game), "in stage 1 gear 3 grips in every bend");
+  int soon = 1;
+  for (uint32_t seed = 1; seed <= RACER_SEEDS; seed++) {
+    soon = soon && first_warning_stage(seed, RACER_GEARS) <= 2;
+  }
+  expect(soon, "a fast run on Hard meets its first slide in stage 1 or 2");
+}
+
+static void test_racer_push(void) {
+  game_difficulty_set(GAME_DIFFICULTY_HARD);
+  struct racer_game game;
+  int fair = 1;
+  for (int side = -1; side <= 1; side += 2) {
+    enter_bend(&game, side, 5);
+    int warned_ms = game.slip_ms;
+    unsigned events = 0;
+    while (!(events & RACER_PUSHED) && warned_ms < 3000) {
+      fair = fair && racer_tyres_smoking(&game) && game.x == racer_lane_x(1) &&
+        racer_engine_sound(&game).squeal >= RACER_SQUEAL_WARNING;
+      events = racer_advance(&game, FRAME_MS);
+      warned_ms += FRAME_MS;
+    }
+    fair = fair && warned_ms == RACER_SLIP_MS;
+    racer_advance(&game, 3000);
+    fair = fair && game.x == racer_lane_x(1 - side) && !racer_tyres_smoking(&game);
+  }
+  expect(fair, "on Hard the push follows one second of smoke and squeal, one lane, once a bend");
+  enter_bend(&game, 1, 5);
+  racer_advance(&game, 500);
+  expect(racer_steer(&game, 1) && !racer_tyres_smoking(&game), "a press inwards grips again");
+  expect(!(racer_advance(&game, 3000) & RACER_PUSHED) && game.x == racer_lane_x(1),
+    "the car then holds its lane for the rest of the bend");
+  enter_bend(&game, 1, 5);
+  racer_advance(&game, 900);
+  racer_press_shift(&game, RACER_KEY_DOWN, 0);
+  expect(!(racer_advance(&game, 3000) & RACER_PUSHED) && game.gear == 4 &&
+    game.x == racer_lane_x(1), "one shift down during the warning holds the lane");
+  enter_bend(&game, 1, 2);
+  expect(!racer_tyres_smoking(&game) && !(racer_advance(&game, 3000) & RACER_PUSHED),
+    "gear 2 grips in the sharpest bend");
+  enter_bend(&game, 1, 3);
+  expect(racer_tyres_smoking(&game), "gear 3 is too fast for the sharpest bend");
+  test_racer_first_slides();
+  enter_bend(&game, 1, 5);
+  racer_advance(&game, 500);
+  racer_steer(&game, -1);
+  expect(!(racer_advance(&game, 3000) & RACER_PUSHED) && game.x == racer_lane_x(0),
+    "a press outwards moves one lane and the push does not add a second one");
+  enter_bend(&game, 1, 5);
+  game.x = racer_lane_x(0);
+  racer_advance(&game, RACER_SLIP_MS);
+  racer_advance(&game, RACER_PUSH_SLIDE_MS + RACER_STEADY_MS - 2 * FRAME_MS);
+  expect(game.x == -RACER_VERGE_X && !game.crash_ms,
+    "a push from the outer lane reaches the grass and waits there for a press back");
+  racer_steer(&game, 1);
+  racer_advance(&game, 500);
+  expect(game.x == racer_lane_x(0), "one press brings the car back from the grass");
+  enter_bend(&game, 1, 5);
+  add_jump(&game, 1u << 1, 1, 100);
+  expect(!(racer_advance(&game, 1200) & RACER_PUSHED), "no push comes before a gap in the road");
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
 }
 
 static void test_racer_grass(void) {
@@ -4887,6 +5233,7 @@ static void test_racer_whole_frames(void) {
     RACER_SLIDE_MS, RACER_SNOW_SLIDE_MS, RACER_CRASH_MS, RACER_FALL_MS, RACER_BLINK_MS,
     RACER_STAGE_SHOWN_MS,
     RACER_RUMBLE_MS, RACER_SIGNAL_MS, RACER_CHANGE_MS, RACER_LANDING_MS,
+    RACER_FIRST_SLIP_MS, RACER_NEXT_SLIP_MS, RACER_SLIP_MS, RACER_PUSH_SLIDE_MS,
   };
   int whole = 1;
   for (size_t i = 0; i < sizeof durations / sizeof durations[0]; i++) {
@@ -4895,10 +5242,13 @@ static void test_racer_whole_frames(void) {
   expect(whole, "every racer wait lasts a whole number of 50 Hz frames");
   struct racer_game one;
   struct racer_game five;
+  game_difficulty_set(GAME_DIFFICULTY_HARD);
   racer_start(&one, 11);
   racer_start(&five, 11);
   int same = 1;
   for (int round = 0; round < 3000; round++) {
+    keep_gear(&one, RACER_GEARS);
+    keep_gear(&five, RACER_GEARS);
     if (round % 7 == 0) {
       const int delta = round % 14 ? 1 : -1;
       racer_steer(&one, delta);
@@ -4909,6 +5259,7 @@ static void test_racer_whole_frames(void) {
     for (int i = 0; i < 5; i++) frame_events |= racer_advance(&five, FRAME_MS);
     same = same && whole_events == frame_events && !memcmp(&one, &five, sizeof one);
   }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
   expect(same, "one 100 ms advance matches five 20 ms frames");
 }
 
@@ -5080,6 +5431,7 @@ static void play_late(struct racer_game *game, struct racer_player *player) {
   view.over = game->over;
   view.stage = game->stage;
   view.land = game->land;
+  if (!game->slip_ms) view.slip_ms = 0;
   const int due = racer_steer_due(&view);
   if (due) racer_steer(game, due);
 }
@@ -5391,20 +5743,12 @@ static void test_racer_engine_sound(void) {
 
 static void test_racer_gear_bend(void) {
   struct racer_game game;
-  open_road(&game);
-  game.stage = RACER_TOP_STAGE;
-  game.bend_start = game.travelled;
-  game.bend_length = 400;
-  game.bend_peak = racer_sharpest_curve(RACER_TOP_STAGE);
-  set_gear(&game, 5);
-  unsigned events = 0;
-  for (int spent = 0; spent < 4000; spent += FRAME_MS) {
-    const int due = racer_steer_due(&game);
-    if (due) racer_steer(&game, due);
-    events |= racer_advance(&game, FRAME_MS);
-  }
-  expect(!(events & (RACER_OFFROAD | RACER_LIFE_LOST)),
-    "the steering test player holds its lane through the sharpest bend in gear 5");
+  enter_bend(&game, 1, 3);
+  expect(racer_engine_sound(&game).squeal == 0, "gear 3 is quiet in a bend");
+  enter_bend(&game, 1, 5);
+  const float squeal = racer_engine_sound(&game).squeal;
+  expect(squeal > 0 && squeal < RACER_SQUEAL_WARNING && !racer_tyres_smoking(&game),
+    "a fast bend squeals lightly on Normal, with no warning smoke");
 }
 
 static void give_shield_line(struct racer_game *game, int lane, float ahead) {
@@ -5678,6 +6022,53 @@ static void test_racer_fair_gears(void) {
     "the steering test player survives tour 1 holding gear 1, 2 or 3");
   expect(open_road_top == RACER_SEEDS,
     "the steering test player survives 30 km in gear 5 on open road, gear 3 near traffic");
+}
+
+static void test_racer_levels(void) {
+  const char *names[] = {"Easy", "Normal", "Hard"};
+  for (int level = GAME_DIFFICULTY_EASY; level <= GAME_DIFFICULTY_HARD; level++) {
+    game_difficulty_set(level);
+    int clean[RACER_GEARS + 1] = {0};
+    int unused = 0;
+    int late_stages = 0;
+    double score = 0;
+    int pushes = 0;
+    for (uint32_t seed = 1; seed <= RACER_SEEDS; seed++) {
+      for (int gear = 3; gear <= RACER_GEARS; gear++) {
+        clean[gear] += racer_gear_drive(seed, gear, 0, RACER_TOUR_STAGES * RACER_STAGE_METRES,
+          &unused);
+      }
+      late_stages += late_player_stage(seed, 0);
+      struct racer_game game;
+      racer_start(&game, seed);
+      while (game.travelled < RACER_TOUR_STAGES * RACER_STAGE_METRES && !game.over) {
+        keep_gear(&game, 3);
+        const int due = racer_steer_due(&game);
+        if (due) racer_steer(&game, due);
+        racer_advance(&game, FRAME_MS);
+      }
+      score += game.distance;
+      racer_start(&game, seed);
+      while (game.travelled < RACER_TOUR_STAGES * RACER_STAGE_METRES) {
+        keep_gear(&game, RACER_GEARS);
+        game.blink_ms = 0;
+        game.lives = RACER_START_LIVES;
+        const int due = game.slip_ms ? 0 : racer_steer_due(&game);
+        if (due) racer_steer(&game, due);
+        pushes += (racer_advance(&game, FRAME_MS) & RACER_PUSHED) != 0;
+      }
+    }
+    printf("racer: %s, tour 1 clean in gear 3 %d, gear 4 %d, gear 5 %d of %d, "
+      "late player reaches stage %.1f, mean tour 1 score %.0f, "
+      "pushes in a tour in gear 5 with no answer %.1f\n", names[level], clean[3],
+      clean[4], clean[5], RACER_SEEDS, (double)late_stages / RACER_SEEDS, score / RACER_SEEDS,
+      (double)pushes / RACER_SEEDS);
+    expect(clean[3] == RACER_SEEDS,
+      "the steering test player drives tour 1 clean in gear 3 on every level");
+    expect(level == GAME_DIFFICULTY_HARD ? pushes > RACER_SEEDS : !pushes,
+      "only Hard pushes the car out of its lane");
+  }
+  game_difficulty_set(GAME_DIFFICULTY_NORMAL);
 }
 
 static void test_racer_projection(void) {
@@ -6425,11 +6816,11 @@ static void test_difficulty_levels(void) {
     "Easy racer has 5 lives, a 440 road half width and a narrower hit");
   expect(runner_metres_after(1800) * 100 < runner_metres_after_normal(1800) * 90,
     "Easy runner covers less ground in the same time");
-  expect(golf_par(0) == golf_hole_at(0)->par + 1 && !golf_keeps_aim(17),
+  expect(golf_par(0) == golf_hole_at(0)->par + 1 && !golf_keeps_aim(),
     "Easy golf adds 1 to par and aims every shot");
   expect(golf_cup_radius(17) == golf_cup_radius(0), "Easy golf keeps the first cup size");
   game_difficulty_set(GAME_DIFFICULTY_HARD);
-  expect(golf_keeps_aim(0) && golf_par(0) == golf_hole_at(0)->par,
+  expect(golf_keeps_aim() && golf_par(0) == golf_hole_at(0)->par,
     "Hard golf never aims for the player");
   game_difficulty_set(GAME_DIFFICULTY_NORMAL);
   racer_start(&racer, 1);
@@ -6642,6 +7033,7 @@ int main(void) {
   test_runner_new_flyers_fair();
   test_runner_portals();
   test_golf_power_wave();
+  test_golf_power_level();
   test_golf_timing_whole_frames();
   test_golf_lane_edges();
   test_golf_walls();
@@ -6650,9 +7042,13 @@ int main(void) {
   test_golf_stroke_cap();
   test_golf_progress_skip();
   test_golf_cup_stages();
-  test_golf_kept_aim();
+  test_golf_aim_after_a_shot();
+  test_golf_aim_behind_a_corner();
   test_golf_coins();
   test_golf_tunnels();
+  test_golf_tunnel_aces();
+  test_golf_tip_in();
+  test_golf_no_ball_on_the_cup();
   test_golf_windmill();
   test_golf_slopes();
   test_golf_sand_sound();
@@ -6660,8 +7056,9 @@ int main(void) {
   test_golf_start_aim();
   test_golf_stars();
   test_golf_aim_path();
-  test_golf_turn();
-  test_golf_scripted_round();
+  test_golf_scripted_rounds();
+  test_golf_levels();
+  test_golf_straight_shots();
   test_golf_ok_only();
   test_golf_random_shots();
   test_golf_hole_data();
@@ -6669,6 +7066,7 @@ int main(void) {
   test_racer_steering();
   test_racer_bends();
   test_racer_steering_in_bends();
+  test_racer_push();
   test_racer_grass();
   test_racer_collisions();
   test_racer_start();
@@ -6696,6 +7094,7 @@ int main(void) {
   test_racer_life_pickup();
   test_racer_late_life();
   test_racer_fair_gears();
+  test_racer_levels();
   test_racer_projection();
   if (failures) return 1;
   printf("games_rules_test passed\n");

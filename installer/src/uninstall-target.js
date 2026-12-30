@@ -30,7 +30,7 @@ export const chooseUninstallTarget = async ({ui, find = findEveryBox, ...access}
     if (targets.length > 1) return pickOne({ui, targets})
     if (!ui.interactive()) throw noneFound()
     ui.warn('No Freetvbox box found on this network.')
-    boxes.filter((found) => !hasFreetvbox(found)).forEach((found) => ui.info(otherLine(found)))
+    boxes.filter((found) => !hasFreetvbox(found) && !found.unread).forEach((found) => ui.info(otherLine(found)))
     NOT_FOUND_TIPS.forEach((text) => ui.info(`- ${text}`))
     const host = await askAddress({ui})
     if (host) return uninstallTargetAt({host, ...access})
@@ -47,7 +47,8 @@ export const labelBoxes = async ({boxes, readBoxes = knownBoxes, ...access}) => 
   const known = await readBoxes().catch(() => [])
   const isCertain = ({kind, banner}) => kind === 'installed' || Boolean(boxNameIn(banner))
   const anyCertain = boxes.some(isCertain)
-  return Promise.all(boxes.map((found) => anyCertain && !isCertain(found) ? {...found, unread: true}
+  const isUnread = (found) => found.isOther || (anyCertain && !isCertain(found))
+  return Promise.all(boxes.map((found) => isUnread(found) ? {...found, unread: true}
     : labelBox({found, readBoxes: async () => known, ...access})))
 }
 

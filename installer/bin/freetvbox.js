@@ -30,7 +30,8 @@ import {bringInStopped, stoppedLineOf} from '../src/stopped-lines.js'
 import {DETAILS_HINT, withStepNames} from '../src/step-names.js'
 import {REGIONS} from '../src/regions.js'
 import {packagesNotice} from '../src/finish-words.js'
-import {weakChannelsNotice} from '../src/weak-channels.js'
+import {faintChannelsNotice, weakChannelsNotice} from '../src/weak-channels.js'
+import {READY_WITHOUT_TV, withoutTvLines} from '../src/scan-words.js'
 import {phoenixNotice, STICK_MESSAGE} from '../src/phoenix-dvr.js'
 import {chooseBox, finishSteps, showServiceModeSteps} from '../src/guide.js'
 import {findHiddenFromTerminal} from '../src/find-hidden-box.js'
@@ -84,12 +85,15 @@ Options:
                         install: go on when the installer finds a PhoenixDVR USB stick by mistake
   --skip-internet-check
                         install: go on when only this computer can't reach the download servers
+  --without-tv          install: go on without TV channels when there's no TV signal. Without this
+                        option, a question appears
   --region <code>       Channel plan: ${Object.keys(REGIONS).join(', ')} (default from your time zone)
   --backup <file>       install: take the settings, favourites, series recordings and remote
                         buttons from a backup file saved in the web app, and from nowhere else
   --timezone <zone>     Time zone for the box (default: the Fetch box's, else this computer's)
   --update-source <url> Release server for the game art and speech kit
-                        (default: FREETVBOX_RELEASES, then the box's update.source)
+                        (default: FREETVBOX_RELEASES, then the box's update.source if its
+                        releases have the key of this installer)
   --dry-run             import-fetch, delete-fetch-recordings, uninstall, start-fetch: show what
                         would happen and change nothing
   --keep-recordings     uninstall: keep Freetvbox recordings and settings in
@@ -122,7 +126,7 @@ const OPTIONS = {
   'service-mode': {type: 'boolean'}, finish: {type: 'boolean'}, cancel: {type: 'boolean'},
   redact: {type: 'boolean'}, 'fix-imported': {type: 'boolean'},
   strict: {type: 'boolean'}, details: {type: 'boolean'}, 'ignore-phoenix-stick': {type: 'boolean'},
-  'skip-internet-check': {type: 'boolean'},
+  'skip-internet-check': {type: 'boolean'}, 'without-tv': {type: 'boolean'},
   help: {type: 'boolean', short: 'h'},
 }
 
@@ -198,9 +202,11 @@ const startRunLog = ({runLog, command, values}) => {
 }
 
 const runFind = async ({ui}) => {
-  const boxes = await ui.step('Search this network for Fetch boxes', () => findEveryBox())
-  if (!boxes.length) return runFindHidden({ui})
-  showBoxes({ui, boxes})
+  const answering = await ui.step('Search this network for Fetch boxes', () => findEveryBox())
+  const boxes = answering.filter(({isOther}) => !isOther)
+  if (boxes.length) showBoxes({ui, boxes})
+  answering.filter(({isOther}) => isOther).forEach((found) => ui.warn(otherDeviceFound(found)))
+  if (!boxes.length) await runFindHidden({ui})
 }
 
 const runFindHidden = async ({ui}) => {
@@ -228,6 +234,9 @@ const showBoxes = ({ui, boxes}) => {
     : `Service Mode (ready to install)${found.mac ? `, MAC ends in ${macEnd(found.mac)}` : ''}`]))
   boxes.filter(({isSilent}) => isSilent).forEach(({host}) => ui.info(repairLine(host)))
 }
+
+const otherDeviceFound = ({host}) => `Another device, at ${host}, asks for a login. It's probably ` +
+  'not a Fetch box.'
 
 const repairLine = (host) => `${SILENT_WORDS} To fix it, run "freetvbox install ${host}".`
 
@@ -312,25 +321,29 @@ const runInstall = async ({ui, plainUi, address, values}) => {
       skipRecordingTest: values['skip-recording-test'], skipRebootTest: values['skip-reboot-test'],
       skipImport: values['skip-import'], updateSource: values['update-source'],
       strict: values.strict, backup, ignorePhoenixStick: values['ignore-phoenix-stick'],
-      skipInternetCheck: values['skip-internet-check']}})
+      skipInternetCheck: values['skip-internet-check'], withoutTv: values['without-tv']}})
   if (result.cancelled) return ui.info(result.isDriveReady
     ? 'The hard drive is ready, but Freetvbox isn\'t installed.' : 'Nothing was changed.')
   steps.finish?.()
-  ui.title(readyTitle(cameBackOf({across: result.across, channels: result.summary.channels})))
+  ui.title(result.isWithoutTv ? READY_WITHOUT_TV
+    : readyTitle(cameBackOf({across: result.across, channels: result.summary.channels})))
   ui.table([
-    ['Channels', String(result.summary.channels)],
+    ['Channels', result.isWithoutTv ? 'none yet' : String(result.summary.channels)],
     ['Wi-Fi address', result.wifiAddress || 'not connected'],
     ...(values.details ? technicalRows(result) : []),
   ])
+  withoutTvLines(result).forEach(({title, text}) => ui.info(`${title}: ${text}`))
   const weakNotice = weakChannelsNotice(result.summary.weakGroups)
   if (weakNotice) ui.info(weakNotice)
+  const faintNotice = faintChannelsNotice(result.summary.faintGroups)
+  if (faintNotice) ui.info(faintNotice)
   const notUpdated = packagesNotice(result.summary.alpine)
   if (notUpdated) ui.warn(notUpdated)
   showCameBack({ui, result})
   ui.title('What to do next')
   for (const [where, text] of finishSteps({address: result.wifiAddress || result.address,
     remoteLearnt: result.remoteLearnt, welcomeWaits: result.welcomeWaits,
-    isOnWifi: Boolean(result.wifiAddress)})) {
+    isOnWifi: Boolean(result.wifiAddress), isWithoutTv: result.isWithoutTv})) {
     ui.info(`${where}: ${text}`)
   }
 }

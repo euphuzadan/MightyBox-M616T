@@ -314,19 +314,20 @@ test_power_cuts() {
     echo "update_runner_test: power cuts skipped, need cut-power from tools/box-shell"
     return 0
   }
-  local phase runs= run
+  local phase loss runs= run
   for phase in $cut_phases; do
-    cut_phase $phase &
-    runs="$runs $!"
+    for loss in keep lose; do
+      cut_phase $phase $loss &
+      runs="$runs $!"
+    done
   done
   for run in $runs; do wait $run || failures=$((failures + 1)); done
 }
 
 cut_phase() {
-  root=$root-$1
+  root=$root-$1-$2
   failures=0
-  cut_every_step $1 keep
-  cut_every_step $1 lose
+  cut_every_step $1 $2
   rm -rf $root
   [ $failures = 0 ]
 }

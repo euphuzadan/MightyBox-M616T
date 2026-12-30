@@ -27,6 +27,7 @@ struct bt_key_change {
 
 int bt_keymap_report(struct bt_key_state *state, const uint8_t *report, size_t length,
   struct bt_key_change *changes, int limit);
+int bt_keymap_release_all(struct bt_key_state *state, struct bt_key_change *changes, int limit);
 enum ui_key bt_keymap_key(uint16_t page, uint16_t usage);
 const char *bt_keymap_name(enum ui_key key);
 const char *bt_keymap_log_name(enum ui_key key);

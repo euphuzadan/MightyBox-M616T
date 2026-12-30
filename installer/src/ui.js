@@ -1,5 +1,6 @@
 import readline from 'node:readline/promises'
 import {pageText} from './ssh-words.js'
+import {NO_SIGNAL_ANSWERS, signalPageText} from './no-signal-words.js'
 
 export const createUi = ({quiet = false, assumeYes = false} = {}) => {
   const colour = process.stdout.isTTY && !process.env.NO_COLOR
@@ -53,6 +54,13 @@ export const createUi = ({quiet = false, assumeYes = false} = {}) => {
       .catch(() => options.length - 1)
     return AFTER_STOP[picked].answer
   }
+  const chooseWithoutSignal = async (page) => {
+    signalPageText(page).forEach((text) => line(`  ${text}`))
+    if (!interactive()) return null
+    const options = ['Try again', page.continueLabel, page.backLabel].filter(Boolean)
+    const picked = await choose('What do you want to do?', options, 0).catch(() => null)
+    return WITHOUT_SIGNAL[picked] ?? null
+  }
   return {
     line,
     step,
@@ -63,6 +71,7 @@ export const createUi = ({quiet = false, assumeYes = false} = {}) => {
     canAnswer,
     choose,
     chooseAfterStop,
+    chooseWithoutSignal,
     progress: live.show,
     title: (text) => line(`\n${paint('1;36', text)}`),
     info: (text) => line(`  ${text}`),
@@ -78,6 +87,8 @@ export const createUi = ({quiet = false, assumeYes = false} = {}) => {
     },
   }
 }
+
+const WITHOUT_SIGNAL = [NO_SIGNAL_ANSWERS.again, NO_SIGNAL_ANSWERS.continue, NO_SIGNAL_ANSWERS.stop]
 
 const AFTER_STOP = [{label: 'Try again', answer: 'again'},
   {label: 'Remove Freetvbox', answer: 'remove'},

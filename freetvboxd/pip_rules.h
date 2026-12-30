@@ -4,6 +4,10 @@
 #include <stdint.h>
 
 #define PIP_PICTURES 2
+#define PIP_DISPLAYED_ENOUGH 6
+#define PIP_DOUBT_MS 1000
+#define PIP_DOUBT_MOVES 3
+#define PIP_NEW_DECODER UINT32_MAX
 #define PIP_DESIGN_WIDTH 1280
 #define PIP_DESIGN_HEIGHT 720
 #define PIP_WINDOW_WIDTH 384
@@ -47,6 +51,29 @@ struct pip_tuner_plan {
   int release;
 };
 
+struct pip_look {
+  int readable;
+  uint32_t displayed;
+  uint32_t pts;
+};
+
+enum pip_proof {
+  PIP_PROOF_NONE,
+  PIP_PROOF_DISPLAYED,
+  PIP_PROOF_MOVING,
+  PIP_PROOF_UNREADABLE,
+};
+
+struct pip_arrival {
+  uint32_t displayed_before;
+  uint32_t pts;
+  int64_t moving_since_ms;
+  int64_t unreadable_since_ms;
+  int fresh;
+  int moves;
+  enum pip_proof proof;
+};
+
 int pip_corner_or_default(int corner);
 struct pip_rect pip_window_rect(int corner, int display_width, int display_height);
 struct pip_rect pip_full_rect(int display_width, int display_height);
@@ -58,5 +85,7 @@ struct pip_tuner_plan pip_plan_tuner(const struct pip_tuners *tuners, int pictur
   uint32_t frequency_hz);
 int pip_tag_held_alone(const struct pip_tuners *tuners, int picture);
 int pip_window_zorder(int picture, int big);
+void pip_arrival_begin(struct pip_arrival *arrival, uint32_t displayed_before);
+int pip_arrival_look(struct pip_arrival *arrival, const struct pip_look *look, int64_t now_ms);
 
 #endif

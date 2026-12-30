@@ -38,7 +38,7 @@ void ui_confirm_show(const struct ui_confirm *question) {
   selected = 0;
   ui_set_wrapped_text(title_label, question->title);
   ui_set_wrapped_text(detail_label, question->detail);
-  lv_label_set_text(row_labels[0], "Cancel");
+  lv_label_set_text(row_labels[0], question->keep ? question->keep : "Cancel");
   lv_label_set_text(row_labels[ACTION_ROW], question->action);
   style_rows();
   lv_obj_remove_flag(tint, LV_OBJ_FLAG_HIDDEN);

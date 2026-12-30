@@ -33,6 +33,8 @@ main() {
     freetvboxd/record_by_time.c freetvboxd/recording_clash.c freetvboxd/recording_priority.c freetvboxd/recording_rules.c \
     freetvboxd/recorded_length.c freetvboxd/large_file.c freetvboxd/late_recordings.c \
     freetvboxd/present_programmes.c freetvboxd/monotonic.c freetvboxd/cjson/cJSON.c
+  check cover_rows_test -Iui freetvboxd/tests/cover_rows_test.c ui/ui_game_cover_paint.c \
+    ui/ui_game_cover_rows.c ui/ui_game_cover_crew.c
   check link_resets_test -Ifreetvboxd freetvboxd/tests/link_resets_test.c \
     freetvboxd/link_resets.c freetvboxd/durable_file.c
   check recording_damage_test -Ifreetvboxd freetvboxd/tests/recording_damage_test.c \

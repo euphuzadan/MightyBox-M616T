@@ -1,21 +1,43 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import {saveReleaseSource} from '../src/install.js'
 import {DEFAULT_UPDATE_SOURCE, UPDATE_SOURCE_FILE} from '../src/kit-source.js'
 
+const keyPair = () => {
+  const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519')
+  return {privateKey, hex: publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('hex')}
+}
+const ours = keyPair()
+const theirs = keyPair()
+
 const shellOf = (onBox = '') => {
   const uploads = []
+  const commands = []
   return {
     uploads,
-    run: async (command) => ({code: 0, output: command.includes(UPDATE_SOURCE_FILE) ? onBox : ''}),
+    commands,
+    run: async (command) => {
+      commands.push(command)
+      return {code: 0, output: command.includes(UPDATE_SOURCE_FILE) ? onBox : ''}
+    },
     upload: async ({data, path}) => uploads.push({path, text: data.toString()}),
   }
 }
 
-const savedBy = async ({source, env = {}, onBox}) => {
+const releasesSignedBy = ({privateKey}) => async (url) => {
+  const manifest = '{"version": "1.2.3"}'
+  const text = url.endsWith('.sig')
+    ? crypto.sign(null, Buffer.from(manifest), privateKey).toString('hex') : manifest
+  return {ok: true, status: 200, text: async () => text}
+}
+
+const savedBy = async ({source, env = {}, onBox, fetchImpl = releasesSignedBy(ours)}) => {
   const shell = shellOf(onBox)
-  const chosen = await saveReleaseSource({shell, source, env})
-  return {chosen, uploads: shell.uploads}
+  const said = []
+  const chosen = await saveReleaseSource({shell, source, env, fetchImpl, updateKeyHex: ours.hex,
+    ui: {info: (text) => said.push(text)}})
+  return {chosen, uploads: shell.uploads, commands: shell.commands, said}
 }
 
 test('the install writes the --update-source value to update.source on the box', async () => {
@@ -37,4 +59,23 @@ test('with no source anywhere the default source is written', async () => {
   const {chosen, uploads} = await savedBy({})
   assert.equal(chosen, DEFAULT_UPDATE_SOURCE)
   assert.equal(uploads[0].text, `${DEFAULT_UPDATE_SOURCE}\n`)
+})
+
+test('the source of another maker on the box makes way for the default source', async () => {
+  const offline = async () => { throw new Error('offline') }
+  for (const fetchImpl of [releasesSignedBy(theirs), offline]) {
+    const {chosen, uploads, commands, said} = await savedBy({fetchImpl,
+      onBox: 'https://github.com/example/freetvbox/releases\n'})
+    assert.equal(chosen, DEFAULT_UPDATE_SOURCE)
+    assert.equal(uploads[0].text, `${DEFAULT_UPDATE_SOURCE}\n`)
+    assert.ok(commands.some((command) => /rm -rf \S+\/update\/previous/.test(command)))
+    assert.match(said[0], /came from https:\/\/github\.com\/example\/freetvbox\/releases\./)
+  }
+})
+
+test('a source that was asked for stays, whoever signs its releases', async () => {
+  const {chosen, said} = await savedBy({source: 'http://lan.example/releases',
+    fetchImpl: releasesSignedBy(theirs)})
+  assert.equal(chosen, 'http://lan.example/releases')
+  assert.deepEqual(said, [])
 })

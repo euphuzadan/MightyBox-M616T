@@ -1,6 +1,7 @@
 import {StepError} from '../../installer/src/ui.js'
 import {OFFLINE_QUESTION} from '../../installer/src/alpine.js'
 import {phaseOfLabel, stepLine} from '../../installer/src/phases.js'
+import {NO_SIGNAL} from '../../installer/src/no-signal-words.js'
 import {finishQuestion, PUT_BACK_QUESTION} from '../../installer/src/uninstall.js'
 import {eraseQuestion} from '../../installer/src/drive-setup.js'
 import {ERASE_ANYWAY_WORD, ERASE_WORD} from '../../installer/src/drive-words.js'
@@ -90,6 +91,7 @@ export const createGuiUi = ({plan, emit, prompt, answers = null, now = Date.now,
   const shells = new Set()
   const autoPicks = []
   const unasked = []
+  const skipped = new Set()
   const state = {phase: -1, detail: null, progress: null, progressAt: -Infinity, timer: null}
   const isAnswered = (key) => Boolean(answers && key)
 
@@ -112,11 +114,15 @@ export const createGuiUi = ({plan, emit, prompt, answers = null, now = Date.now,
     if (phase === null || phase <= state.phase) return
     dropProgress()
     state.progressAt = -Infinity
-    for (let index = Math.max(state.phase, 0); index < phase; index++) {
-      emit({type: 'phase', index, status: 'done'})
-    }
+    leavePhasesBefore(phase)
     state.phase = phase
     emit({type: 'phase', index: phase, status: 'running'})
+  }
+
+  const leavePhasesBefore = (phase) => {
+    for (let index = Math.max(state.phase, 0); index < phase; index++) {
+      emit({type: 'phase', index, status: skipped.has(index) ? 'skipped' : 'done'})
+    }
   }
 
   const step = async (label, action) => {
@@ -223,11 +229,16 @@ export const createGuiUi = ({plan, emit, prompt, answers = null, now = Date.now,
     return prompt({kind: SSH_STOP, page})
   }
 
+  const chooseWithoutSignal = async (page) => {
+    record(`? ${page.title}`)
+    const answer = await prompt({kind: NO_SIGNAL, page})
+    record(`  ${answer ?? 'no answer'}`)
+    return answer
+  }
+
   const finish = () => {
     dropProgress()
-    for (let index = Math.max(state.phase, 0); index < plan.phases.length; index++) {
-      emit({type: 'phase', index, status: 'done'})
-    }
+    leavePhasesBefore(plan.phases.length)
     state.phase = plan.phases.length
   }
 
@@ -263,6 +274,8 @@ export const createGuiUi = ({plan, emit, prompt, answers = null, now = Date.now,
     confirm,
     choose,
     chooseAfterStop,
+    chooseWithoutSignal,
+    skipPhase: (index) => skipped.add(index),
     pause: async () => {},
     interactive: () => true,
     fail,

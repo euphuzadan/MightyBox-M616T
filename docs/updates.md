@@ -28,4 +28,6 @@ If the new version doesn't start properly, the box goes back to the previous one
 
 If it starts but something's broken, or you just don't like it, open Settings › System › Updates and choose Restore previous version. It's in the list once the box has had an update. You can do this from your phone too, in the [web app](/using-web-app) under Settings › System › Status. Your recordings and settings stay.
 
+If the box has [somebody's own version](/forks), such as `1.0.15-custom`, no release installs over it by itself. Settings › System › Updates shows when one is ready, and you choose Install now if you want it.
+
 The installer on your computer can also [repair or update the box](/install#reinstall).

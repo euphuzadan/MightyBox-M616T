@@ -8,11 +8,8 @@
 #define GOLDEN_TURN 2.39996323f
 #define LIGHT_ACROSS -0.70710678f
 #define LIGHT_DOWN -0.70710678f
-#define GHOST_GAP (GOLF_BALL_RADIUS * 1.15f)
 #define TINY 1e-6f
 
-static const float ghost_opacity[GOLF_GHOSTS] = {0.3f, 0.2f, 0.13f, 0.07f};
-static const float ghost_scale[GOLF_GHOSTS] = {0.96f, 0.92f, 0.88f, 0.84f};
 static float dimples[GOLF_DIMPLES][3];
 static float dimple_edge;
 static pthread_once_t dimples_placed = PTHREAD_ONCE_INIT;
@@ -23,8 +20,6 @@ static void square_up(float *turn);
 static void body_point(const float *turn, const float view[3], float body[3]);
 static void view_point(const float *turn, const float body[3], float view[3]);
 static float dot3(const float *a, const float *b);
-static struct golf_spot ghost_spot(const struct golf_ghosts *ghosts, int age);
-static float apart(struct golf_spot a, struct golf_spot b);
 
 void golf_roll_reset(struct golf_roll *roll) {
   *roll = (struct golf_roll){{1, 0, 0, 0, 1, 0, 0, 0, 1}};
@@ -95,41 +90,6 @@ float golf_roll_dimple_size(void) {
   return DIMPLE_REACH;
 }
 
-void golf_ghosts_clear(struct golf_ghosts *ghosts) {
-  ghosts->count = 0;
-}
-
-void golf_ghosts_note(struct golf_ghosts *ghosts, struct golf_spot spot) {
-  ghosts->spots[ghosts->count % GOLF_GHOST_HISTORY] = spot;
-  ghosts->count++;
-}
-
-int golf_ghosts_pick(const struct golf_ghosts *ghosts, struct golf_spot ball,
-  struct golf_ghost *picked) {
-  const int kept = ghosts->count < GOLF_GHOST_HISTORY ? ghosts->count : GOLF_GHOST_HISTORY;
-  struct golf_spot last = ball;
-  int count = 0;
-  for (int age = 1; age < kept && count < GOLF_GHOSTS; age++) {
-    const struct golf_spot spot = ghost_spot(ghosts, age);
-    if (apart(spot, last) < GHOST_GAP) continue;
-    picked[count] = (struct golf_ghost){spot, ghost_opacity[count], ghost_scale[count]};
-    last = spot;
-    count++;
-  }
-  return count;
-}
-
-struct golf_spot golf_ghosts_heading(const struct golf_ghosts *ghosts, struct golf_spot to) {
-  const int kept = ghosts->count < GOLF_GHOST_HISTORY ? ghosts->count : GOLF_GHOST_HISTORY;
-  for (int age = 0; age < kept; age++) {
-    const struct golf_spot from = ghost_spot(ghosts, age);
-    const float length = apart(from, to);
-    if (length < TINY) continue;
-    return (struct golf_spot){(to.x - from.x) / length, (to.y - from.y) / length};
-  }
-  return (struct golf_spot){1, 0};
-}
-
 static void place_dimples(void) {
   for (int i = 0; i < GOLF_DIMPLES; i++) {
     const float height = 1 - 2 * ((float)i + 0.5f) / GOLF_DIMPLES;
@@ -180,12 +140,4 @@ static void view_point(const float *turn, const float body[3], float view[3]) {
 
 static float dot3(const float *a, const float *b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-static struct golf_spot ghost_spot(const struct golf_ghosts *ghosts, int age) {
-  return ghosts->spots[(ghosts->count - 1 - age) % GOLF_GHOST_HISTORY];
-}
-
-static float apart(struct golf_spot a, struct golf_spot b) {
-  return hypotf(a.x - b.x, a.y - b.y);
 }

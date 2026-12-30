@@ -15,6 +15,7 @@
 #define FREETVBOXD_SETTINGS "/settings"
 #define FREETVBOXD_RESTART "/restart"
 #define FREETVBOXD_GUIDE_UPDATE "/guide/update"
+#define FREETVBOXD_CHANNEL_SCAN "/channels/scan"
 #define FREETVBOXD_SIGNAL_GROUPS "/signal/groups"
 #define FREETVBOXD_STATUS_CHECK "/status/check"
 #define FREETVBOXD_INTERNET_SPEED "/internet-speed"
@@ -88,6 +89,10 @@ int control_api_restart(int client) {
 
 int control_api_update_guide(int client) {
   return relay_get(client, FREETVBOXD_GUIDE_UPDATE);
+}
+
+int control_api_channel_scan(int client) {
+  return relay_get(client, FREETVBOXD_CHANNEL_SCAN);
 }
 
 int control_api_signal(int client) {

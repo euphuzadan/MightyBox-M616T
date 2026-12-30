@@ -17,6 +17,7 @@ int tv_cec_try_turn_off(const char *way_name, char *out, size_t size);
 void tv_cec_turn_on(void);
 void tv_cec_ask_input(void);
 int tv_cec_shows_box(void);
+int tv_cec_tv_busy_elsewhere(void);
 void tv_cec_note_standby(enum standby_cause cause);
 void tv_cec_note_awake(void);
 void tv_cec_note_use(void);
@@ -31,6 +32,7 @@ int tv_cec_press_tv_key(uint8_t code);
 #define TV_CEC_VOLUME_UP 0x41
 #define TV_CEC_VOLUME_DOWN 0x42
 #define TV_CEC_MUTE 0x43
+long tv_cec_down_seconds(void);
 void tv_cec_copy_reply(enum ui_cec_reply *reply, char *name, size_t size);
 
 #endif

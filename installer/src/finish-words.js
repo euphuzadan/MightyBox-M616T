@@ -1,3 +1,7 @@
+export const phoneUses = ({isWithoutTv}) => isWithoutTv
+  ? 'to add radio and TV streams or use your phone as a remote'
+  : 'to record, browse the guide or use your phone as a remote'
+
 export const tvStep = ({remoteLearnt, welcomeWaits}) => {
   if (remoteLearnt === false) return 'Pick up the remote and follow the steps on the screen.'
   return welcomeWaits

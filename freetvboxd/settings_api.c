@@ -102,6 +102,7 @@ static const struct field fields[SETTING_COUNT] = {
   [SETTING_NETWORK_SYMBOL_ALWAYS] = {"network_symbol_always", FIELD_SWITCH, 1, NULL, 0},
   [SETTING_SURROUND_SOUND] = {"surround_sound", FIELD_NAMED, 1, NAMED(surround_sounds)},
   [SETTING_FOUR_THREE] = {"four_three", FIELD_NAMED, 1, NAMED(four_three_choices)},
+  [SETTING_PIP_FOCUS_BORDER] = {"pip_focus_border", FIELD_SWITCH, 1, NULL, 0},
   [SETTING_HIDE_SCROLL_BARS] = {"hide_scroll_bars", FIELD_SWITCH, 1, NULL, 0},
   [SETTING_RADIO_MOVE] = {"radio_move", FIELD_NAMED, 1, NAMED(radio_moves)},
   [SETTING_RADIO_DIM] = {"radio_dim", FIELD_NAMED, 1, NAMED(radio_dims)},

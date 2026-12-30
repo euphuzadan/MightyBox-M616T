@@ -3,7 +3,8 @@ import {readFileSync, readdirSync} from 'node:fs'
 const partOfAScreen = {
   ui_banner_spinner_shown: 'live TV', ui_goal_duration_ms: 'screensaver',
   ui_box_message_showing: 'a message over any page',
-  ui_game_board_showing: 'game', ui_game_file_showing: 'game', ui_game_intro_showing: 'game cover',
+  ui_game_board_showing: 'game', ui_game_built_in_showing: 'game',
+  ui_game_file_showing: 'game', ui_game_intro_showing: 'game cover',
   ui_game_load_chips_shown: 'game', ui_game_load_showing: 'game', ui_game_options_showing: 'game',
   ui_game_tip_showing: 'game', ui_games_intro_open: 'game cover', ui_guide_sheet_on_first_choice: 'programme', ui_guide_summary_shown: 'guide',
   ui_kids_warning_showing: 'kids menu', ui_kids_head_message_showing: 'kids menu',

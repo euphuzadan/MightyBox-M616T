@@ -36,6 +36,12 @@ struct game_art_source {
   unsigned char *(*read)(const char *name, size_t *size);
   int (*ready)(void);
   int (*present)(void);
+  int (*holds_decode)(void);
+  const char *cache_directory;
+  int (*may_build_cache)(void);
+  void (*cover_size)(int *width, int *height);
+  void (*disk_last)(int last);
+  int cache_rest_ms;
 };
 
 struct game_art_blob {
@@ -51,6 +57,7 @@ extern const struct game_art_blob game_art_kids_cards[GAME_ART_GAMES];
 
 int game_art_start(const struct game_art_source *source);
 int game_art_load(const struct ui_game_art_request *request);
+void game_art_preload(const struct ui_game_art_request *request);
 int game_art_load_backdrop(const struct ui_game_art_request *request);
 void game_art_drop(enum ui_game_art kind);
 void game_art_apply(void);

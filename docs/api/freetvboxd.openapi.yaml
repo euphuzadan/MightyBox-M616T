@@ -116,6 +116,7 @@ paths:
                   passthrough_active: 0
                   timeshift: {ready: 0, shifted: 0, paused: 0, speed: 0, behind_s: 0, hours: 1, disk_full: 0}
                 wifi: {state: loaded, driver_rc: 0, address: 192.168.1.51}
+                aerial_channels: 38
                 standby: 0
                 developer: {enabled: false, ready: true, applied: true, keys: 0}
                 tailnet: {state: 'off'}
@@ -454,6 +455,40 @@ paths:
               schema: {type: string, const: "Unknown key name\n"}
         '409':
           description: The daemon runs without the display. The TV volume names still work.
+          content:
+            text/plain:
+              schema: {type: string, const: "No TV screen on this box\n"}
+  /key/{key}/{press}:
+    get:
+      tags: [Remote]
+      operationId: pressPadKey
+      summary: Press or hold a game pad key
+      description: |
+        Queues one key press that is marked as a new press or as the repeat of a held button. Box-only route.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: A `0x<hex>` keymap code, the same as for `GET /key/{key}`.
+          schema:
+            type: string
+            pattern: '^0x[0-9a-fA-F]+$'
+          example: '0xc100'
+        - name: press
+          in: path
+          required: true
+          description: '`tap` for a button that goes down, `held` for each repeat while it stays down.'
+          schema: {type: string, enum: [tap, held]}
+      responses:
+        '200':
+          description: Key queued.
+          content:
+            text/plain:
+              schema: {type: string, const: "OK\n"}
+        '403':
+          $ref: '#/components/responses/BoxOnly'
+        '409':
+          description: The daemon runs without the display.
           content:
             text/plain:
               schema: {type: string, const: "No TV screen on this box\n"}
@@ -2250,12 +2285,27 @@ paths:
           $ref: '#/components/responses/BoxOnly'
         '409':
           description: A channel scan is already running, or the box has no TV screen.
+    delete:
+      tags: [Control]
+      operationId: stopChannelScan
+      summary: Stop the channel scan
+      description: Stops a running scan. The scan ends its tuner work, deletes the frequencies that it added, and adds no channels. Channels from before the scan stay as they are. A scan in the stage `adding_channels` can't be stopped, because it would leave a half-made channel list. Poll `GET /channels/scan` until `stopped` is `true`. Box-only route.
+      responses:
+        '200':
+          description: The scan stops; `stopping` is `true` until it ends.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChannelScan'}
+        '403':
+          $ref: '#/components/responses/BoxOnly'
+        '409':
+          description: No scan runs, or the scan is in its last stage, or the box has no TV screen.
   /channels/weak/check:
     post:
       tags: [Control]
       operationId: checkWeakChannels
       summary: Check a weak channel group again
-      description: Reads the signal of one skipped channel group again, and adds its channels if the signal is strong. Poll `GET /channels/scan` for `weak_checking` and `weak_result`. The request ends with the outcome `recording_now` or `recording_soon` when a recording is in progress or due in the next 5 minutes. Box-only route.
+      description: Reads the signal of one skipped channel group again, and adds its channels if the signal is strong or three samples in a row have no errors. Poll `GET /channels/scan` for `weak_checking` and `weak_result`. The request ends with the outcome `recording_now` or `recording_soon` when a recording is in progress or due in the next 5 minutes. Box-only route.
       parameters:
         - name: frequency
           in: query
@@ -2504,7 +2554,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '403':
           $ref: '#/components/responses/BoxOnly'
         '409':
@@ -2514,7 +2564,7 @@ paths:
       tags: [Control]
       operationId: checkStream
       summary: Check an address
-      description: "Connects to the address for up to 25 seconds, and says if the box can play it. `refusal` is `no_response`, `web_page`, `address_refused`, `no_random`, `video_codec`, `video_size`, `video_colour`, `audio_codec`, `nothing_to_play` or `unreadable`. A playlist comes back as text in `playlist`. Two checks run at the same time at most."
+      description: "Connects to the address for up to 25 seconds, and says if the box can play it. `refusal` is `no_response`, `timeout`, `site_error`, `not_found`, `refused_by_site`, `address_expired`, `too_many_redirects`, `certificate`, `address_too_long`, `kind_not_supported`, `stream_key`, `copy_protected`, `web_page`, `address_refused`, `no_random`, `video_codec`, `video_size`, `video_colour`, `audio_codec`, `nothing_to_play` or `unreadable`. `reason` and `reason_short` say it in words. An address at home gets `400` with the same three fields. A playlist comes back as text in `playlist`. Two checks run at the same time at most."
       requestBody:
         required: true
         content:
@@ -2527,7 +2577,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {plays: true, kind: radio, refusal: '', codec: '', station: Harbour FM}
+              example: {plays: true, kind: radio, refusal: '', reason: '', reason_short: '', codec: '', station: Harbour FM}
         '400':
           description: The body or the address is not usable.
           content:
@@ -2566,7 +2616,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -2626,7 +2676,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -2675,7 +2725,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -2708,7 +2758,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -2753,7 +2803,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -3717,6 +3767,8 @@ components:
               locked: {type: boolean, description: '`false` when the tuner found no usable signal.'}
               strength: {type: integer, description: Signal strength from `0` to `100`.}
               errors: {type: integer, description: Damaged or missing packets in the last hour.}
+              bursts: {type: integer, description: 'Separate bursts of errors in the last hour. Errors that go on count once a second.'}
+              unsteady: {type: boolean, description: '10 or more errors in 3 or more bursts in the last hour, with a signal that is not weak.'}
               weak: {type: boolean, description: 'Strength below `50`, 60 or more errors in each of 2 or more separate minutes of the last hour, or no usable signal.'}
     InternetSpeed:
       type: object
@@ -3738,10 +3790,14 @@ components:
         muxes_total: {type: integer}
         channels_before: {type: integer}
         channels_after: {type: integer}
+        no_signal: {type: boolean, description: The scan found no TV signal on any frequency.}
+        stopping: {type: boolean, description: A person stopped the scan and it has not ended yet.}
+        stopped: {type: boolean, description: 'The last scan was stopped. `stage` is then `idle`.'}
+        weak_added: {type: integer, description: 'New channel groups below `50` percent that this scan added, because three samples of 3 seconds had no errors.'}
         problem: {type: string}
         weak:
           type: array
-          description: The channel groups that a scan skipped for a weak signal, lowest frequency first.
+          description: The channel groups that a scan skipped for a weak signal with errors, lowest frequency first.
           items:
             type: object
             properties:
@@ -3756,7 +3812,7 @@ components:
           type: object
           properties:
             number: {type: integer, description: Goes up by 1 for each finished check or add.}
-            outcome: {type: string, enum: [none, strong, added_anyway, still_weak, recording_now, recording_soon, tuners_busy, failed]}
+            outcome: {type: string, enum: [none, strong, added_anyway, still_weak, recording_now, recording_soon, tuners_busy, failed, clean]}
             name: {type: string}
             channels_added: {type: integer}
       example: {stage: done, refusal: none, frequencies_checked: 27, frequencies_total: 27, frequencies_found: 1, muxes_scanned: 7, muxes_total: 7, channels_before: 38, channels_after: 41, problem: '', weak: [{frequency: 536500000, names: 'SBS, SBS Viceland, SBS Food, NITV', channels: 4, strength: 38, errors: 212, checked_at: 1797849780}], weak_checking: 0, weak_result: {number: 0, outcome: none, name: '', channels_added: 0}}
@@ -4051,6 +4107,7 @@ components:
         menu_sounds: {type: boolean}
         network_symbol_always: {type: boolean, description: 'On: the network symbol near the clock on the TV shows all the time. Off: it shows for a moment when the connection changes, and for as long as there is no connection. On at first.'}
         four_three: {type: string, enum: [bars, fill, stretch], description: "How a 4:3 programme fills the screen: black bars at the sides, the top and bottom cut off, or stretched."}
+        pip_focus_border: {type: boolean, description: 'On: a teal border shows which picture has the sound in picture in picture. Off: no teal border shows. The black border of the small picture always shows. On at first.'}
         hide_scroll_bars: {type: boolean}
         radio_move: {type: string, enum: [every_minute, every_5_minutes, every_15_minutes]}
         radio_dim: {type: string, enum: [2_minutes, 5_minutes, 10_minutes, never]}
@@ -4243,6 +4300,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TunerSlot'
+        aerial_channels: {type: integer, description: 'TV and radio channels from the aerial, without your own streams. `-1` until the channel list is read.'}
         player:
           description: Player state. `null` when the daemon runs without the display.
           oneOf:
@@ -4561,6 +4619,7 @@ components:
         bandwidth: {type: integer}
         locked: {type: boolean}
         ms: {type: integer, description: Milliseconds the lock attempt took.}
+        half_lock: {type: boolean, description: 'Present and `true` when there was no lock, but the tuner found a carrier in at least 5 of 9 looks.'}
     AppLogin:
       type: object
       required: [state, address]

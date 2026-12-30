@@ -2,6 +2,7 @@
 
 #define PIP_WATCH_BIG 2
 #define PIP_WATCH_OTHER 7
+#define PIP_WATCH_THIRD 9
 
 enum pip_watch_end { PIP_WATCH_EXIT, PIP_WATCH_BY_PLAYER, PIP_WATCH_ENDS };
 

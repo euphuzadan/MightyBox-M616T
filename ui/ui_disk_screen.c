@@ -1,4 +1,3 @@
-#include <string.h>
 #include "fonts.h"
 #include "ui_disk_screen.h"
 #include "ui_internal.h"
@@ -10,7 +9,7 @@
 #define TITLE_GAP 28
 #define LINE_GAP 12
 #define HELP_GAP 32
-#define CODE_MODULE 6
+#define CODE_SIZE 198
 #define CODE_GAP 28
 #define BACKGROUND 0x0b1117
 #define TITLE_COLOUR 0xf2f5f7
@@ -78,11 +77,8 @@ static lv_obj_t *add_label(lv_obj_t *column, const char *text, lv_font_t *font, 
 }
 
 static void add_code(lv_obj_t *column, int height) {
-  lv_obj_t *code = lv_qrcode_create(column);
-  lv_qrcode_set_size(code, ui_qr_modules(strlen(HELP_LINK)) * scaled(CODE_MODULE, height));
-  lv_qrcode_set_dark_color(code, lv_color_hex(TITLE_COLOUR));
-  lv_qrcode_set_light_color(code, lv_color_hex(BACKGROUND));
-  lv_qrcode_update(code, HELP_LINK, strlen(HELP_LINK));
+  lv_obj_t *code = ui_qr_create(column);
+  ui_qr_set(code, HELP_LINK, &(struct ui_qr_size){.largest_box = scaled(CODE_SIZE, height)});
   lv_obj_set_style_margin_ver(code, scaled(CODE_GAP - LINE_GAP, height), 0);
 }
 

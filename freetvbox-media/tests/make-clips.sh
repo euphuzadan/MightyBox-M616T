@@ -67,6 +67,7 @@ $f $tone -c:a aac song.m4a
 $f $picture $tone $h264 -af pan=5.1\|c0=c0\|c1=c1\|c2=c0\|c3=c0\|c4=c0\|c5=c1 -c:a flac six.mkv
 $f $tone -c:a ac3 song.ac3
 $f $tone song.wav
+$f $tone -c:a adpcm_ms adpcm.wav
 $f $tone -c:a pcm_s24le song24.wav
 $f $tone -c:a wmav2 song.wma
 $f $tone -c:a alac song-alac.m4a
@@ -99,6 +100,20 @@ done
 $f -i h264-aac.mp4 -i plain.srt -map 0 $many -c copy $marks many.mkv
 $f -i tracks.mkv -map 0:v -map 0:s -c:v copy -c:s mov_text text.mp4
 $f -i h264-aac.mp4 -c copy -hls_time 3 -hls_list_size 0 index.m3u8
+$f -i gap-50.ts -c copy -hls_time 2 -hls_list_size 0 -hls_segment_filename 'steady%d.ts' steady.m3u8
+for part in steady?.ts steady??.ts index0.ts index1.ts; do
+  $f -copyts -i $part -map 0 -c copy -muxdelay 0 -muxpreload 0 -output_ts_offset 5000 late-$part
+  for clock in "" late-; do
+    $f -copyts -i $clock$part -map 0:v -c copy -muxdelay 0 -muxpreload 0 picture-$clock$part
+    $f -copyts -i $clock$part -map 0:a -c copy -muxdelay 0 -muxpreload 0 sound-$clock$part
+  done
+done
+$f -i gap-50.ts -c copy -bsf:a aac_adtstoasc -movflags +frag_keyframe+empty_moov+delay_moov+default_base_moof pieces.mp4
+key="-encryption_key 30313233343536373839616263646566 -encryption_kid 00000000000000000000000000000001"
+for part in steady?.ts steady??.ts; do
+  $f -copyts -i $part -c copy -bsf:a aac_adtstoasc -movflags +empty_moov+delay_moov+default_base_moof+frag_discont \
+    -frag_duration 60000000 -encryption_scheme cenc-aes-ctr $key locked-${part%.ts}.mp4
+done
 printf '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nhttp://127.0.0.1:8099/index0.ts\n#EXTINF:10,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n' > evil.m3u8
 cp evil.m3u8 evil.mp4
 cp h264-aac.mp4 disguised.mp3
@@ -128,6 +143,27 @@ open('bomb.jpg', 'wb').write(bomb)
 png = bytearray(open('halves.png', 'rb').read())
 png[16:24] = struct.pack('>II', 60000, 60000)
 open('bomb.png', 'wb').write(png)
+def boxes(name, *kinds):
+    data, at = open(name, 'rb').read(), 0
+    while at < len(data):
+        size, kind = struct.unpack('>I4s', data[at:at + 8])
+        if kind in kinds:
+            yield data[at:at + size]
+        at += size
+def at_its_time(moof, clocks):
+    timed, at = bytearray(moof), 0
+    for track, ticks in enumerate((3600, 1024)):
+        at = timed.index(b'tfdt', at) + 8
+        timed[at:at + 8] = struct.pack('>Q', clocks[track])
+        at = timed.index(b'trun', at) + 8
+        clocks[track] += struct.unpack('>I', timed[at:at + 4])[0] * ticks
+    return bytes(timed)
+locked = [f'locked-steady{i}.mp4' for i in range(18)]
+with open('locked-pieces.mp4', 'wb') as film:
+    film.writelines(boxes(locked[0], b'ftyp', b'moov'))
+    clocks = [0, 0]
+    for name in locked:
+        film.write(at_its_time(next(boxes(name, b'moof')), clocks) + next(boxes(name, b'mdat')))
 film = open('h264-aac.mp4', 'rb').read()
 index = film.rindex(b'moov') - 4
 head = film[:index]

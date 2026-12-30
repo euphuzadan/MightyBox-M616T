@@ -30,12 +30,18 @@ int mosaic_sound_lost(void);
 void mosaic_silence(void);
 void mosaic_tear_down(void);
 int mosaic_restore_main_decoder(void);
+int mosaic_reopen_main_decoder(void);
+void mosaic_note_decoder_start(void *decoder, const void *settings);
+int mosaic_flush_main_decoder(void);
+int mosaic_start_main_decoder_again(void);
+void mosaic_log_tile(int tile, int64_t still_ms);
 void mosaic_maker_places(uint32_t places[2]);
 int mosaic_main_decoder_status(void *status);
 struct picture_facts mosaic_main_decoder_picture(void);
 int mosaic_is_open(void);
 struct pip_size mosaic_tile_size(int tile);
 uint32_t mosaic_tile_pts(int tile);
+struct pip_look mosaic_tile_look(int tile);
 enum picture_source mosaic_tile_source(int tile);
 const char *mosaic_failed_at(void);
 

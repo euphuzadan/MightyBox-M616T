@@ -17,7 +17,7 @@ const ipv4 = (address, netmask = '255.255.255.0') =>
   ({family: 'IPv4', address, netmask, internal: false})
 
 const pretend = ({interfaces = {en0: [ipv4('192.168.1.20')]}, table = () => macLine('10.245.252.66'),
-  answering = ['10.245.252.66'], ownMacs = {}, macs = [MAC], old = null, listed = [], addFailure, giveAddress, ...more} = {}) => {
+  answering = ['10.245.252.66'], ownMacs = {}, running = [], macs = [MAC], old = null, listed = [], addFailure, giveAddress, ...more} = {}) => {
   const calls = []
   const state = {isAdded: false, reads: 0}
   return {calls, listenMs: 30, settleMs: 5, pauseMs: 1, answerMs: 0, ...more,
@@ -33,6 +33,7 @@ const pretend = ({interfaces = {en0: [ipv4('192.168.1.20')]}, table = () => macL
     isUsed: more.isUsed ?? (async () => false),
     readNeighbours: async () => table(state.reads++),
     callPortmap: more.callPortmap ?? (() => ({close: () => { calls.push('quiet') }})),
+    readStatus: async ({host}) => running.includes(host) ? {tuners: []} : null,
     probe: async ({host}) => {
       calls.push(`probe ${host}`)
       return answering.includes(host) || !host.startsWith('10.') ? {host, kind: 'service-mode'} : null
@@ -136,6 +137,23 @@ test('two boxes with no neighbour table are both moved, each with its own MAC', 
     giveAddress: async ({host}) => `192.168.1.5${host.at(-1)}`})
   assert.deepEqual((await findHiddenBoxes(network)).boxes.map(({host, mac}) => [host, mac]),
     [['192.168.1.51', MAC], ['192.168.1.52', OTHER_MAC]])
+})
+
+test('a box that already runs Freetvbox is no sign of a hidden box', async () => {
+  const alone = pretend({table: () => macLine(HOME), running: [HOME], answering: []})
+  await assert.rejects(findHiddenBoxes(alone), {code: 'hidden-not-here'})
+  const beside = pretend({table: () => macLine(HOME), running: [HOME], answering: [],
+    macs: [MAC, OTHER_MAC]})
+  await assert.rejects(findHiddenBoxes(beside), {code: 'hidden-no-reply'})
+  const silent = pretend({table: () => macLine(HOME), answering: []})
+  await assert.rejects(findHiddenBoxes(silent), {code: 'hidden-no-reply'})
+})
+
+test('a hidden box is still found and moved beside a box that runs Freetvbox', async () => {
+  const table = () => [macLine('192.168.1.41', OTHER_MAC), macLine('10.245.252.66')].join('\n')
+  const network = pretend({table, running: ['192.168.1.41'], macs: [OTHER_MAC, MAC]})
+  const {boxes} = await findHiddenBoxes(network)
+  assert.deepEqual(boxes, [{host: HOME, kind: 'service-mode', mac: MAC}])
 })
 
 test('with no neighbour table, a device that is not a box is never moved', async () => {

@@ -43,6 +43,10 @@ If you don't have a cable, look in the box your modem or router came in. Otherwi
 
 You need it for the install. After that, TV, the guide and recordings all come through the aerial, so they work without it. The internet adds channel logos, programme pictures, updates, [streams](/your-streams) and [Away from home](/away-from-home).
 
+## Does it work without an aerial?
+
+Yes, for games, videos on USB and your own TV and radio streams. There are no TV channels, guide or recordings from TV until you connect an aerial and scan. See [No aerial](/install#no-aerial).
+
 ## What happens to my Fetch recordings?
 
 They stay on the hard drive. The installer can bring them into Freetvbox, and an uninstall moves them back. See [Fetch recordings](/install#fetch-recordings).
@@ -54,6 +58,10 @@ Open the installer, click **Freetvbox is already on my box** and choose **Delete
 ## Can I go back to Fetch?
 
 Yes. The Fetch software stays on the box, and an [uninstall](/uninstall) starts it again. To use the Fetch service you need a subscription, and a box that Fetch has cancelled may stay cancelled, so [read this first](/uninstall#before-you-start).
+
+## Can I try somebody else's version?
+
+Yes, and I'd encourage it. Other people can take the code and make their own version, called a fork. [Forks](/forks) has what to check first and how to come back.
 
 ## Is my box mine to change?
 
@@ -95,7 +103,7 @@ You lose the recordings, the settings and Freetvbox itself, because they're all 
 
 ## Terms and the law
 
-- Freetvbox receives only unencrypted free-to-air broadcasts. It has no decryption.
+- From the aerial, Freetvbox receives only unencrypted free-to-air broadcasts. It can't open pay TV or copy protected streams.
 - Install it only on a box that you own, and only after its Fetch account is closed.
 - A change to the box software may breach the terms of a Fetch or Telstra service. You install Freetvbox by your own choice.
 - Recordings are for your own household.

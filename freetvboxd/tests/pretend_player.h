@@ -58,6 +58,19 @@ struct pretend_truth {
   const char *fault;
 };
 
+enum pretend_cure {
+  PRETEND_CURED_BY_FLUSH = 1,
+  PRETEND_CURED_BY_START,
+  PRETEND_CURED_BY_TUNE,
+  PRETEND_NEVER_CURED,
+};
+
+struct pretend_steps {
+  int flushes;
+  int starts;
+  int tunes;
+};
+
 struct pretend_growth {
   int64_t start_ms;
   int64_t step_ms;
@@ -71,6 +84,23 @@ struct pretend_opening {
   int ends_at_once;
 };
 
+enum pretend_counter {
+  PRETEND_COUNTS,
+  PRETEND_COUNTS_NOTHING,
+  PRETEND_UNREADABLE,
+};
+
+void pretend_stop_tile(int tile);
+void pretend_tile_counter(enum pretend_counter counter);
+void pretend_tile_starts_after(int64_t milliseconds);
+int pretend_bare_tile_changes(void);
+void pretend_stop_live_picture(int starts);
+int pretend_decoder_reopenings(void);
+void pretend_hang_picture(enum pretend_cure cure);
+void pretend_let_picture_go(void);
+void pretend_sound_stops(int stops);
+void pretend_video_data(int percent);
+struct pretend_steps pretend_steps_taken(void);
 void pretend_grow(struct pretend_growth growth);
 void pretend_look_slowly(int64_t look_ms);
 void pretend_open(struct pretend_opening opening);

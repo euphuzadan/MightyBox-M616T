@@ -19,6 +19,9 @@ import {showProgress} from '../../installer/src/search-progress.js'
 import {reportText} from '../../installer/src/report-text.js'
 import {requireStickOut} from '../../installer/src/phoenix-dvr.js'
 import {clearFetchOnBox, setUpDriveInBox} from '../../installer/src/manage.js'
+import {noSignal, searchUntilAnswered} from '../../installer/src/no-signal.js'
+import {noSignalPage} from '../../installer/src/no-signal-words.js'
+import {BRING_IN_PHASE, RECORDING_PHASE} from '../../installer/src/phases.js'
 import {fakeBoxShell} from './fake-box-shell.js'
 
 const SERVICE_MODE_BOX = {host: '192.0.2.40', kind: 'service-mode',
@@ -193,6 +196,7 @@ export const createFakeCore = ({env = process.env} = {}) => {
       const name = fetchFailures.pop()
       if (name) throw withAdvice(Object.assign(new Error(NOT_CONFIRMED), {boxDetails: [`${name} is wrong`]}), STOPPED_PART_WAY)
     },
+    newestRelease: async () => env.FREETVBOX_FAKE_NEWEST ?? null,
     probeHost: async ({host}) => {
       if (host === INSTALLED_BOX.host) return INSTALLED_BOX
       if (host.startsWith('192.0.2.')) return {host, kind: 'service-mode'}
@@ -243,6 +247,7 @@ export const createFakeCore = ({env = process.env} = {}) => {
       : {lastInstall: LAST_INSTALLS[env.FREETVBOX_FAKE_KEPT] ?? null, fetch: FETCH_SOURCE,
         file: null, isUnread: false}),
     install: async ({host, ui, options}) => {
+      if (env.FREETVBOX_FAKE_NO_SIGNAL === '1') return installWithoutSignal({ui, host, runSteps})
       await runSteps({ui, host, steps: INSTALL_STEPS.slice(0, 23)})
       const across = await pretendAcross({ui, chosen: options.chosen})
       await runSteps({ui, host, steps: INSTALL_STEPS.slice(23)})
@@ -324,6 +329,22 @@ export const createFakeCore = ({env = process.env} = {}) => {
   }
 }
 
+const installWithoutSignal = async ({ui, host, runSteps}) => {
+  const search = INSTALL_STEPS.findIndex((step) => step.startsWith('Find TV channels'))
+  await runSteps({ui, host, steps: INSTALL_STEPS.slice(0, search)})
+  const found = await searchUntilAnswered({ui, page: () => noSignalPage({channels: 0, waitsForImport: true}),
+    search: async () => {
+      await runSteps({ui, host, steps: [INSTALL_STEPS[search]]})
+      throw noSignal()
+    },
+    prepare: async () => ({}), resume: async () => {}})
+  ui.skipPhase(RECORDING_PHASE)
+  ui.skipPhase(BRING_IN_PHASE)
+  await runSteps({ui, host, steps: INSTALL_STEPS.slice(-4)})
+  return {address: host, wifiAddress: '192.0.2.41', mac: FAKE_MAC, across: found, isWithoutTv: true,
+    waitsForImport: true, remoteLearnt: true, welcomeWaits: true, summary: {channels: 0, weakGroups: []}}
+}
+
 export const FAKE_REPORT = {host: INSTALLED_BOX.host, collected: '2026-12-29T01:15:00.000Z',
   freetvbox: INSTALLED_BOX.version, storage: {ok: true, sizeGb: 931, freeGb: 812},
   'boot.log': 'STAGE network uptime=3\nSTAGE data uptime=6\nBOOT_HOOK done uptime=8'}
@@ -355,6 +376,8 @@ const pretendNetwork = ({env, pause}) => {
     interfaces: () => ({en0: [{family: 'IPv4', address: '192.0.2.10', netmask: '255.255.255.0'}]}),
     listAddresses: async () => [],
     macsNear: async () => ['0c:56:5c:00:00:40'],
+    readNeighbours: async () => '',
+    readStatus: async () => null,
     cardKinds: async () => ['Wi-Fi'],
     telnetOverIpv6: async () => 'refused',
     addAddress: async (details) => {

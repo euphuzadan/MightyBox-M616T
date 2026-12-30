@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="560" height="420" role="img" aria-label="A red cabin beside a fjord under green northern lights">
+<rect width="320" height="240" fill="#0b1117"/>
+<g transform="translate(160 120) scale(0.85) translate(-160 -120)">
+<path d="M20 60Q80 10 140 48T300 30" fill="none" stroke="#46c08a" stroke-width="16" stroke-linecap="round"/>
+<path d="M50 88Q110 48 170 80T290 66" fill="none" stroke="#2f7f62" stroke-width="10" stroke-linecap="round"/>
+<path d="M10 176L78 92L124 150L176 96L250 176Z" fill="#3a4856"/><path d="M62 112L78 92L94 112L84 108L76 116Z" fill="#e9eef3" stroke="#e9eef3" stroke-width="4" stroke-linejoin="round"/>
+<rect x="10" y="176" width="300" height="42" rx="6" fill="#26323e"/>
+<path d="M30 194H90M120 206H190M214 194H250" fill="none" stroke="#83919f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="212" y="134" width="74" height="48" fill="#e5484d"/><path d="M202 136L249 102L296 136Z" fill="#e9eef3" stroke="#e9eef3" stroke-width="4" stroke-linejoin="round"/>
+<rect x="224" y="146" width="18" height="16" fill="#f5c542"/><rect x="256" y="148" width="18" height="34" fill="#0b1117"/>
+</g>
+</svg>

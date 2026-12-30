@@ -199,7 +199,7 @@ const update = () => {
   state.pressed = pressed
   showPressed(pressed)
   if (added.length) navigator.vibrate?.(8)
-  for (const retro of added) tap(retro)
+  for (const retro of added) press(retro, 'tap')
   holdWhilePressed()
 }
 
@@ -209,15 +209,16 @@ const showPressed = (pressed) => {
   }
 }
 
-const tap = (retro) => {
+const press = (retro, change) => {
   const key = tapKeyFor(retro, state.playing)
-  if (key) state.postKey(key)
+  if (key) state.postKey(`${key}/${change}`)
 }
 
 const holdWhilePressed = () => {
   const holding = state.pressed.size && state.playing !== false
   if (holding && !state.repeat) {
-    state.repeat = setInterval(() => state.pressed.forEach(tap), HOLD_REPEAT_MS)
+    state.repeat = setInterval(() => state.pressed.forEach((retro) => press(retro, 'held')),
+      HOLD_REPEAT_MS)
   }
   if (!holding && state.repeat) {
     clearInterval(state.repeat)

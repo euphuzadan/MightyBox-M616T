@@ -2,8 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/build-cache.sh
-version=7.1.1
-sha256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
+version=7.1.6
+sha256=d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f
 tarball=third-party/ffmpeg-$version.tar.xz
 out=build/arm/ffmpeg
 [ -f $out/lib/libavformat.a ] && [ $out/lib/libavformat.a -nt web-app/build-ffmpeg.sh ] && exit 0

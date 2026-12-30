@@ -125,6 +125,7 @@ struct pad_state {
   int remote_keys;
   uint32_t keys_down;
   uint32_t buttons_held;
+  uint32_t stick;
   int buttons_unsent;
   int drops;
   int replies_logged;
@@ -912,10 +913,11 @@ static void load_layout(const struct pad_bond *bond) {
   pad.kind = nintendo ? BT_PAD_SWITCH : parsed ? BT_PAD_HID : BT_PAD_UNKNOWN;
   if (parsed) pad.layout = layout;
   pthread_mutex_unlock(&pad.lock);
-  say("PAD_LAYOUT vendor=0x%04x product=0x%04x fields=%d report_ids=%d kind=%s",
+  say("PAD_LAYOUT vendor=0x%04x product=0x%04x fields=%d report_ids=%d kind=%s family=%s",
     bond->peer.vendor_id, bond->peer.product_id, parsed ? layout.field_count : 0,
     parsed ? layout.uses_report_ids : 0,
-    nintendo ? "switch" : parsed ? "hid" : "unknown");
+    nintendo ? "switch" : parsed ? "hid" : "unknown",
+    parsed && !nintendo ? bt_hid_family_name(layout.family) : "none");
 }
 
 static void add_bond_to_stack(const struct pad_bond *bond, uint16_t *security, uint16_t *hid) {
@@ -1089,6 +1091,7 @@ static void note_close(const struct bsa_hh_close_msg *close) {
   const uint32_t buttons_held = pad.buttons_held;
   pad.keys_down = 0;
   pad.buttons_held = 0;
+  pad.stick = 0;
   pthread_mutex_unlock(&pad.lock);
   send_key_changes(keys_down, 0);
   send_held_buttons(buttons_held, 0);
@@ -1115,6 +1118,8 @@ static void note_input(const uint8_t *report, uint16_t length, long long now) {
   if (decoded && changed) pad.last = state;
   const uint32_t keys_before = pad.keys_down;
   const uint32_t buttons_before = pad.buttons_held;
+  if (decoded) state.stick_before = pad.stick;
+  if (decoded) pad.stick = bt_pad_stick(&state);
   if (decoded) pad.keys_down = bt_pad_keys(&state);
   if (decoded) pad.buttons_held = bt_pad_held(&state);
   const uint32_t keys_after = pad.keys_down;

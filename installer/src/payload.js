@@ -18,6 +18,12 @@ export const missingPayloadFiles = (manifest) =>
 
 export const updatesPossible = (manifest) => Boolean(manifest?.files?.[UPDATE_KEY_FILE])
 
+export const updateKeyOf = ({home}) => home['update-key.pub']?.toString()
+
+export const kitKeyOf = ({home}) => (home['update-key.pub'] ?? home['kit-key.pub'])?.toString()
+
+export const removeOldKeyCommand = ({installDir}) => `rm -f ${installDir}/update-key.pub`
+
 export const goodBootCopyCommand = ({installDir}) =>
   `cd ${installDir} && sh -n boot.sh && cp boot.sh boot.sh.good.new && ` +
   'chmod 755 boot.sh.good.new && mv boot.sh.good.new boot.sh.good && sync'
@@ -42,8 +48,12 @@ export const loadPayload = async ({
   return payload
 }
 
-export const payloadVersion = async ({root = payloadRoot()} = {}) =>
-  JSON.parse(await fs.readFile(path.join(root, 'manifest.json'), 'utf8')).version
+export const payloadVersion = async ({
+  embedded = globalThis[EMBEDDED_PAYLOAD_KEY], root = payloadRoot(),
+} = {}) => {
+  if (embedded) return embedded.manifest.version
+  return JSON.parse(await fs.readFile(path.join(root, 'manifest.json'), 'utf8')).version
+}
 
 export const decodeEmbeddedPayload = ({manifest, files}) => {
   requireCompletePayload(manifest)

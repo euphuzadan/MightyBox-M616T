@@ -22,15 +22,20 @@ void media_probe_write_refusal(const char *refusal, FILE *out) {
   fprintf(out, "{\"kind\":\"none\",\"plays\":false,\"refusal\":\"%s\",\"length_ms\":0}\n", refusal);
 }
 
+const char *media_probe_refusal(const AVFormatContext *input, const char *site_refusal) {
+  struct media_tracks tracks;
+  media_tracks_read(input, &tracks);
+  const int nothing = tracks.video < 0 && !tracks.audio_count;
+  if (nothing && site_refusal) return site_refusal;
+  return refusal_of(&tracks, media_tracks_first_audio(input, &tracks) >= 0);
+}
+
 void media_probe_write(const AVFormatContext *input, const struct media_probe_source *source,
   FILE *out) {
   struct media_tracks tracks;
   media_tracks_read(input, &tracks);
   const int first_audio = media_tracks_first_audio(input, &tracks);
-  const int nothing = tracks.video < 0 && !tracks.audio_count;
-  const char *refusal = nothing && source->refusal
-    ? source->refusal
-    : refusal_of(&tracks, first_audio >= 0);
+  const char *refusal = media_probe_refusal(input, source->refusal);
   const long long length_ms = input->duration == AV_NOPTS_VALUE ? 0 : input->duration / 1000;
   fprintf(out, "{\"kind\":\"%s\",\"plays\":%s,\"refusal\":\"%s\",\"length_ms\":%lld",
     tracks.video >= 0 ? "video" : tracks.audio_count ? "music" : "none", refusal ? "false" : "true",

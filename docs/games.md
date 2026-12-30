@@ -19,6 +19,9 @@ These keys work in every built-in game:
 | Blue ●     | Pause and show help |
 | Exit       | Quit                |
 
+> [!TIP]<br>
+> If the game reacts late to your buttons, choose Game in the picture mode settings of your TV. It takes away most of the delay.
+
 If you walk away and leave a game running, it closes by itself after a while. With one of [your own games](#your-games), your place is saved.
 
 ## Snake
@@ -59,7 +62,7 @@ Get around the course in as few strokes as you can.
 
 ![Mini golf: the ball rolls past a windmill to the cup on a green carpet, with the power bar at the right.](/screens/game-golf-detailed.png)
 
-Aim with Left and Right, or Up and Down for small changes. Press OK when the power bar reaches the strength you want, and go gently near the cup.
+Aim with Left and Right, or Up and Down for small changes. Press OK when the power bar reaches the strength you want, and go gently near the cup. Normal and Hard put more obstacles in the way.
 
 ## Racer
 
@@ -68,6 +71,8 @@ Weave through the traffic and drive as far as you can.
 ![Racer: a green sports car on a coast road in gear 4, with a line of chips and three other cars ahead.](/screens/game-racer-detailed.png)
 
 Change lanes with Left and Right. Shift up a gear with Up or OK, and down with Down when it gets busy.
+
+One press moves the car one lane, in bends too. On Easy and Normal the car stays in its lane around every bend. On Hard, a bend taken too fast makes the tyres squeal and smoke. Press toward the inside of the bend or shift down, or the car slides out one lane. Early in the game you have almost two seconds to do it, and later one. Gears 1 and 2 are slow enough for every bend.
 
 ## Difficulty and graphics
 
@@ -145,7 +150,7 @@ The arrows steer. This is what the other buttons on the remote do:
 | PlayStation      | Cross | Circle  | Select   | Start      | L1    |
 | Atari 2600       | Fire  | Fire    | Select   | Reset      |       |
 
-You can only press one button at a time on the remote. For a game that needs two at once, use a [game pad](#game-pads) or your [phone](#phone-game-pad).
+Nearly every game you add plays better with a Bluetooth [game pad](#game-pads). Many need two buttons at once, such as a direction and jump, and the Fetch remote sends only one at a time. Your [phone](#phone-game-pad) works as a game pad too.
 
 To delete a game or start it over, go to Settings › Games › Your games. Starting over also wipes any saves made inside the game.
 
@@ -227,16 +232,16 @@ A short adventure. Every 30 seconds you move between two worlds.
 - Cost: Free
 - Address: <https://lockeddoorpuzzle.itch.io/borderline>
 
-#### Old Towers
+#### Miniplanets
 
-![Drawing of a crooked tower of stacked stones, with a ladder against it and a key above spikes.](./sources/old-towers.svg)
+![Drawing of a robot that jumps over a small round planet, with a ringed planet and stars behind.](./sources/miniplanets.svg)
 
-A puzzle game in towers full of traps.
+Run and jump around tiny round planets to find Qisha's children, by Sik.
 
 - Console: Mega Drive
-- File: A `.zip` with two game files, `ot11.bin` and `ot12.bin`. Use `ot12.bin`, the newer one
-- Cost: Free, or pay what you want. CC BY-NC-SA 4.0
-- Address: <https://retrosouls.itch.io/old-towers>
+- File: `Miniplanets REMIX Ver (REV04).bin`, in the list of files at the address
+- Cost: Free. The code has the zlib licence
+- Address: <https://github.com/sikthehedgehog/miniplanets>
 
 #### Heroes Against Demons
 

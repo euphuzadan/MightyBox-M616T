@@ -6,6 +6,7 @@
 struct channel_scan_compare_hooks {
   int (*bandwidth_of)(uint32_t frequency_hz);
   int (*errors_last_hour)(uint32_t frequency_hz);
+  int (*bursts_last_hour)(uint32_t frequency_hz);
   int (*stopped)(void);
   void (*progress)(int done, int total);
 };

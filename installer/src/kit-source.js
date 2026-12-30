@@ -13,6 +13,26 @@ export const chooseSource = async ({shell, source, env = process.env}) => {
   return (safeUrl(chosen) ? chosen : DEFAULT_UPDATE_SOURCE).replace(/\/+$/, '')
 }
 
+export const chooseUpdateSource = async ({updateKeyHex, fetchImpl = fetch, ...choice}) => {
+  const {source, env = process.env} = choice
+  const chosen = await chooseSource(choice)
+  const isFromBox = !source && !env.FREETVBOX_RELEASES
+  const isKept = !isFromBox || !updateKeyHex || chosen === DEFAULT_UPDATE_SOURCE ||
+    await servesSignedReleases({source: chosen, updateKeyHex, fetchImpl})
+  return isKept ? {source: chosen, dropped: null}
+    : {source: DEFAULT_UPDATE_SOURCE, dropped: chosen}
+}
+
+const servesSignedReleases = async ({source, updateKeyHex, fetchImpl}) => {
+  try {
+    const [text, signatureHex] = await Promise.all(['manifest.json', 'manifest.sig']
+      .map((name) => fetchText({url: `${source}/latest/download/${name}`, fetchImpl})))
+    return signedBy({text, signatureHex, updateKeyHex})
+  } catch {
+    return false
+  }
+}
+
 export const saveUpdateSource = ({shell, source}) =>
   shell.upload({data: Buffer.from(`${source}\n`), path: UPDATE_SOURCE_FILE, mode: '644'})
 

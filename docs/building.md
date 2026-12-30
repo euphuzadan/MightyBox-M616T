@@ -35,7 +35,19 @@ Build the games and media programs before `freetvboxd`, because it stores their 
 
 Finished parts are kept in `~/.cache/freetvbox` and shared between git worktrees, so only the first build is slow. Delete the folder to start fresh.
 
-An installer that you build without an update key makes a box that never updates itself.
+An installer that you build has no automatic updates. The box keeps your version, and Settings › System › Updates says that it has none. Only an installer with a signed release inside, or one built with the signing key, turns them on.
+
+### Your own releases
+
+To send updates to boxes with your [fork](/forks#make-your-own):
+
+1. Set `FREETVBOX_SIGNING_KEY` to a file outside the repository, then run `node tools/release.mjs keygen`. It makes your private key and replaces `boot-hook/update-key.pub`.
+2. Put the address of your release page in `DEFAULT_SOURCE` in `freetvboxd/updates.c` and in `DEFAULT_UPDATE_SOURCE` in `installer/src/kit-source.js`.
+3. Change the address in `install.sh` and `install.ps1`, and [make a key for the installer](https://github.com/furey/freetvbox/blob/main/installer/README.md) too.
+4. Set the version with `node tools/set-version.mjs`. Releases need three plain numbers, such as `1.2.0`, because the updater refuses anything else.
+5. Build and sign with `tools/release.sh`.
+
+The game pictures and the voice search files come from the same release page, so sign and publish those with your key as well.
 
 ## Test
 
@@ -43,6 +55,7 @@ An installer that you build without an update key makes a box that never updates
 | -------------------------------------- | ----------------------------------------------------- |
 | `freetvboxd/tests/run.sh`              | The main program and the rules of the games, on a Mac |
 | `node --test web-app/tests/*.test.mjs` | The web app, the HTTP API and the MCP server          |
+| `sh tools/shell-tests.sh`              | The shell scripts of the box, in Docker               |
 | `./recorder/tests/run.sh`              | The crash that the recorder program fixes             |
 | `sh freetvbox-media/tests/run.sh`      | Media files, damaged files, streams and home servers  |
 | `cd installer && npm test`             | The installer                                         |
@@ -97,6 +110,7 @@ The installer keeps the details and logins of your box on the computer, in `~/.c
 | `--timezone <zone>`      | The time zone of the box. The default is the one from Fetch, or else the one of the computer               |
 | `--ignore-phoenix-stick` | Goes on when a USB stick is [taken for a PhoenixDVR stick](/from-phoenix#installer-messages) by mistake    |
 | `--skip-internet-check`  | Goes on when only this computer can't reach the download servers, for example because of a firewall        |
+| `--without-tv`           | Goes on without TV channels when there's [no TV signal](/install#no-aerial). Otherwise the installer asks  |
 | `--skip-recording-test`  | Skips the test recording                                                                                   |
 | `--skip-reboot-test`     | Skips the last restart                                                                                     |
 | `--skip-import`          | Skips the Fetch import                                                                                     |

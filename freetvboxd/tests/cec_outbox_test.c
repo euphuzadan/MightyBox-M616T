@@ -155,6 +155,7 @@ static void expect(int condition, const char *test, const char *what) {
 }
 
 int yhw_vout_setHdmiCecInit(void) { return 0; }
+int yhw_vout_setHdmiCecDisable(void) { return 0; }
 int yhw_vout_setHdmiCecCallback(cec_received_fn callback) { return !callback; }
 int yhw_vout_getStbHdmiCecInfo(uint8_t *info) { return !info; }
 int yhw_vout_getHdmiConnectStatus(int *connected, int *powered) {

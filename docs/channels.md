@@ -34,7 +34,13 @@ If a channel is missing or keeps breaking up, or you've moved house, or the chan
 1. Open Settings › Channels › Add channels › Scan for channels.
 2. Choose Scan now.
 
-It takes 7 to 15 minutes, and you can't scan while something is recording or about to start. A scan keeps your channels, so your favourites and series recordings are safe, and a channel that has closed down stays in the list until you hide it.
+If the box has no channels yet, you don't need Settings: open Live TV or Guide and press OK.
+
+A scan takes about 5 minutes, and you can't scan while something is recording or about to start. The screen shows how far it is, and you can use the rest of the menu while it runs. A scan keeps your channels, so your favourites and series recordings are safe, and a channel that has closed down stays in the list until you hide it.
+
+To stop a scan, press Red ● on the scan screen and choose Stop scanning. None of the channels it found are added, and the channels you had stay as they were. The last step, "Adding channels", can't be stopped, and it only takes a moment.
+
+If the scan says "No TV signal found", check that the aerial cable is in the RF IN socket on the back of the box, then scan again.
 
 ### Channels that break up
 
@@ -44,7 +50,7 @@ If it says that not all signals were compared, scan again. If the scan finds no 
 
 ### Weak channels
 
-The scan skips channels with a weak signal, because the picture would keep breaking up. To see what it skipped, press Yellow ● on the Scan for channels page.
+The scan adds channels with a weak signal if three short checks in a row find no errors, but the picture may still break up in bad weather. It skips weak channels that have errors. To see what it skipped, press Yellow ● on the Scan for channels page.
 
 Fix the aerial or its cable first, then press Green ● to check those channels again. If you'd rather have a bad picture than none, press Yellow ● to add them anyway.
 

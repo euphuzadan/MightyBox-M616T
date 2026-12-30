@@ -140,6 +140,7 @@ enum ui_cec_reply {
   UI_CEC_TV_STANDBY,
   UI_CEC_TV_TURNING_ON,
   UI_CEC_TV_TURNING_OFF,
+  UI_CEC_OFF,
 };
 
 struct ui_sensors {
@@ -166,12 +167,14 @@ struct ui_sensors {
   char tv_model[UI_TEXT];
   enum ui_cec_reply cec_reply;
   char cec_name[UI_TEXT];
+  long cec_down_seconds;
   long uptime_seconds;
   int restarted_after_freezing;
   struct ui_temperature_history temperatures;
   long disk_link_resets;
 };
 
+#define UI_CEC_DOWN_SHOWN_SECONDS 60
 #define UI_HEALTH_ROWS 8
 #define UI_HEALTH_DETAIL_ROWS 7
 #define UI_HEALTH_NO_METER -1
@@ -214,11 +217,20 @@ struct ui_health {
   struct ui_health_detail details[UI_HEALTH_ROWS];
 };
 
+#define UI_GUIDE_GAP_NAMES 2
+
+struct ui_guide_gaps {
+  int networks;
+  int channels;
+  char names[UI_GUIDE_GAP_NAMES][UI_TEXT];
+};
+
 struct ui_guide_status {
   int64_t updated_at;
   int updating;
   int channels;
   int channels_with_programmes;
+  struct ui_guide_gaps gaps;
 };
 
 enum ui_channel_scan_stage {
@@ -261,6 +273,7 @@ enum ui_weak_outcome {
   UI_WEAK_RECORDING_SOON,
   UI_WEAK_TUNERS_BUSY,
   UI_WEAK_FAILED,
+  UI_WEAK_CLEAN_NOW,
 };
 
 struct ui_weak_result {
@@ -281,7 +294,11 @@ struct ui_channel_scan_status {
   int channels_before;
   int channels_after;
   int channels_moved;
+  int faint_added;
   int not_compared;
+  int no_signal;
+  int stopping;
+  int stopped;
   char still_break_up[UI_TEXT];
   char problem[UI_TEXT];
   int weak_count;
@@ -291,9 +308,13 @@ struct ui_channel_scan_status {
 };
 
 #define UI_SIGNAL_GROUPS 24
+#define UI_NO_TV_CHANNELS "No TV channels"
+#define UI_LOADING_CHANNELS "Loading channels"
+#define UI_SCAN_PATH "Settings › Channels › Add channels › Scan for channels"
 #define UI_SIGNAL_WEAK_PERCENT 50
 #define UI_SIGNAL_WEAK_DAMAGED_MINUTES 2
 #define UI_SIGNAL_MANY_ERRORS 10
+#define UI_SIGNAL_MANY_BURSTS 3
 
 struct ui_signal_group {
   uint32_t frequency_hz;
@@ -306,6 +327,7 @@ struct ui_signal_group {
   int strength_percent;
   int errors;
   int damaged_minutes;
+  int bursts;
 };
 
 struct ui_signal {
@@ -332,6 +354,7 @@ struct ui_speed {
 
 int ui_signal_weak(const struct ui_signal_group *group);
 int ui_signal_unsteady(const struct ui_signal_group *group);
+int ui_signal_breaks_up(int errors, int bursts);
 
 struct ui_status {
   struct ui_tuner tuners[UI_TUNERS];
@@ -347,17 +370,22 @@ struct ui_status {
   struct ui_sensors sensors;
   struct ui_guide_status guide;
   struct ui_channel_scan_status channel_scan;
+  int recordings_wait;
   int recordings_in_progress;
   int recording_due;
   char outside_stream[UI_LONG_TEXT];
   char outside_app_stream[UI_LONG_TEXT];
   struct ui_signal signal;
+  int no_tv_channels;
   int checking;
   struct ui_speed speed;
 };
 
+const char *ui_signal_unread_words(const struct ui_status *status);
 void ui_health_describe(const struct ui_status *status, int tv_power_control,
   struct ui_health *health);
+int ui_health_describe_guide_gaps(const struct ui_guide_gaps *gaps, char *out, size_t size);
+int ui_health_describe_tv_control_down(const struct ui_sensors *sensors, char *out, size_t size);
 void ui_health_describe_since(int64_t now, int64_t then, char *out, size_t size);
 void ui_health_describe_check(int64_t now, int64_t then, char *out, size_t size);
 
@@ -681,6 +709,7 @@ struct ui_stream_now {
   char id[UI_CHANNEL_UUID_SIZE];
   enum ui_stream_state state;
   char title[UI_LONG_TEXT];
+  char reason[UI_LONG_TEXT];
 };
 
 #define UI_STATION_SILENT_TEXT "This station isn't playing right now"
@@ -880,6 +909,7 @@ struct ui_settings_handlers {
   void (*remove_button)(int button);
   void (*set_follow_late_programmes)(int enabled);
   void (*set_network_symbol_always)(int always);
+  void (*set_pip_focus_border)(int shown);
 };
 
 struct ui_game_picture {
@@ -952,7 +982,6 @@ struct ui_game_cover {
   struct ui_cover_picture images[UI_COVER_IMAGES];
   int image_count;
   struct ui_cover_picture band;
-  uint8_t *logo_mask;
 };
 
 #define UI_BOARD_EVENTS 64
@@ -996,10 +1025,12 @@ struct ui_games_handlers {
   void (*game_sounds)(const char *game);
 };
 
+enum ui_board_key_change { UI_BOARD_KEY_PRESSED, UI_BOARD_KEY_RELEASED, UI_BOARD_KEY_HELD };
+
 struct ui_board_handlers {
   int (*start_board)(const char *game, const struct ui_board_place *place, int best,
     unsigned hints_seen);
-  void (*key_board)(enum ui_key key, int released, int sends_release);
+  void (*key_board)(enum ui_key key, enum ui_board_key_change change, int sends_release);
   int (*board_state)(void *out, size_t size);
   int (*board_event)(uint32_t *events);
   void (*pause_board)(int paused);
@@ -1008,6 +1039,11 @@ struct ui_board_handlers {
   void (*next_stage_board)(void);
   int (*load_backdrop)(const struct ui_game_art_request *request);
   void (*voice_skipped_board)(void);
+};
+
+struct ui_board_timing {
+  int refreshes;
+  int keys_waiting;
 };
 
 enum ui_update_state {
@@ -1029,8 +1065,11 @@ enum ui_update_note {
   UI_UPDATE_NOTE_INSTALL_FAILED,
 };
 
+#define UI_UPDATE_SOURCE_TEXT 96
+
 struct ui_updates {
   int automatic;
+  int own_version;
   int install_requested;
   int waiting_for_recording;
   int rolled_back;
@@ -1041,6 +1080,7 @@ struct ui_updates {
   char available[UI_VERSION_TEXT];
   char failed[UI_VERSION_TEXT];
   char previous[UI_VERSION_TEXT];
+  char source[UI_UPDATE_SOURCE_TEXT];
   int64_t last_check;
 };
 
@@ -1059,7 +1099,7 @@ struct ui_developer {
 };
 
 #define UI_MCP_KEY_LIMIT 16
-#define UI_MCP_KEYS_SHOWN 4
+#define UI_MCP_KEYS_SHOWN 5
 #define UI_MCP_KEY_ID 17
 #define UI_MCP_KEY_NAME 161
 
@@ -1226,9 +1266,12 @@ int ui_install_hold_showing(void);
 void ui_set_player_handlers(ui_play_fn play, ui_stop_fn stop, ui_pause_fn pause);
 void ui_set_pip_handlers(const struct ui_pip_handlers *handlers);
 void ui_set_pip_corner(int corner);
+void ui_set_pip_focus_border(int shown);
 int ui_pip_open(void);
 int ui_pip_sync(const struct ui_pip_truth *truth);
 void ui_pip_set_window_bars(int narrow_picture);
+void ui_pip_cover_window(void);
+void ui_pip_show_window_picture(void);
 void ui_set_speed_handler(ui_speed_fn speed);
 void ui_player_set_stream(const struct ui_stream_now *stream);
 void ui_player_set_timeshift(const struct ui_timeshift *timeshift);
@@ -1400,6 +1443,7 @@ enum ui_place {
   UI_PLACE_KIDS_SETTINGS,
   UI_PLACE_NETWORK_SYMBOL,
   UI_PLACE_IP_ADDRESS,
+  UI_PLACE_PIP_FOCUS_BORDER,
   UI_PLACE_COUNT,
 };
 
@@ -1488,6 +1532,12 @@ struct ui_weak_channels_handlers {
   void (*add_anyway)(uint32_t frequency_hz);
 };
 
+struct ui_channel_scan_handlers {
+  void (*start)(void);
+  void (*stop)(void);
+};
+
+void ui_set_channel_scan_handlers(const struct ui_channel_scan_handlers *handlers);
 void ui_set_weak_channels_handlers(const struct ui_weak_channels_handlers *handlers);
 void ui_set_wifi_join(enum ui_wifi_join state);
 void ui_set_clock_24_hour(int enabled);
@@ -1531,6 +1581,7 @@ void ui_set_game_picture(const struct ui_game_picture *picture);
 void ui_set_games_handlers(const struct ui_games_handlers *handlers);
 void ui_set_game_thumbs_loader(int (*load)(int game, struct ui_game_thumbs *out));
 void ui_set_board_handlers(const struct ui_board_handlers *handlers);
+void ui_set_board_timing(void (*read)(struct ui_board_timing *timing));
 void ui_games_board_frame_ready(void);
 int ui_game_cover_open(void);
 void ui_game_close_cover(void);
@@ -1543,12 +1594,20 @@ int ui_game_cover_needs(int game, struct ui_cover_need *needs);
 int ui_game_end_titles(int game, enum ui_end_title *titles);
 int ui_game_cover_band_width(int logo_height, float scale);
 void ui_game_cover_draw_band(uint32_t *pixels, int width, int height, float scale);
+int ui_game_cover_scrim_top(int height, float scale);
+void ui_game_cover_draw_scrim(uint32_t *pixels, int width, int height, float scale);
+int ui_game_cover_holds_decode(void);
+void ui_game_cover_size(int *width, int *height);
+void ui_set_game_cover_preloader(void (*preload)(const struct ui_game_art_request *request));
+void ui_set_game_file_ready(int (*ready)(void));
+void ui_set_game_stage_note(void (*note)(const char *game, const char *stage));
 void ui_set_game_files(const struct ui_game_file *files, int count);
 const char *ui_game_system_name(enum ui_game_system system);
 void ui_set_game_best(const char *game, int best);
 int ui_game_playing(void);
 int ui_game_file_showing(void);
 int ui_game_board_showing(void);
+int ui_game_built_in_showing(void);
 void ui_game_interrupt(void);
 int ui_game_runs_alone(void);
 
@@ -1576,16 +1635,19 @@ int ui_still_there_take_key(enum ui_key key, int repeated);
 int ui_still_there_asking(void);
 void ui_game_quit(void);
 void ui_set_game_gate(int (*allowed)(const char *game));
-void ui_games_note_press_source(int sends_release);
+void ui_games_note_press_source(int sends_release, int held);
 void ui_games_handle_play_release(enum ui_key key);
+int ui_games_handle_play_held(enum ui_key key);
 void ui_game_file_failed(const char *message);
-void ui_set_resolution(enum ui_resolution setting, const char *automatic_format);
+void ui_set_resolution(enum ui_resolution setting, const char *format_now,
+  const char *format_of_automatic);
 void ui_set_surround_sound(enum ui_surround_sound choice);
 void ui_set_picture_rate(enum ui_picture_rate rate);
 void ui_set_picture_rate_handler(void (*choose)(enum ui_picture_rate rate));
 void ui_set_four_three(enum ui_four_three choice);
 void ui_set_four_three_handler(void (*choose)(enum ui_four_three choice));
-void ui_resolution_confirm_show(const char *previous_format, int seconds_left);
+void ui_resolution_confirm_show(const char *tried_format, const char *previous_format,
+  int seconds_left);
 void ui_picture_rate_confirm_show(enum ui_picture_rate tried, int seconds_left);
 void ui_resolution_confirm_hide(void);
 int ui_resolution_confirm_showing(void);
@@ -1819,6 +1881,8 @@ int ui_reminder_index(int channel_number, int64_t start, const char *title);
 
 enum ui_notice_kind {
   UI_NOTICE_NONE,
+  UI_NOTICE_PICTURE,
+  UI_NOTICE_SHARP_MENUS,
   UI_NOTICE_DISK,
   UI_NOTICE_REMINDER,
   UI_NOTICE_STILL_THERE,

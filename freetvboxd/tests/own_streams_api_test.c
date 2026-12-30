@@ -12,6 +12,7 @@
 #include "own_stream_engine.h"
 #include "own_stream_player.h"
 #include "own_stream_session.h"
+#include "own_stream_reasons.h"
 #include "own_streams_api.h"
 
 #define GOOD "{\"kind\":\"music\",\"plays\":true,\"refusal\":\"\",\"station\":\"Harbour\\u0007 FM\"}"
@@ -50,6 +51,7 @@ static volatile int program_ended;
 
 static void test_reads_only_with_get(void);
 static void test_check(void);
+static void test_words(void);
 static void test_playlist(void);
 static void test_add_batch(void);
 static void test_recheck(void);
@@ -92,6 +94,7 @@ int main(void) {
   own_streams_load(path);
   test_reads_only_with_get();
   test_check();
+  test_words();
   test_playlist();
   test_add_batch();
   test_recheck();
@@ -137,16 +140,49 @@ static void test_check(void) {
   json = call("POST", "/check ", "{\"address\":\"http://a.example/live\"}", &status);
   expect(!strcmp(text_of(json, "refusal"), "video_codec") && !strcmp(text_of(json, "codec"), "vp9"),
     "the codec that can't play");
+  expect(!strcmp(text_of(json, "reason"), "The box can't play this kind of video (VP9).") &&
+    !strcmp(text_of(json, "reason_short"), "This kind of video can't play"), "in words");
   cJSON_Delete(json);
   probe_answer = NULL;
   json = call("POST", "/check ", "{\"address\":\"http://a.example/live\"}", &status);
-  expect(status == 200 && !strcmp(text_of(json, "refusal"), "no_response"), "no answer");
+  expect(status == 200 && !strcmp(text_of(json, "refusal"), "unreadable") &&
+    strstr(text_of(json, "reason"), own_stream_reason_of("unreadable")->text), "no answer");
   cJSON_Delete(json);
   const int before = probes;
+  json = call("POST", "/check ", "{\"address\":\"http://192.168.1.1/\"}", &status);
+  expect(status == 400 && !strcmp(text_of(json, "refusal"), "address_refused") &&
+    !strcmp(text_of(json, "reason_short"), "Address at home"), "an address at home gives its reason");
+  cJSON_Delete(json);
   expect(status_of("POST", "/check ", "{\"address\":\"http://192.168.1.1/\"}") == 400 &&
     status_of("POST", "/check ", "{\"address\":\"file:///etc/passwd\"}") == 400 &&
     status_of("POST", "/check ", "{\"address\":7}") == 400 && probes == before,
     "a refused address never reaches the media program");
+  char body[OWN_STREAM_ADDRESS_SIZE + 64] = "{\"address\":\"http://a.example/";
+  const size_t used = strlen(body);
+  memset(body + used, 'x', OWN_STREAM_ADDRESS_SIZE);
+  memcpy(body + used + OWN_STREAM_ADDRESS_SIZE, "\"}", 3);
+  json = call("POST", "/check ", body, &status);
+  expect(status == 200 && !strcmp(text_of(json, "refusal"), "address_too_long") &&
+    probes == before, "a long address gives its reason");
+  cJSON_Delete(json);
+}
+
+static void test_words(void) {
+  static const char ending[] = ". " UI_STREAM_CHECK_TEXT;
+  char whole[OWN_STREAM_REASON_SIZE];
+  own_stream_reason_write("video_size", "h264", whole, sizeof whole);
+  expect(!strstr(whole, "H264"), "a codec that plays is not named");
+  for (size_t i = 0; i < OWN_STREAM_REASON_COUNT; i++) {
+    const struct own_stream_reason *reason = &own_stream_reasons[i];
+    expect(strlen(reason->refusal) < OWN_STREAM_REFUSAL_SIZE &&
+      strlen(reason->refusal) < OWN_STREAM_WORD_SIZE, "a code fits its field");
+    expect(strlen(reason->text) + sizeof ending <= UI_LONG_TEXT, "the words fit on the TV");
+    own_stream_reason_write(reason->refusal, "", whole, sizeof whole);
+    expect(strlen(whole) + 1 < sizeof whole, "the words fit in an answer");
+    for (size_t j = 0; j < i; j++) {
+      expect(strcmp(own_stream_reasons[j].refusal, reason->refusal), "each code has one row");
+    }
+  }
 }
 
 static void test_playlist(void) {

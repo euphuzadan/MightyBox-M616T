@@ -180,6 +180,7 @@ static int programme_progress(const struct cell_spec *spec);
 static void render_summary(void);
 static int ready(void);
 static int clock_ready(void);
+static int nothing_listed(void);
 static int64_t now_window(void);
 static int64_t oldest_window(void);
 static int64_t oldest_aired_start(void);
@@ -504,7 +505,8 @@ void ui_guide_refilter(void) {
 static void apply_guide(void) {
   const struct ui_guide_event *previous = event_at(focus_event);
   const uint32_t previous_id = previous ? previous->id : 0;
-  const int previous_number = guide && focus_row < guide->channel_count
+  const int stays_first = !focus_row && !focused && ui_first_channels_arriving();
+  const int previous_number = guide && focus_row < guide->channel_count && !stays_first
     ? guide->channels[focus_row].number : -1;
   if (source_guide && source_guide->live) send_pending();
   guide = filter_guide(source_guide);
@@ -697,6 +699,7 @@ static void render(void) {
     render_loading();
     return;
   }
+  ui_channel_wait_hide(loading);
   if (channel_open) {
     render_channel_list();
     return;
@@ -714,22 +717,35 @@ static void render_key_hints(void) {
   set_text(lv_obj_get_child(tonight_hint, 1), at_tonight() ? "Now" : "Tonight");
 }
 
+void ui_guide_refresh_empty(void) {
+  if (!ready()) render_loading();
+}
+
+int ui_guide_waits_for_channels(void) {
+  return nothing_listed() && ui_status_latest()->no_tv_channels;
+}
+
+static int nothing_listed(void) {
+  return !source_guide || !source_guide->channel_count;
+}
+
 static void render_loading(void) {
+  if (ui_guide_waits_for_channels()) {
+    ui_channel_wait_show(loading);
+    return;
+  }
   if (!clock_ready()) {
     ui_empty_text_set(loading, "Setting the clock",
       "The guide appears once the time is known");
     return;
   }
-  if (!guide) {
+  if (!guide || nothing_listed()) {
     ui_empty_text_set(loading, "Loading the guide", "Loading programme information");
     return;
   }
   if (all_channels_hidden()) {
     ui_empty_text_set(loading, ui_hidden_channels_title(), ui_hidden_channels_hint());
-    return;
   }
-  ui_empty_text_set(loading, "No guide yet",
-    "Programme information appears after a channel scan");
 }
 
 static void render_header(void) {

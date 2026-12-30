@@ -1,12 +1,13 @@
 import crypto from 'node:crypto'
 import net from 'node:net'
 import os from 'node:os'
-import {arpTable, probeHost} from './discover.js'
+import {arpTable, freetvboxdStatus, probeHost} from './discover.js'
 import {giveHomeAddress, readBoxMac} from './home-address.js'
 import {addSecondAddress} from './reach-helper.js'
 import {createNote} from './reach-note.js'
 import {boxMacsNear, cardKinds, everyAddress, ipv4Of, isUsedByAnother, listedAddresses,
-  networkCards, programRunner, sharesNetwork, sourceAddressFor} from './reach-network.js'
+  neighboursIn, networkCards, programRunner, sharesNetwork, sourceAddressFor}
+  from './reach-network.js'
 import {callPortmap} from './portmap-call.js'
 import {reachFailure, stayedAddress} from './reach-words.js'
 import {openShell} from './telnet.js'
@@ -27,6 +28,7 @@ export const nearCard = (card, {onError} = {}) => boxMacsNear({card, run: progra
 
 export const realSystem = {
   probe: probeHost,
+  readStatus: freetvboxdStatus,
   cards: ({onError} = {}) => networkCards({run: programRunner(onError)}),
   cardKinds: (cards) => cardKinds({cards}),
   interfaces: () => os.networkInterfaces(),
@@ -104,10 +106,21 @@ export const lookForBox = async (system) => {
   const cards = await system.cards()
   const seen = await Promise.all(cards.map((card) => system.macsNear(card)))
   const seeing = cards.filter((_card, index) => seen[index].length > 0)
-  const isSeen = seeing.length > 0
-  const near = isSeen ? seeing : cards
-  return {cards, near, card: near[0], isSeen,
-    macs: [...new Set(seen.flat())]}
+  const near = seeing.length ? seeing : cards
+  const macs = await withoutRunningBoxes({macs: [...new Set(seen.flat())], cards, system})
+  return {cards, near, card: near[0], isSeen: macs.length > 0, macs}
+}
+
+const withoutRunningBoxes = async ({macs, cards, system}) => {
+  if (!macs.length) return macs
+  const interfaces = system.interfaces()
+  const listed = neighboursIn(await system.readNeighbours().catch(() => ''))
+    .filter(({host, mac}) => macs.includes(mac) &&
+      isOnCardNetwork({address: host, cards, interfaces}))
+  const statuses = await Promise.all(listed.map(({host}) =>
+    system.readStatus({host, timeoutMs: PROBE_MS}).catch(() => null)))
+  const running = new Set(listed.filter((_entry, index) => statuses[index]).map(({mac}) => mac))
+  return macs.filter((mac) => !running.has(mac))
 }
 
 export const addressesNow = async (system) => {

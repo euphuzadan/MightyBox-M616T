@@ -126,6 +126,14 @@ export const kitReleaseCommand = ({kind, tag, directory}) => {
     `--notes '${notes}' --prerelease --latest=false ${assets}`
 }
 
+export const holdsSigningKey = ({privateKeyPem, publicKey}) => {
+  try {
+    return publicKeyHex(privateKeyPem) === publicKey
+  } catch {
+    return false
+  }
+}
+
 const keygen = async () => {
   const keyFile = signingKeyFile()
   if (await exists(keyFile)) throw new Error(`${keyFile} already exists; not replacing it.`)

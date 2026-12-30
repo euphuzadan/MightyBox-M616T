@@ -1,12 +1,17 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-version=${1:?usage: tools/release-build.sh <version>}
+version=${1:?usage: tools/release-build.sh <version> [tested]}
+tested=${2:-}
 out=build/release/v$version
 
 main() {
   unset FREETVBOXD_TEST_FLAGS
-  FREETVBOX_NEEDS_MAKER_LIBRARY=1 sh freetvboxd/tests/run.sh
+  if [ "$tested" = tested ] || sh tools/health/preflight-tier.sh --full 2> /dev/null; then
+    echo "Tests: not repeated, the full preflight passed for this tree"
+  else
+    FREETVBOX_NEEDS_MAKER_LIBRARY=1 sh freetvboxd/tests/run.sh
+  fi
   ./freetvbox-games/build.sh > /dev/null
   ./freetvbox-media/build.sh > /dev/null
   ./recorder/build.sh > /dev/null

@@ -134,6 +134,14 @@ void sprite_scale(const uint32_t *source, int source_width, int source_height, i
   uint32_t *out, int out_width, int out_height);
 int sprite_image_mix(struct sprite_image *out, const struct sprite_image *from,
   const struct sprite_image *toward, int share, int top, int rows);
+struct sprite_point {
+  float x;
+  float y;
+};
+
+typedef struct sprite_point (*sprite_warp)(const struct sprite_image *from, struct sprite_point at);
+int sprite_image_warp(struct sprite_image *out, const struct sprite_image *from, int width,
+  int height, sprite_warp source_of);
 int sprite_image_rotate(struct sprite_image *out, const struct sprite_image *from, float turns);
 int sprite_image_quarter_turn(struct sprite_image *out, const struct sprite_image *from);
 int sprite_image_crop(struct sprite_image *out, const struct sprite_image *from,

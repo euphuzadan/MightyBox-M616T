@@ -16,7 +16,7 @@ export const findJoinedWords = (text) => text.split(/\s+/)
 
 export const drawingLabels = (html) => [...html.matchAll(/<svg\b[\s\S]*?<\/svg>/g)]
   .map(([svg]) => [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)]
-    .map(([, label]) => label.replace(/<[^>]*>/g, '')).join(''))
+    .map(([, label]) => textBetweenTags(label)).join(''))
   .map(withoutSpaces)
   .filter((labels) => labels.length >= SHORTEST_RUN)
 
@@ -45,6 +45,9 @@ const main = ([dist, pdf]) => {
   if (problems.length) process.exit(1)
   console.log(`No labels of drawings in ${texts.length} text versions (${labels.length} drawings with labels).`)
 }
+
+const textBetweenTags = (html) => [...`>${html}<`.matchAll(/>([^<>]*)</g)]
+  .map(([, text]) => text).join('')
 
 const withoutSpaces = (text) => text.replace(/\s+/g, '').toLowerCase()
 

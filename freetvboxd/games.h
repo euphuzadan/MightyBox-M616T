@@ -13,6 +13,9 @@ void games_board_refresh(uint32_t refresh);
 int games_board_frame(struct game_board_frame *frame, uint32_t refresh, int (*keep_waiting)(void));
 void games_board_frame_done(void);
 enum game_system games_playing_system(void);
+int games_hold_key(enum ui_key key, int64_t until_ms);
+void games_keep_key(enum ui_key key, int64_t until_ms);
+void games_lift_key(enum ui_key key);
 void games_describe_json(char *out, size_t size);
 int games_files(const struct ui_game_file **files);
 

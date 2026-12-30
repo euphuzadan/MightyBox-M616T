@@ -30,8 +30,11 @@ cp "$here/receiver/receive-files" "$payload/copy/"
 cp "$repo/library-check/library-check" "$payload/compat/"
 cp "$repo/boot-hook/hook.so" "$repo/boot-hook/boot.sh" "$repo/boot-hook/update.sh" \
   "$repo/boot-hook/uninstall.sh" "$repo/boot-hook/udhcpc.script" "$payload/home/"
-if [ -f "$repo/boot-hook/update-key.pub" ]; then cp "$repo/boot-hook/update-key.pub" "$payload/home/"
-else echo "No boot-hook/update-key.pub: boxes installed from this payload do not update" >&2
+cp "$repo/boot-hook/update-key.pub" "$payload/home/kit-key.pub"
+if node "$repo/tools/update-key-allowed.mjs" "$box_binaries"; then
+  cp "$repo/boot-hook/update-key.pub" "$payload/home/"
+else
+  echo "Not a signed release, so boxes installed from this payload have no automatic updates" >&2
 fi
 if [ "$box_binaries" = "$release" ]; then
   cp "$release/freetvboxd" "$release/start-freetvboxd.sh" "$release/wifi-up.sh" \

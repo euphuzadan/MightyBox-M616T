@@ -28,6 +28,7 @@ static int lists_any(const enum tv_listing *lists, enum tv_listing listing);
 static int tv_known(const enum tv_listing *lists);
 static enum ui_resolution resolution_of(int tv_system);
 static int nearest_at_rate(int tv_system, enum ui_picture_rate rate);
+static void name_picture(char *out, int tv_system, int with_rate);
 static const char *listing_json(enum tv_listing listing);
 static void lists_json(const enum tv_listing *lists, enum ui_picture_rate rate, char *out,
   size_t size);
@@ -130,7 +131,20 @@ const char *output_format_name(int tv_system) {
   if (tv_system == TV_SYSTEM_1080P_60) return "1080p60";
   if (tv_system == TV_SYSTEM_1080I_60) return "1080i60";
   if (tv_system == TV_SYSTEM_720P_60) return "720p60";
+  if (tv_system == TV_SYSTEM_2160P_24) return "2160p24";
+  if (tv_system == TV_SYSTEM_2160P_25) return "2160p25";
+  if (tv_system == TV_SYSTEM_2160P_30) return "2160p30";
+  if (tv_system == TV_SYSTEM_2160P_50) return "2160p50";
+  if (tv_system == TV_SYSTEM_2160P_60) return "2160p60";
   return "other";
+}
+
+int output_format_4k_of_rate(int hertz) {
+  if (hertz == 24) return TV_SYSTEM_2160P_24;
+  if (hertz == 25) return TV_SYSTEM_2160P_25;
+  if (hertz == 30) return TV_SYSTEM_2160P_30;
+  if (hertz == 50) return TV_SYSTEM_2160P_50;
+  return hertz == 60 ? TV_SYSTEM_2160P_60 : 0;
 }
 
 int output_format_sixty_hertz_of(int tv_system) {
@@ -141,6 +155,25 @@ int output_format_sixty_hertz_of(int tv_system) {
 const char *output_format_short_name(int tv_system) {
   const enum ui_resolution resolution = resolution_of(tv_system);
   return resolution == UI_RESOLUTION_COUNT ? "" : setting_keys[resolution];
+}
+
+int output_format_offer(struct output_choice choice, const struct tv_formats *tv,
+  int current_tv_system) {
+  const int at_fifty = output_format_rate_of(current_tv_system) == UI_PICTURE_RATE_50 &&
+    choice.rate != UI_PICTURE_RATE_60;
+  const int sharpest_now = current_tv_system == TV_SYSTEM_1080P_50;
+  if (output_setting_chosen(choice.resolution) || !at_fifty || sharpest_now) return 0;
+  return tv->lists[UI_RESOLUTION_1080P] == TV_LISTING_YES ? TV_SYSTEM_1080P_50 : 0;
+}
+
+struct output_names output_question_names(int tried_tv_system, int previous_tv_system) {
+  struct output_names names;
+  const char *tried = output_format_short_name(tried_tv_system);
+  const char *previous = output_format_short_name(previous_tv_system);
+  const int only_rate_differs = previous[0] && !strcmp(tried, previous);
+  name_picture(names.tried, tried_tv_system, only_rate_differs);
+  name_picture(names.previous, previous_tv_system, only_rate_differs);
+  return names;
 }
 
 const char *output_setting_key(enum ui_resolution setting) {
@@ -255,6 +288,13 @@ static enum ui_resolution resolution_of(int tv_system) {
 static int nearest_at_rate(int tv_system, enum ui_picture_rate rate) {
   const enum ui_resolution resolution = resolution_of(tv_system);
   return tv_systems[rate][resolution == UI_RESOLUTION_COUNT ? UI_RESOLUTION_720P : resolution];
+}
+
+static void name_picture(char *out, int tv_system, int with_rate) {
+  const char *name = output_format_short_name(tv_system);
+  const int hertz = output_format_rate_of(tv_system) == UI_PICTURE_RATE_60 ? 60 : 50;
+  if (with_rate) snprintf(out, OUTPUT_NAME_TEXT, "%s at %d Hz", name, hertz);
+  else snprintf(out, OUTPUT_NAME_TEXT, "%s", name[0] ? name : "the old picture");
 }
 
 static void lists_json(const enum tv_listing *lists, enum ui_picture_rate rate, char *out,

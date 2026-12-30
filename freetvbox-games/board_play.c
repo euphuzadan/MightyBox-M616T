@@ -28,7 +28,8 @@ static void redraw(struct game_shared *shared, struct board_clock *clock);
 static void step(struct game_shared *shared, struct board_clock *clock);
 static unsigned take_keys(struct game_board *board, struct board_clock *clock);
 static uint32_t pick_slot(struct game_board *board);
-static void publish_state(struct game_board *board, unsigned events);
+static void publish_state(struct game_board *board, const struct board_clock *clock,
+  unsigned events);
 static void publish_frame(struct game_board *board, uint32_t slot, uint32_t refresh,
   uint32_t render_us);
 static uint32_t seed_now(void);
@@ -43,9 +44,10 @@ int board_play(const char *name, const char *art_directory, struct game_shared *
   const struct board_start start = {(int)board->width, (int)board->height, board->hints_seen,
     art_directory};
   const int started = game && board_fits(board) && !game->start(&start);
-  printf("GAMES RUNNER BOARD GAME=%s WIDTH=%u HEIGHT=%u STARTED=%d ART=%d LOAD_US=%llu\n", name,
+  printf("GAMES RUNNER BOARD GAME=%s WIDTH=%u HEIGHT=%u STARTED=%d ART=%d LOAD_US=%llu "
+    "AT_MS=%llu\n", name,
     board->width, board->height, started, started && game->has_art(),
-    (unsigned long long)(now_us() - load_started));
+    (unsigned long long)(now_us() - load_started), (unsigned long long)(now_us() / 1000));
   if (!started) {
     shared->state = GAME_STATE_FAILED;
     return 3;
@@ -111,7 +113,7 @@ static void redraw(struct game_shared *shared, struct board_clock *clock) {
   const struct sprite_frame frame = {board->pixels[slot], (int)board->width, (int)board->height,
     (int)board->width};
   game->draw(&frame, 0);
-  publish_state(board, 0);
+  publish_state(board, clock, 0);
   publish_frame(board, slot, clock->refresh, (uint32_t)(now_us() - started));
 }
 
@@ -128,7 +130,7 @@ static void step(struct game_shared *shared, struct board_clock *clock) {
   const struct sprite_frame frame = {board->pixels[slot], (int)board->width, (int)board->height,
     (int)board->width};
   game->draw(&frame, refreshes * REFRESH_MS);
-  publish_state(board, events);
+  publish_state(board, clock, events);
   publish_frame(board, slot, refresh, (uint32_t)(now_us() - started));
 }
 
@@ -152,10 +154,13 @@ static uint32_t pick_slot(struct game_board *board) {
   return slot;
 }
 
-static void publish_state(struct game_board *board, unsigned events) {
+static void publish_state(struct game_board *board, const struct board_clock *clock,
+  unsigned events) {
   board->state_serial++;
   __sync_synchronize();
   memcpy(board->state, game->state(), game->state_size);
+  board->state_refresh = clock->refresh;
+  board->state_keys = clock->keys;
   __sync_synchronize();
   board->state_serial++;
   if (!events) return;

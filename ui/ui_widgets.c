@@ -26,12 +26,14 @@
 #define SPINNER_LINE ui_px(3)
 #define SPINNER_MS 1000
 #define SPINNER_ARC 200
+#define MENU_FRAME_WIDTH ui_px(2)
 
 enum hint_place {
   HINT_PLACE_NONE, HINT_OK, HINT_BACK, HINT_EXIT, HINT_RED, HINT_GREEN, HINT_YELLOW, HINT_OTHER,
   HINT_PAGE,
 };
 
+static int line_width(const char *text, const lv_font_t *font);
 static void style_focus_descendants(lv_obj_t *parent, int focused, int inside_fill);
 static int has_primary_colour(lv_obj_t *object, lv_style_prop_t property, lv_part_t part);
 static void add_marked_span(lv_obj_t *group, const char *text, size_t length, int bold);
@@ -83,6 +85,16 @@ lv_obj_t *ui_modal_tint(lv_obj_t *parent) {
   return tint;
 }
 
+lv_obj_t *ui_menu_frame(lv_obj_t *parent, int height) {
+  lv_obj_t *frame = lv_obj_create(parent);
+  lv_obj_remove_style_all(frame);
+  lv_obj_set_size(frame, MENU_PANEL_WIDTH, height);
+  lv_obj_set_style_radius(frame, MENU_PANEL_CORNER, 0);
+  lv_obj_set_style_border_width(frame, MENU_FRAME_WIDTH, 0);
+  lv_obj_set_style_border_color(frame, lv_color_hex(COLOUR_MENU_FRAME), 0);
+  return frame;
+}
+
 lv_obj_t *ui_empty_text_create(lv_obj_t *parent) {
   lv_obj_t *empty = lv_obj_create(parent);
   lv_obj_remove_style_all(empty);
@@ -96,10 +108,16 @@ lv_obj_t *ui_empty_text_create(lv_obj_t *parent) {
 }
 
 void ui_empty_text_set(lv_obj_t *empty, const char *title, const char *detail) {
+  ui_channel_wait_hide(empty);
   const char *const texts[] = {title, detail};
+  const int width = CONTENT_WIDTH - 2 * ui_px(8);
   for (int i = 0; i < 2; i++) {
     lv_obj_t *label = lv_obj_get_child(empty, i);
-    if (strcmp(lv_label_get_text(label), texts[i])) lv_label_set_text(label, texts[i]);
+    if (!strcmp(lv_label_get_text(label), texts[i])) continue;
+    const int fits = line_width(texts[i], lv_obj_get_style_text_font(label, 0)) <= width;
+    lv_obj_set_style_max_width(label, LV_COORD_MAX, 0);
+    if (fits) lv_label_set_text(label, texts[i]);
+    else ui_set_balanced_text(label, texts[i], width);
   }
 }
 
@@ -410,6 +428,10 @@ int ui_capital_top(const lv_font_t *font) {
   lv_font_glyph_dsc_t capital;
   if (!lv_font_get_glyph_dsc(font, &capital, 'H', 0)) return 0;
   return ascent_of(font) - capital.box_h;
+}
+
+int ui_capital_height(const lv_font_t *font) {
+  return ascent_of(font) - ui_capital_top(font);
 }
 
 int ui_tab_label_pad_top(void) {

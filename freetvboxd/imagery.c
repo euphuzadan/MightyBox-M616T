@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -30,6 +31,7 @@
 #define WORK_ON_HOST ALPINE_ROOT WORK_IN_ALPINE
 #define CHROOT_COMMAND "/sbin/chroot"
 #define CURL_COMMAND "/usr/bin/curl"
+#define PICTURE_TOOL_NICE 5
 #define DJPEG_COMMAND "/usr/bin/djpeg"
 #define FREEVIEW_API "https://fvau-api-prod.switch.tv/content/v1"
 #define LISTING_QUERY "&sort=start&related_entity_types=episodes.images,shows.images" \
@@ -701,8 +703,13 @@ int imagery_decode_jpeg(const unsigned char *jpeg, size_t size, struct picture *
   char jpeg_on_host[PATH_TEXT];
   char ppm_in_alpine[PATH_TEXT];
   char ppm_on_host[PATH_TEXT];
-  work_paths("game-art.jpg", jpeg_in_alpine, jpeg_on_host);
-  work_paths("game-art.ppm", ppm_in_alpine, ppm_on_host);
+  static unsigned decodes;
+  const unsigned number = __atomic_add_fetch(&decodes, 1, __ATOMIC_RELAXED);
+  char name[PATH_TEXT];
+  snprintf(name, sizeof name, "game-art-%u.jpg", number);
+  work_paths(name, jpeg_in_alpine, jpeg_on_host);
+  snprintf(name, sizeof name, "game-art-%u.ppm", number);
+  work_paths(name, ppm_in_alpine, ppm_on_host);
   mkdir(WORK_ON_HOST, 0755);
   FILE *file = fopen(jpeg_on_host, "wb");
   if (!file) return 1;
@@ -809,6 +816,7 @@ static void run_limited_tool(char *const *argv, char *const *environment) {
   dup2(nothing, 1);
   dup2(nothing, 2);
   if (nothing > 2) close(nothing);
+  setpriority(PRIO_PROCESS, 0, PICTURE_TOOL_NICE);
   child_limits_expendable(CHILD_LIMITS_PICTURE_TOOL_BYTES);
   execve(CHROOT_COMMAND, argv, environment);
   _exit(127);

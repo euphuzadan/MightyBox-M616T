@@ -21,7 +21,8 @@ void ui_settings_row_mark_chosen(lv_obj_t *row, int chosen);
 void ui_settings_row_focus(lv_obj_t *row, int focused);
 void ui_settings_row_dim(lv_obj_t *row, int row_focused);
 lv_obj_t *ui_settings_question_create(lv_obj_t *page);
-lv_obj_t *ui_settings_question_list(lv_obj_t *page);
+lv_obj_t *ui_settings_question_list(lv_obj_t *page, lv_obj_t *question);
+void ui_settings_question_ask(lv_obj_t *question, lv_obj_t *list, const char *text);
 lv_obj_t *ui_settings_note_create(lv_obj_t *page, int rows_above);
 
 #endif

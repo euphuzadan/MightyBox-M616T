@@ -25,7 +25,7 @@ struct ui_now_playing {
   enum ui_playing_state state;
   int radio;
   char title[UI_LONG_TEXT * 2];
-  char message[UI_LONG_TEXT];
+  char message[UI_LONG_TEXT * 2];
   char channel_uuid[UI_CHANNEL_UUID_SIZE];
   char channel_name[UI_TEXT];
   int number;

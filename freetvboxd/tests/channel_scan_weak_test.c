@@ -14,8 +14,10 @@ static int checks;
 
 static void test_list_survives_a_restart(void);
 static void test_order_and_removal(void);
+static void test_one_group_per_channel(void);
 static void test_full_list(void);
 static void test_second_reading(void);
+static void test_clean_weak_groups(void);
 static void test_busy_tuners(void);
 static struct channel_scan_reading read_with(const struct freetvboxd_signal *answers, int count);
 static void expect(int condition, const char *test, const char *what);
@@ -23,8 +25,10 @@ static void expect(int condition, const char *test, const char *what);
 int main(void) {
   test_list_survives_a_restart();
   test_order_and_removal();
+  test_one_group_per_channel();
   test_full_list();
   test_second_reading();
+  test_clean_weak_groups();
   test_busy_tuners();
   if (failures) return 1;
   printf("channel_scan_weak_test: ok\n");
@@ -38,7 +42,8 @@ static const char *list_path(void) {
 }
 
 static struct channel_scan_reading weak_reading(int strength, int errors) {
-  return (struct channel_scan_reading){1, 1, strength, errors};
+  return (struct channel_scan_reading){.tuner_found = 1, .locked = 1,
+    .strength_percent = strength, .errors = errors};
 }
 
 static void test_list_survives_a_restart(void) {
@@ -81,6 +86,26 @@ static void test_order_and_removal(void) {
   unlink(list_path());
 }
 
+static void test_one_group_per_channel(void) {
+  const char *test = "one group per channel";
+  weak_groups_load(list_path());
+  const struct channel_scan_reading weak = weak_reading(38, 9);
+  weak_groups_note(191625000, &weak, 0, NOW);
+  weak_groups_note(198500000, &weak, 0, NOW);
+  weak_groups_remove(191500000);
+  expect(!weak_groups_find(191625000, NULL) && weak_groups_find(198500000, NULL), test,
+    "a good centre clears the weak group beside it, and no other");
+  weak_groups_note(191500000, &weak, 0, NOW);
+  weak_groups_remove(191375000);
+  expect(!weak_groups_find(191500000, NULL), test, "a good frequency beside clears the centre");
+  weak_groups_note(191625000, &weak, 0, NOW);
+  weak_groups_note(191500000, &weak, 0, NOW);
+  struct ui_weak_group groups[UI_WEAK_GROUPS];
+  expect(weak_groups_copy(groups, UI_WEAK_GROUPS) == 2 && groups[0].frequency_hz == 191500000,
+    test, "the latest frequency of a channel is the one in the list");
+  unlink(list_path());
+}
+
 static void test_full_list(void) {
   const char *test = "full";
   weak_groups_load(list_path());
@@ -117,6 +142,42 @@ static void test_second_reading(void) {
   expect(!channel_scan_weak(&reading) && checks == 1, test, "a strong group is read once");
   reading = read_with(nothing, 1);
   expect(reading.tuner_found && !reading.locked && checks == 1, test, "no lock is read once");
+  expect(!channel_scan_worth_offsets(&reading), test, "and nothing is there");
+  static const struct freetvboxd_signal half[] = {{FREETVBOXD_SIGNAL_HALF_LOCK, 0, 0}};
+  reading = read_with(half, 1);
+  expect(!reading.locked && channel_scan_worth_offsets(&reading), test,
+    "half a lock is no signal, but worth a look beside it");
+}
+
+static void test_clean_weak_groups(void) {
+  const char *test = "clean weak groups";
+  static const struct freetvboxd_signal clean[] = {{FREETVBOXD_SIGNAL_LOCKED, 42, 0}};
+  static const struct freetvboxd_signal late_errors[] = {
+    {FREETVBOXD_SIGNAL_LOCKED, 42, 0}, {FREETVBOXD_SIGNAL_LOCKED, 41, 0},
+    {FREETVBOXD_SIGNAL_LOCKED, 42, 3},
+  };
+  static const struct freetvboxd_signal early_errors[] = {
+    {FREETVBOXD_SIGNAL_LOCKED, 42, 3}, {FREETVBOXD_SIGNAL_LOCKED, 41, 0},
+  };
+  static const struct freetvboxd_signal lost[] = {
+    {FREETVBOXD_SIGNAL_LOCKED, 42, 0}, {FREETVBOXD_SIGNAL_LOCKED, 41, 0},
+    {FREETVBOXD_SIGNAL_NO_LOCK, 0, 0},
+  };
+  static const struct freetvboxd_signal taken_back[] = {
+    {FREETVBOXD_SIGNAL_LOCKED, 42, 0}, {FREETVBOXD_SIGNAL_LOCKED, 41, 0},
+    {FREETVBOXD_SIGNAL_NO_TUNER, 0, 0},
+  };
+  struct channel_scan_reading reading = read_with(clean, 1);
+  expect(channel_scan_faint(&reading) && checks == 3, test, "three clean samples let it in");
+  reading = read_with(late_errors, 3);
+  expect(channel_scan_weak(&reading) && reading.errors == 3, test, "errors in the third do not");
+  reading = read_with(early_errors, 2);
+  expect(channel_scan_weak(&reading) && checks == 2, test, "nor errors in the first");
+  reading = read_with(lost, 3);
+  expect(reading.locked && channel_scan_weak(&reading), test, "a lost signal keeps it out");
+  reading = read_with(taken_back, 3);
+  expect(channel_scan_finding(&reading) == CHANNEL_SCAN_UNCHECKED, test,
+    "a tuner taken back leaves it unchecked");
 }
 
 static void test_busy_tuners(void) {
@@ -150,6 +211,10 @@ static struct channel_scan_reading read_with(const struct freetvboxd_signal *ans
   signal_count = count;
   checks = 0;
   return channel_scan_read_signal(&tuning);
+}
+
+void freetvboxd_cut_signal_checks(int cut) {
+  (void)cut;
 }
 
 struct freetvboxd_signal freetvboxd_check_signal(uint32_t frequency_hz, uint32_t bandwidth_mhz) {

@@ -11,6 +11,7 @@
 #include "racer_objects.h"
 #include "racer_shadow.h"
 #include "sprite_core.h"
+#include "ui_game_difficulty.h"
 #include "ui_racer_look.h"
 
 #define REFRESH_MS 20
@@ -50,6 +51,13 @@
 #define PARADE_SPACE 15.0f
 #define SHORT_FILM_FRAMES 150
 #define FILM_LEAD_FRAMES 25
+#define CORNER_FRAMES 400
+#define CORNER_AHEAD 20.0f
+#define CORNER_METRES 300.0f
+#define CORNER_TOP_GEAR 5
+#define CORNER_CATCH_MS 600
+#define SHIELD_JUMP_FRAMES 52
+#define SHIELD_BREAK_FRAMES 16
 
 struct capture {
   const char *folder;
@@ -117,6 +125,9 @@ static int film_part(struct capture *capture, int from, int land, int light,
 static int play_damage(struct capture *capture);
 static void play_hit(struct capture *capture, const struct hit_scene *scene);
 static int play_parade(struct capture *capture);
+static int play_corner(struct capture *capture, int hard, int catches);
+static int play_shield(struct capture *capture);
+static void shield_png(struct capture *capture, const char *name, int light, int shields);
 static void stage_far_hit(void);
 static void stage_blue_hit(void);
 static void stage_orange_hit(void);
@@ -194,6 +205,10 @@ int main(int argc, char **argv) {
     : !strcmp(argv[5], "film") ? play_film(&capture)
     : !strcmp(argv[5], "damage") ? play_damage(&capture)
     : !strcmp(argv[5], "parade") ? play_parade(&capture)
+    : !strcmp(argv[5], "shield") ? play_shield(&capture)
+    : !strcmp(argv[5], "corner") ? play_corner(&capture, 0, 0)
+    : !strcmp(argv[5], "corner-push") ? play_corner(&capture, 1, 0)
+    : !strcmp(argv[5], "corner-hold") ? play_corner(&capture, 1, 1)
     : !strcmp(argv[5], "flames") ? play_flames(&capture)
     : !strcmp(argv[5], "bodies") ? play_bodies(&capture) : play_lands(&capture);
   racer_board_stop();
@@ -519,6 +534,7 @@ static void play_leans(struct capture *capture) {
     game->curve = game->bend_peak;
     racer_board_settle_ground();
     racer_board_advance(REFRESH_MS);
+    game->tilt = (float)step;
     racer_board_draw(&capture->frame, REFRESH_MS);
     shadow_png(capture, "lean", step + 4);
   }
@@ -715,6 +731,97 @@ static int play_parade(struct capture *capture) {
     }
     report(capture, land_names[land], PARADE_FRAMES);
   }
+  return 0;
+}
+
+static int play_shield(struct capture *capture) {
+  static const float shown_tilts[] = {-4, -2, 0, 2, 4};
+  for (int light = 0; light < RACER_LIGHTS; light++) {
+    for (int shields = 0; shields <= 1; shields++) {
+      for (size_t i = 0; i < sizeof shown_tilts / sizeof shown_tilts[0]; i++) {
+        char name[NAME_LIMIT];
+        snprintf(name, sizeof name, "%s-tilt%+d-shield%d", light_names[light],
+          (int)shown_tilts[i], shields);
+        racer_board_restart(CLIP_SEED);
+        stage_scene(RACER_COAST, light);
+        quiet_road();
+        straight_road();
+        racer_board_settle_ground();
+        racer_board_advance(REFRESH_MS);
+        racer_board_stage()->tilt = shown_tilts[i];
+        shield_png(capture, name, light, shields);
+      }
+    }
+  }
+  racer_board_restart(CLIP_SEED);
+  stage_scene(RACER_COAST, RACER_DAY);
+  quiet_road();
+  straight_road();
+  place_jump(0, 1u << 1, 0, 1);
+  racer_board_settle_ground();
+  for (int i = 0; i < SHIELD_JUMP_FRAMES; i++) {
+    racer_board_advance(REFRESH_MS);
+    char name[NAME_LIMIT];
+    snprintf(name, sizeof name, "jump-%02d", i);
+    shield_png(capture, name, RACER_DAY, 1);
+  }
+  racer_board_stage()->throttle = RACER_TOP_SHARE;
+  shield_png(capture, "brake", RACER_DAY, 1);
+  for (int i = 0; i < TIMED_FRAMES; i++) {
+    racer_board_stage()->shields = 1;
+    capture->times[i] = timed_frame(capture);
+  }
+  report(capture, "shield", TIMED_FRAMES);
+  for (int i = 0; i < SHIELD_BREAK_FRAMES; i++) {
+    racer_board_stage()->shield_break_ms = RACER_SHIELD_BREAK_MS - i * REFRESH_MS;
+    char name[NAME_LIMIT];
+    snprintf(name, sizeof name, "break-%02d", i);
+    shield_png(capture, name, RACER_DAY, 0);
+  }
+  return 0;
+}
+
+static void shield_png(struct capture *capture, const char *name, int light, int shields) {
+  struct racer_game *game = racer_board_stage();
+  game->light = light;
+  game->last_light = light;
+  game->shields = shields;
+  racer_board_draw(&capture->frame, REFRESH_MS);
+  char file[NAME_LIMIT];
+  snprintf(file, sizeof file, "racer-shield-%s", name);
+  save_png(capture, file, 1);
+}
+
+static int play_corner(struct capture *capture, int hard, int catches) {
+  game_difficulty_set(hard ? GAME_DIFFICULTY_HARD : GAME_DIFFICULTY_NORMAL);
+  racer_board_restart(CLIP_SEED);
+  stage_scene(RACER_FOREST, RACER_DAY);
+  quiet_road();
+  struct racer_game *game = racer_board_stage();
+  game->stage = RACER_TOP_STAGE;
+  game->travelled = (float)(RACER_TOP_STAGE - 1) * RACER_STAGE_METRES;
+  game->bend_start = game->travelled + CORNER_AHEAD;
+  game->bend_length = CORNER_METRES;
+  game->bend_peak = racer_sharpest_curve(RACER_TOP_STAGE);
+  if (hard) {
+    game->gear = CORNER_TOP_GEAR;
+    game->last_gear = CORNER_TOP_GEAR;
+    game->throttle = racer_gear_share(CORNER_TOP_GEAR);
+  }
+  racer_board_settle_ground();
+  for (int i = 0; i < CORNER_FRAMES; i++) {
+    const int due = hard ? catches && game->slip_ms >= CORNER_CATCH_MS : i == 125 ? 1 : i == 215 ? -1 : 0;
+    if (due) racer_board_steer(due);
+    game->bend_start = game->travelled > game->bend_start + CORNER_METRES ? QUIET_AHEAD
+      : game->bend_start;
+    capture->times[i] = timed_frame(capture);
+    char file[NAME_LIMIT];
+    snprintf(file, sizeof file, "racer-corner-%04d", i);
+    save_png(capture, file, 1);
+    printf("CORNER FRAME=%d X=%.4f CURVE=%.5f PRESS=%d\n", i, (double)game->x,
+      (double)game->curve, due);
+  }
+  report(capture, "corner", CORNER_FRAMES);
   return 0;
 }
 

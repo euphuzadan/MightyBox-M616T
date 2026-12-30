@@ -24,13 +24,13 @@ static void check_picture_rate(lv_display_t *display, const char *directory) {
   press(UI_KEY_OK, 1);
   expect(tried_rate == UI_PICTURE_RATE_60, "picture rate: OK on 60 Hz tries 60 Hz");
   expect(text_starts_shown(lv_screen_active(), "Keep 60"), "picture rate: the question shows");
-  expect(text_starts_shown(lv_screen_active(), "Returns to 50"),
+  expect(text_starts_shown(lv_screen_active(), "Goes back to 50"),
     "picture rate: the countdown shows");
   capture(display, directory, "prc-picture-rate-keep");
   press(UI_KEY_OK, 1);
   expect(resolution_answer == 0, "picture rate: OK on the first focus reverts");
-  ui_resolution_confirm_show("720p", 15);
-  expect(text_starts_shown(lv_screen_active(), "Keep this"),
+  ui_resolution_confirm_show("1080p", "720p", 15);
+  expect(text_starts_shown(lv_screen_active(), "Showing 1080p now."),
     "picture rate: the resolution question keeps its own words");
   ui_resolution_confirm_hide();
   press(UI_KEY_BACK, 1);

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {DATA_DIR} from '../src/box.js'
 import {makeFailureReport, readBoxDetails, saveFailureReport} from '../src/failure-report.js'
 import {boxLogLines, processLines} from '../src/log-lines.js'
 import {doctor, isShortReport} from '../src/manage.js'
@@ -72,6 +74,98 @@ test('a report holds the button presses, the unknown remotes and the keymap name
   assert.deepEqual(keymaps, ['keymap_one', 'keymap_two'])
 })
 
+test('a report holds the picture in picture lines of the last three starts whole', async () => {
+  const lines = ['FREETVBOXD OUTPUT SET HD=5 SD=1 RC=0 NOW_HD=5 NOW_SD=1',
+    'FREETVBOXD PIP PLACE TILE=1 RECT=1254,90 576x324 Z=1 RC=0',
+    'FREETVBOXD PIP HEALTH TILE=0 RC=0 STILL_MS=8000 STARTED=1 PTS=900 FIFO=10/20 DECODED=5 ' +
+      'DISPLAYED=5 ERRORS=1 OVERFLOWS=2 UNDERFLOWS=0 WATCHDOGS=1',
+    'FREETVBOXD PIP FROZEN BIG=0 BIG_STILL_MS=8000 WINDOW_STILL_MS=0 SHARED=0']
+  assert.deepEqual(boxLogLines(lines.join('\n')), lines)
+  assert.deepEqual(boxLogLines('FREETVBOXD PIPE NAME=x\nFREETVBOXD OUTPUT TV="Lounge"'),
+    ['FREETVBOXD PIPE …', 'FREETVBOXD OUTPUT …'])
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'pip-lines-'))
+  const names = ['freetvboxd.older.log', 'freetvboxd.previous.log', 'freetvboxd.log']
+  for (const [index, name] of names.entries()) {
+    await fs.writeFile(path.join(directory, name),
+      `FREETVBOXD VOICE HEARD="play harbour"\nFREETVBOXD PIP STEP START_AUDIO\n${lines[index]}\n`)
+  }
+  const box = {run: async (command) => ({code: 0, output: command.startsWith('{ grep -haE')
+    ? execFileSync('sh', ['-c', command.replaceAll(DATA_DIR, directory)], {encoding: 'utf8'}) : ''})}
+  const {lastPictureInPictureLines} = await readBoxDetails(box)
+  await fs.rm(directory, {recursive: true})
+  assert.deepEqual(lastPictureInPictureLines, lines.slice(0, 3))
+})
+
+const LIBRARY_LOGS = {
+  'freetvboxd.older.log': ['FREETVBOXD MAKER_SIZE NAME=cec BYTES=52 USUAL=52 FITS=1',
+    '### Error at nexus/modules/sage/src/nexus_sage_module.c:984',
+    '[/decoder.c:7700]Warning:Audio decoder pts error, error count 1'],
+  'freetvboxd.previous.log': ['FREETVBOXD MAKER_SIZE NAME=BSA_AvOpenInit BYTES=0 USUAL=9 FITS=1',
+    'FREETVBOXD MAKER_SIZE NAME=cec BYTES=52 USUAL=52 FITS=1',
+    '### Error at magnum/portinginterface/hsm/src/common/bhsm_misc.c:340',
+    '[/decoder.c:7700]Warning:Audio decoder pts error, error count 2'],
+  'freetvboxd.log': ['FREETVBOXD MAKER_SIZE NAME=window BYTES=172 USUAL=172 FITS=1',
+    '### Error at nexus/modules/sage/src/nexus_sage_module.c:984',
+    '[/decoder.c:8042]Message:\tECM PID = 0x1fff',
+    '[/translate_key.c:310]Warning:Wild IR code 0x10ef4664',
+    '[/decoder.c:9]Error:open /tmp/sda1/recordings/Harbour-Kids.ts',
+    '[/decoder.c:10]Error:tune Harbour Kids 203.0.113.9 02:00:5e:10:20:30',
+    '[/decoder.c:11]Error:Harbour Kids, channel 7',
+    '### Error at /recordings/Harbour-Kids.ts',
+    '### Error at nexus/a.c:1 FREETVBOXD VOICE HEARD="play harbour"',
+    ...Array.from({length: 400}, (_, count) =>
+      `[/decoder.c:7700]Warning:Audio decoder pts error, error count ${count + 3}`),
+    '[/decoder.c:8104]Warning:Audio decoder underflow, num is 1',
+    '[/decoder.c:7806]Warning:Main video decoder fifo underflow, underflow num 0'],
+}
+
+const boxWithLogs = async (logs) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'library-lines-'))
+  for (const [name, lines] of Object.entries(logs)) {
+    await fs.writeFile(path.join(directory, name), `${lines.join('\n')}\n`)
+  }
+  const run = async (command) => /^(\{ )?grep -haE /.test(command)
+    ? {code: 0, output: execFileSync('sh', ['-c', command.replaceAll(DATA_DIR, directory)],
+      {encoding: 'utf8'})}
+    : crashedBox.run(command)
+  return {run, close: () => {}, directory}
+}
+
+test('a report holds the part sizes and the video library errors of the last three starts', async () => {
+  const box = await boxWithLogs(LIBRARY_LOGS)
+  const report = await makeFailureReport({shell: box, fingerprint, failedPart: 'live TV',
+    reason: 'no picture'})
+  const doctorReport = await doctor({host: '192.168.1.51', connect: async () => box})
+  await fs.rm(box.directory, {recursive: true})
+  assert.deepEqual(report.box.lastPictureInPictureLines, ['BSA_AvOpenInit BYTES=0 USUAL=9',
+    'cec BYTES=52 USUAL=52', 'window BYTES=172 USUAL=172']
+    .map((size) => `FREETVBOXD MAKER_SIZE NAME=${size} FITS=1`))
+  assert.deepEqual(doctorReport.details.lastPictureInPictureLines, report.box.lastPictureInPictureLines)
+  assert.deepEqual(report.box.videoLibraryErrorLines, [
+    '### Error at magnum/portinginterface/hsm/src/common/bhsm_misc.c:340',
+    '### Error at nexus/modules/sage/src/nexus_sage_module.c:984',
+    '[/decoder.c:9]Error: …',
+    '[/decoder.c:10]Error: …',
+    '[/decoder.c:11]Error: …',
+    '[/decoder.c:7700]Warning:Audio decoder pts error, error count 402',
+    '[/decoder.c:8104]Warning:Audio decoder underflow, num is 1',
+    '[/decoder.c:7806]Warning:Main video decoder fifo underflow, underflow num 0'])
+  assert.deepEqual(doctorReport.details.videoLibraryErrorLines, report.box.videoLibraryErrorLines)
+  assert.doesNotMatch(JSON.stringify([report, doctorReport.details]),
+    /harbour|10ef4664|203\.0\.113\.9|02:00:5e|ECM PID/i)
+})
+
+test('a report holds only the last 20 video library errors, apart from the PIP lines', async () => {
+  const pip = 'FREETVBOXD PIP PLACE TILE=1 RECT=1254,90 576x324 Z=1 RC=0'
+  const errors = Array.from({length: 30}, (_, line) =>
+    `### Error at nexus/modules/sage/src/nexus_sage_module.c:${line}`)
+  const box = await boxWithLogs({'freetvboxd.log': [pip, ...errors]})
+  const {lastPictureInPictureLines, videoLibraryErrorLines} = await readBoxDetails(box)
+  await fs.rm(box.directory, {recursive: true})
+  assert.deepEqual(lastPictureInPictureLines, [pip])
+  assert.deepEqual(videoLibraryErrorLines, errors.slice(-20))
+})
+
 test('a report keeps the lines that decide why a remote does nothing or a crash happens', () => {
   const lines = ['FREETVBOXD INPUT FETCH_KEYMAP=added RAW_BUTTON=missing',
     'FREETVBOXD INPUT LAYOUT=proven',
@@ -93,6 +187,24 @@ test('doctor holds the same box details as a report, with no secrets', async () 
   assert.doesNotMatch(text, /harbour|10ef4664|203\.0\.113\.9/)
   assert.ok(text.length < 40000)
 })
+
+test('a report holds the last 60 CEC lines whole, without the names of devices', async () => {
+  const arrow = 'FREETVBOXD CEC RECEIVED SRC=0 DST=4 OPCODE=44 OPERANDS=01 '
+  const lines = [...Array(150).fill('FREETVBOXD CEC ACTIVE=1'), 'FREETVBOXD VOICE HEARD="play harbour"',
+    'FREETVBOXD CEC CLAIM NAME=Lounge TYPE=4 LOGICAL=4 RC=0',
+    'FREETVBOXD CEC RECEIVED SRC=0 DST=4 OPCODE=47 OPERANDS=4c 6f 75 6e 67 65 ', arrow]
+  const box = {run: async (command) => ({code: 0, output: cecOutput({command, lines})})}
+  const {lastCecLines} = await readBoxDetails(box)
+  assert.equal(lastCecLines.length, 60)
+  assert.equal(lastCecLines.at(-1), arrow.trim())
+  assert.deepEqual(lastCecLines.slice(-3, -1), ['FREETVBOXD CEC CLAIM NAME=… TYPE=4 LOGICAL=4 RC=0',
+    'FREETVBOXD CEC RECEIVED SRC=0 DST=4 OPCODE=47 OPERANDS=…'])
+})
+
+const cecOutput = ({command, lines}) => {
+  if (!command.startsWith("grep -a '^FREETVBOXD CEC '")) return ''
+  return lines.filter((line) => line.startsWith('FREETVBOXD CEC ')).slice(-60).join('\n')
+}
 
 const COMMANDS_THAT_WRITE = /(^|[;&|(] *)(mount|mkdir|rm|mv|cp|touch|dd|kill|killall|reboot|sync)\b|-env\b| > /
 
@@ -120,7 +232,7 @@ const boxWith = (answer) => {
     run: async (command) => await answer(command) ?? crashedBox.run(command)}
 }
 
-test('the only request that starts something on the box is the signal check, with a tuner free', async () => {
+test('the only request that changes something on the box is the signal check, with a tuner free', async () => {
   const posts = []
   const shell = boxWith((command) => {
     if (command.includes('-X POST')) posts.push(command)

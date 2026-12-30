@@ -6,8 +6,6 @@
 
 #define LIST_ROWS 6
 #define LINK_ROWS 2
-#define SECOND_LINK_GAP ui_px(12)
-#define NOTE_Y (ui_settings_row_y(0) + ui_px(362))
 #define DIGITS_Y ui_px(74)
 #define TILE_WIDTH ui_px(56)
 #define TILE_HEIGHT ui_px(80)
@@ -107,12 +105,13 @@ void ui_ip_address_create(lv_obj_t *page) {
   lv_obj_t *list = ui_settings_list(page, LIST_ROWS);
   for (int link = 0; link < UI_ADDRESS_LINKS; link++) {
     lv_obj_t *name = ui_text(list, ui_fonts.body, COLOUR_TEXT_2, link_names[link]);
-    if (link) lv_obj_set_style_margin_top(name, SECOND_LINK_GAP, 0);
+    lv_obj_set_height(name, LIST_ROW_HEIGHT);
+    lv_obj_set_style_pad_top(name, LIST_HEADING_TOP, 0);
     link_rows[link][ROW_AUTOMATIC] = ui_settings_choice_create(list, "Automatic");
     link_rows[link][ROW_FIXED] = ui_settings_choice_create(list, "Fixed");
   }
-  note = ui_settings_note_create(page, 0);
-  lv_obj_set_y(note, NOTE_Y);
+  note = ui_text(page, ui_fonts.meta, COLOUR_TEXT_2, "");
+  lv_obj_align(note, LV_ALIGN_TOP_RIGHT, -ROW_INSET, ui_settings_heading_line(ui_fonts.meta));
 }
 
 void ui_ip_address_edit_create(lv_obj_t *page, lv_obj_t *heading) {
@@ -257,7 +256,7 @@ static void refresh_link(enum ui_address_link link, int focused_row) {
 static void refresh_note(void) {
   char text[UI_LONG_TEXT];
   describe_links(text, sizeof text);
-  ui_set_wrapped_text(note, text);
+  lv_label_set_text(note, text);
 }
 
 static void refresh_edit(void) {

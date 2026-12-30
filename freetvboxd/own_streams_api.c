@@ -3,6 +3,7 @@
 #include <string.h>
 #include "cjson/cJSON.h"
 #include "own_stream_check.h"
+#include "own_stream_reasons.h"
 #include "own_streams_api.h"
 
 #define STATUS_OK 200
@@ -28,6 +29,7 @@ static int change_logo(const cJSON *asked, const struct own_streams_hooks *hooks
 static cJSON *list_json(void);
 static cJSON *stream_json(const struct own_stream *stream);
 static cJSON *facts_json(const struct own_stream_facts *facts);
+static void add_reason(cJSON *json, const char *refusal, const char *codec);
 static int refused(char *refusal, cJSON **answer);
 static void wipe_pin(const cJSON *asked);
 static int read_wish(const cJSON *item, struct own_stream_wish *wish);
@@ -70,8 +72,16 @@ static int check_address(const cJSON *asked, const struct own_streams_hooks *hoo
   cJSON **answer) {
   (void)hooks;
   const char *address = text_in(asked, "address");
-  if (!own_stream_address_good(address)) return answer_of(OWN_STREAMS_BAD_ADDRESS, answer);
-  struct own_stream_facts facts;
+  struct own_stream_facts facts = {.kind = OWN_STREAM_KIND_UNKNOWN, .refusal = "address_too_long"};
+  if (own_stream_address_long(address)) {
+    *answer = facts_json(&facts);
+    return STATUS_OK;
+  }
+  if (!own_stream_address_good(address)) {
+    const int status = answer_of(OWN_STREAMS_BAD_ADDRESS, answer);
+    add_reason(*answer, "address_refused", "");
+    return status;
+  }
   char *playlist = NULL;
   const enum own_stream_check_answer outcome = own_stream_check(address, &facts, &playlist);
   if (outcome == OWN_STREAM_CHECK_BUSY) {
@@ -270,7 +280,7 @@ static cJSON *stream_json(const struct own_stream *stream) {
   cJSON_AddNumberToObject(item, "logo", (double)stream->logo);
   cJSON_AddNumberToObject(item, "checked_at", (double)stream->checked_at);
   cJSON_AddNumberToObject(item, "silent_since", (double)stream->silent_since);
-  cJSON_AddStringToObject(item, "refusal", stream->refusal);
+  add_reason(item, stream->refusal, stream->codec);
   cJSON_AddStringToObject(item, "codec", stream->codec);
   return item;
 }
@@ -280,10 +290,19 @@ static cJSON *facts_json(const struct own_stream_facts *facts) {
   cJSON *json = cJSON_CreateObject();
   cJSON_AddBoolToObject(json, "plays", facts->plays);
   cJSON_AddStringToObject(json, "kind", kinds[facts->kind]);
-  cJSON_AddStringToObject(json, "refusal", facts->refusal);
+  add_reason(json, facts->refusal, facts->codec);
   cJSON_AddStringToObject(json, "codec", facts->codec);
   cJSON_AddStringToObject(json, "station", facts->station);
   return json;
+}
+
+static void add_reason(cJSON *json, const char *refusal, const char *codec) {
+  char reason[OWN_STREAM_REASON_SIZE] = "";
+  if (refusal[0]) own_stream_reason_write(refusal, codec, reason, sizeof reason);
+  cJSON_AddStringToObject(json, "refusal", refusal);
+  cJSON_AddStringToObject(json, "reason", reason);
+  cJSON_AddStringToObject(json, "reason_short",
+    refusal[0] ? own_stream_reason_of(refusal)->brief : "");
 }
 
 static int refused(char *refusal, cJSON **answer) {
@@ -326,6 +345,7 @@ static int answer_of(enum own_streams_answer outcome, cJSON **answer) {
     case OWN_STREAMS_BAD_ADDRESS:
       return refuse(400, "Use an address on the internet that starts with http:// or https://",
         answer);
+    case OWN_STREAMS_LONG_ADDRESS: return refuse(400, "This address is too long", answer);
     case OWN_STREAMS_BAD_NAME: return refuse(400, "Type a name", answer);
     case OWN_STREAMS_KNOWN: return refuse(409, "This stream is already in the list", answer);
     case OWN_STREAMS_NOT_FOUND: return refuse(404, "This stream is no longer in the list", answer);

@@ -48,7 +48,9 @@ int media_facts_read(const char *text, struct media_facts *facts) {
 }
 
 int media_facts_unopened(const struct media_facts *facts) {
-  static const char *const words[] = {"no_response", "web_page", "address_refused", "no_random"};
+  static const char *const words[] = {"no_response", "timeout", "site_error", "not_found",
+    "refused_by_site", "too_many_redirects", "certificate", "address_too_long", "web_page",
+    "address_refused", "no_random"};
   for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
     if (!facts->plays && !strcmp(facts->refusal, words[i])) return 1;
   }

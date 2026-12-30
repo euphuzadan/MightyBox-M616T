@@ -20,6 +20,7 @@ struct player_pip_view {
   int corner;
   int window_owns_tuner;
   int window_bars;
+  int window_picture;
   int unavailable;
   char big_service[PLAYER_SERVICE_TEXT];
   char window_service[PLAYER_SERVICE_TEXT];
@@ -31,7 +32,7 @@ struct player_pip_view {
 struct player_view {
   unsigned request;
   enum ui_player_state state;
-  char message[96];
+  char message[160];
   unsigned position_request;
   unsigned position_ms;
   unsigned total_ms;
@@ -79,6 +80,7 @@ unsigned player_pip_swap(void);
 unsigned player_pip_corner(int corner);
 unsigned player_pip_focus(int window);
 unsigned player_pip_close(const char *message);
+void player_pip_window_covered(void);
 int player_pip_close_and_wait(int timeout_ms);
 int player_is_stopped(void);
 

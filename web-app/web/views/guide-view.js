@@ -3,10 +3,13 @@ import {computed, createApp, nextTick, onMounted, onUnmounted, ref, watch, watch
 import {$} from '../dom.js'
 import {isDesktop} from '../desktop.js'
 import {countText, dateText, guideDayText, spanText, timeText} from '../format.js'
-import {EMPTY_GUIDE_TEXT, GRID_PIXELS_PER_MINUTE, GUIDE_WIDE_SCREEN, NO_INFORMATION, chooseDay,
-  eventsOf, focusMoment, guideDays, guideState, guideSummary, markText, openChannel,
+import {GRID_PIXELS_PER_MINUTE, GUIDE_WIDE_SCREEN, NO_INFORMATION, chooseDay,
+  eventsOf, focusMoment, guideDays, guideState, guideSummary, loadGuide, markText, openChannel,
   openProgramme, pickChannel, refreshFavourites, shownChannels, timingClass, typeSearch}
   from '../guide.js'
+import {emptyWords} from '../no-channels.js'
+import {channelScanStore} from '../stores/channel-scan.js'
+import {EmptyWords} from './empty-words.js'
 import {StarButton} from './on-now-view.js'
 
 const HALF_HOUR = 30 * 60
@@ -205,7 +208,7 @@ const GuideGrid = {
 }
 
 const GuideView = {
-  components: {ChannelDay, GuideGrid, OverviewCard, ProgrammeRow},
+  components: {ChannelDay, EmptyWords, GuideGrid, OverviewCard, ProgrammeRow},
   template: `
     <p class="summary" id="guide-summary">{{ summary }}</p>
     <div class="days" id="guide-days" role="group" aria-label="Day" :hidden="searching">
@@ -247,7 +250,7 @@ const GuideView = {
         </template>
       </template>
       <template v-else-if="state.guide">
-        <p v-if="!channels.length" class="empty">{{ emptyText }}</p>
+        <empty-words v-if="!channels.length" :words="words" :refresh="loadGuide" />
         <guide-grid v-else-if="wide" :channels="channels" />
         <channel-day v-else-if="pickedChannelData" :channel="pickedChannelData" />
         <template v-else>
@@ -289,7 +292,8 @@ const GuideView = {
     })
     return {state, wide, searching, channels, pickedChannelData, pickedChannel, summary, days,
       moment, momentText, found, chooseDay, typeSearch, pickChannel, countText, eventKey,
-      emptyText: computed(() => EMPTY_GUIDE_TEXT[state.kind])}
+      words: computed(() => emptyWords({guide: state.guide, kind: state.kind,
+        scan: channelScanStore.scan})), loadGuide: () => loadGuide()}
   },
 }
 

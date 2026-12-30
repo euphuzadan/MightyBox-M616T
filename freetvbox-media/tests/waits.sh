@@ -17,13 +17,13 @@ expect "a station that dies ends" 4 $code
 expect "it ends after the wait of a station that plays ($seconds s)" 1 "$([ $seconds -ge 3 ] && [ $seconds -le 9 ] && echo 1)"
 took piped public play --address "$far/blocks?pause=30&first=0" $quick
 expect "a station with no sound at the start ends" 3 $code
-expect "it says why" "refused no_response" "$(cat $out/lines)"
+expect "it says why" "refused timeout" "$(cat $out/lines)"
 expect "it ends after the wait at the start ($seconds s)" 1 "$([ $seconds -le 7 ] && echo 1)"
 took piped public play --address $far/silent $quick
-expect "a server with no answer says why" "refused no_response" "$(cat $out/lines)"
+expect "a server with no answer says why" "refused timeout" "$(cat $out/lines)"
 expect "it ends soon ($seconds s)" 1 "$([ $seconds -le 7 ] && echo 1)"
 took piped public play --address "$far/hung.m3u8" --public-wait-ms 1000 --playing-wait-ms 20000
-has "a part that hangs ends the station" "end 8" "$(cat $out/lines)"
+has "a part that hangs is left out, and a repeated part plays" "end 119" "$(cat $out/lines)"
 expect "a part that hangs does not get the long wait ($seconds s)" 1 "$([ $seconds -le 15 ] && echo 1)"
 piped public play --address "$far/blocks?pause=12&count=1"
 expect "a pause of 12 s with the usual limits" 1 "$([ $(frames_heard) -gt $((whole * 5 / 6)) ] && echo 1)"

@@ -18,11 +18,13 @@ struct infrared_hold {
   int64_t seen_ms;
   int64_t waits_since_ms;
   int held;
+  int marked;
   int waits;
 };
 
 int infrared_hold_accept(struct infrared_hold *hold, enum ui_key key,
   const struct remote_signal *signal);
+void infrared_hold_press_now(struct infrared_hold *hold);
 enum ui_key infrared_hold_late_press(struct infrared_hold *hold, int64_t now_ms);
 
 #endif

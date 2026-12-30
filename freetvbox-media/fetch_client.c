@@ -10,7 +10,7 @@ int fetch_ask(int channel, const struct fetch_request *request, const void *data
   if (channel_write(channel, request, sizeof *request)) return -1;
   if (data && channel_write(channel, data, request->size)) return -1;
   if (channel_read(channel, reply, sizeof *reply)) return -1;
-  if (reply->refusal > refusal) refusal = reply->refusal;
+  fetch_note_refusal(reply->refusal);
   return 0;
 }
 
@@ -53,11 +53,21 @@ int fetch_note(int channel, enum fetch_action action, uint32_t source, char *out
 }
 
 const char *fetch_refusal_word(void) {
-  static const char *const words[] = {"unreadable", "no_response", "web_page", "address_refused",
-    "no_random"};
+  static const char *const words[] = {"unreadable", "no_response", "timeout", "site_error",
+    "not_found", "refused_by_site", "address_expired", "too_many_redirects", "certificate",
+    "address_too_long", "kind_not_supported", "stream_key", "copy_protected", "web_page",
+    "address_refused", "no_random"};
   return words[refusal < sizeof words / sizeof words[0] ? refusal : 0];
+}
+
+void fetch_note_refusal(enum fetch_refusal noted) {
+  if (noted > refusal) refusal = noted;
 }
 
 int fetch_was_refused(void) {
   return refusal != FETCH_REFUSAL_NONE;
+}
+
+int fetch_was_turned_away(void) {
+  return refusal == FETCH_REFUSAL_BY_SITE || refusal == FETCH_REFUSAL_NOT_FOUND;
 }

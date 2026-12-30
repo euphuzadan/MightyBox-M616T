@@ -22,11 +22,39 @@
 #define WINDOW_MARK_FLAG LV_OBJ_FLAG_USER_1
 #define WINDOW_MARK_SIZE ui_px(24)
 #define WINDOW_MARK_GAP ui_px(10)
+#define GHOST_MARKER ((void *)(uintptr_t)0x47485354)
+#define GHOST_RADIUS ui_px(4)
+#define GHOST_ROWS 6
 #define STREAM_MARK_FLAG LV_OBJ_FLAG_USER_2
 #define STREAM_MARK_SIZE ui_px(19)
 #define STREAM_MARK_GAP ui_px(10)
 
-static lv_obj_t *empty_text_of(lv_obj_t *list);
+struct ghost_words {
+  const char *number;
+  const char *name;
+  const char *now;
+  const char *next;
+};
+
+static const struct ghost_words ghost_words[GHOST_ROWS] = {
+  {"2", "ABC TV", "Now: ABC News at Seven", "Next: Gardening Australia"},
+  {"3", "SBS", "Now: SBS World News", "Next: Mastermind"},
+  {"7", "7 Sydney", "Now: Home and Away", "Next: The Chase Australia"},
+  {"9", "9HD Sydney", "Now: A Current Affair", "Next: The Block"},
+  {"10", "10 HD", "Now: Deal or No Deal", "Next: 10 News"},
+  {"20", "ABC HD", "Now: ABC News at Seven", "Next: Gardening Australia"},
+};
+
+static int details_expected;
+static int ghosts_have_logos;
+
+static lv_obj_t *build_ghosts(lv_obj_t *empty);
+static void build_ghost_row(lv_obj_t *ghosts, int slot);
+static void add_ghost_details(lv_obj_t *row, int slot);
+static void ghost_text(lv_obj_t *row, lv_obj_t *label, uint32_t colour);
+static void ghost_bar(lv_obj_t *row);
+static void ghost_logo(lv_obj_t *row);
+static lv_obj_t *ghost_box(lv_obj_t *row, uint32_t colour);
 static lv_obj_t *build_row(lv_obj_t *list, const char *title, const char *detail, const char *badge);
 static lv_obj_t *build_line(lv_obj_t *row, const lv_font_t *font, uint32_t colour,
   const char *text);
@@ -68,7 +96,7 @@ lv_obj_t *ui_list_create(lv_obj_t *screen, const char *empty_title) {
 
 void ui_list_set_rows(lv_obj_t *list, int count, const char *const *titles,
   const char *const *details, const char *const *badges, const char *const *detail_ends) {
-  lv_obj_t *empty = empty_text_of(list);
+  lv_obj_t *empty = ui_list_empty_text(list);
   for (int i = (int)lv_obj_get_child_count(list) - 1; i >= 0; i--) {
     lv_obj_t *child = lv_obj_get_child(list, i);
     if (child != empty) lv_obj_delete(child);
@@ -78,6 +106,7 @@ void ui_list_set_rows(lv_obj_t *list, int count, const char *const *titles,
     lv_obj_t *row = build_row(list, titles[i], detail, badges ? badges[i] : NULL);
     if (detail_ends && detail_ends[i][0]) add_detail_end(row, detail_ends[i]);
     if (badges) add_progress_bar(row);
+    if (badges && details_expected && lone_name(row)) add_ghost_details(row, i);
     place_name(row);
   }
   if (count) lv_obj_add_flag(empty, LV_OBJ_FLAG_HIDDEN);
@@ -96,8 +125,40 @@ void ui_list_set_room(lv_obj_t *list, int room) {
   lv_obj_set_height(list, whole_rows * (ROW_HEIGHT + ROW_GAP) - ROW_GAP);
 }
 
+lv_obj_t *ui_list_empty_text(lv_obj_t *list) {
+  return lv_obj_get_child(list, 0);
+}
+
+void ui_list_show_ghosts(lv_obj_t *list, int first_slot) {
+  lv_obj_t *empty = ui_list_empty_text(list);
+  lv_obj_t *ghosts = child_marked(empty, GHOST_MARKER);
+  if (ghosts && ghosts_have_logos != ui_logos_shown()) {
+    lv_obj_delete(ghosts);
+    ghosts = NULL;
+  }
+  if (!ghosts) ghosts = build_ghosts(empty);
+  if (ui_list_count(list)) ui_empty_text_set(empty, "", "");
+  lv_obj_remove_flag(empty, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_remove_flag(ghosts, LV_OBJ_FLAG_HIDDEN);
+  for (int slot = 0; slot < WHOLE_ROWS; slot++) {
+    lv_obj_set_flag(lv_obj_get_child(ghosts, slot), LV_OBJ_FLAG_HIDDEN, slot < first_slot);
+  }
+}
+
+void ui_list_hide_ghosts(lv_obj_t *list) {
+  lv_obj_t *empty = ui_list_empty_text(list);
+  lv_obj_t *ghosts = child_marked(empty, GHOST_MARKER);
+  if (!ghosts) return;
+  lv_obj_add_flag(ghosts, LV_OBJ_FLAG_HIDDEN);
+  if (ui_list_count(list)) lv_obj_add_flag(empty, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_list_expect_details(int expected) {
+  details_expected = expected;
+}
+
 void ui_list_set_empty_text(lv_obj_t *list, const char *title, const char *detail) {
-  ui_empty_text_set(empty_text_of(list), title, detail);
+  ui_empty_text_set(ui_list_empty_text(list), title, detail);
 }
 
 void ui_list_focus(lv_obj_t *list, int row, int focused) {
@@ -187,10 +248,6 @@ void ui_list_mark_stream(lv_obj_t *list, int row, const char *title) {
   place_name(item);
 }
 
-static lv_obj_t *empty_text_of(lv_obj_t *list) {
-  return lv_obj_get_child(list, 0);
-}
-
 static lv_obj_t *build_row(lv_obj_t *list, const char *title, const char *detail, const char *badge) {
   lv_obj_t *row = lv_obj_create(list);
   lv_obj_remove_style_all(row);
@@ -211,6 +268,88 @@ static lv_obj_t *build_row(lv_obj_t *list, const char *title, const char *detail
   lv_obj_set_width(line, line_width_of(text_x));
   lv_obj_align(line, LV_ALIGN_TOP_LEFT, text_x, NOW_TOP);
   return row;
+}
+
+static lv_obj_t *build_ghosts(lv_obj_t *empty) {
+  lv_obj_t *ghosts = lv_obj_create(empty);
+  lv_obj_remove_style_all(ghosts);
+  lv_obj_set_user_data(ghosts, GHOST_MARKER);
+  ghosts_have_logos = ui_logos_shown();
+  lv_obj_set_size(ghosts, CONTENT_WIDTH, LIST_HEIGHT);
+  lv_obj_remove_flag(ghosts, LV_OBJ_FLAG_SCROLLABLE);
+  for (int slot = 0; slot < WHOLE_ROWS; slot++) build_ghost_row(ghosts, slot);
+  return ghosts;
+}
+
+static void build_ghost_row(lv_obj_t *ghosts, int slot) {
+  const struct ghost_words *words = &ghost_words[slot % GHOST_ROWS];
+  lv_obj_t *row = build_row(ghosts, words->name, words->now, words->number);
+  lv_obj_set_pos(row, ui_px(4), slot * (ROW_HEIGHT + ROW_GAP));
+  add_detail_end(row, words->next);
+  lv_obj_t *labels[] = {lv_obj_get_child(row, 0), name_of(row), child_marked(row, DETAIL_MARKER),
+    child_marked(row, DETAIL_END_MARKER)};
+  lv_obj_update_layout(row);
+  if (ghosts_have_logos) ghost_logo(row);
+  else ghost_text(row, labels[0], COLOUR_SURFACE_3);
+  for (int i = 1; i < 4; i++) ghost_text(row, labels[i], i == 1 ? COLOUR_SURFACE_3 : COLOUR_SURFACE_2);
+  ghost_bar(row);
+  for (int i = 0; i < 4; i++) lv_obj_delete(labels[i]);
+}
+
+static void add_ghost_details(lv_obj_t *row, int slot) {
+  const struct ghost_words *words = &ghost_words[slot % GHOST_ROWS];
+  lv_obj_t *now = child_marked(row, DETAIL_MARKER);
+  const int line_width = lv_obj_get_style_width(now, 0);
+  lv_label_set_text(now, words->now);
+  lv_obj_t *bar = progress_bar_of(row);
+  lv_obj_move_to_index(bar, 0);
+  add_detail_end(row, words->next);
+  lv_obj_t *next = child_marked(row, DETAIL_END_MARKER);
+  lv_obj_update_layout(row);
+  ghost_text(row, now, COLOUR_SURFACE_2);
+  ghost_text(row, next, COLOUR_SURFACE_2);
+  ghost_bar(row);
+  lv_label_set_text(now, "");
+  lv_obj_set_width(now, line_width);
+  lv_obj_delete(next);
+}
+
+static void ghost_text(lv_obj_t *row, lv_obj_t *label, uint32_t colour) {
+  const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+  const int at_right = lv_obj_get_style_text_align(label, 0) == LV_TEXT_ALIGN_RIGHT;
+  lv_point_t size;
+  lv_text_get_size(&size, lv_label_get_text(label), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  const int width = LV_MIN(size.x, lv_obj_get_width(label));
+  lv_obj_t *box = ghost_box(row, colour);
+  lv_obj_set_size(box, width, ui_capital_height(font));
+  lv_obj_set_pos(box, lv_obj_get_x(label) + (at_right ? lv_obj_get_width(label) - width : 0),
+    lv_obj_get_y(label) + ui_capital_top(font));
+}
+
+static void ghost_logo(lv_obj_t *row) {
+  lv_obj_t *box = ghost_box(row, COLOUR_SURFACE_3);
+  lv_obj_set_size(box, ui_px(UI_LOGO_ROW_WIDTH), ui_px(UI_LOGO_ROW_HEIGHT));
+  lv_obj_align(box, LV_ALIGN_LEFT_MID, LOGO_LEFT, 0);
+}
+
+static void ghost_bar(lv_obj_t *row) {
+  const int text_x = text_x_of(1);
+  lv_obj_t *box = ghost_box(row, COLOUR_SURFACE_2);
+  lv_obj_set_style_radius(box, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_size(box, now_slot_width(line_width_of(text_x)), BAR_HEIGHT);
+  lv_obj_set_pos(box, text_x, BAR_TOP);
+}
+
+static lv_obj_t *ghost_box(lv_obj_t *row, uint32_t colour) {
+  lv_obj_t *box = lv_obj_create(row);
+  lv_obj_remove_style_all(box);
+  lv_obj_set_user_data(box, GHOST_MARKER);
+  lv_obj_set_style_radius(box, GHOST_RADIUS, 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(box, lv_color_hex(colour), 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_20, LV_STATE_USER_1);
+  lv_obj_set_style_bg_color(box, lv_color_hex(COLOUR_ON_PRIMARY), LV_STATE_USER_1);
+  return box;
 }
 
 static lv_obj_t *build_line(lv_obj_t *row, const lv_font_t *font, uint32_t colour,
@@ -311,7 +450,8 @@ static int lone_name(lv_obj_t *row) {
   lv_obj_t *bar = progress_bar_of(row);
   const int detail_shown = detail && lv_label_get_text(detail)[0];
   const int bar_shown = bar && !lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN);
-  return !detail_shown && !bar_shown && !child_marked(row, DETAIL_END_MARKER);
+  return !detail_shown && !bar_shown && !child_marked(row, DETAIL_END_MARKER) &&
+    !child_marked(row, GHOST_MARKER);
 }
 
 static void place_name(lv_obj_t *row) {

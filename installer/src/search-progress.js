@@ -30,6 +30,7 @@ const channelsText = ({done, total, channels, added}) => {
 const SEARCH_WORDS = {
   first: 'Checking',
   again: 'Checking again on another tuner:',
+  beside: 'Checking close by:',
   alone: 'Checking once more:',
 }
 

@@ -33,6 +33,7 @@ static void test_series_cancelled_after_the_episode_ended(void);
 static void test_series_cancelled_after_the_next_programme_began(void);
 static void test_live_programme_that_the_recorder_lost(void);
 static void test_new_numbers_at_each_read(void);
+static void test_network_without_a_guide(void);
 static void show_two_episodes(int64_t change);
 static struct fake_entry *add_episode(const char *uuid, unsigned id, int64_t start, int64_t stop);
 static int entry_with_start(int64_t start);
@@ -79,7 +80,22 @@ int main(void) {
   test_series_cancelled_after_the_next_programme_began();
   test_live_programme_that_the_recorder_lost();
   test_new_numbers_at_each_read();
+  test_network_without_a_guide();
   return fake_finish("guide_cancel_test");
+}
+
+static void test_network_without_a_guide(void) {
+  const unsigned char none[] = {0};
+  const unsigned char some[] = {1};
+  char text[UI_LONG_TEXT] = "";
+  guide_channel_count = tvh_read_guide_channels(guide_channels, 1);
+  note_guide_gaps(none, 1);
+  finish_update(1);
+  expect(guide_take_message(text, sizeof text) &&
+    !strcmp(text, "Guide updated. No guide for SBS ONE"), "an update names the network it missed");
+  note_guide_gaps(some, 1);
+  finish_update(1);
+  expect(!guide_take_message(text, sizeof text), "a full guide needs no words");
 }
 
 static void test_programme(void) {
@@ -599,6 +615,12 @@ int tvh_read_guide_channels(struct tvh_guide_channel *channels, int limit) {
   memset(channels, 0, sizeof *channels);
   channels->number = 10;
   snprintf(channels->uuid, sizeof channels->uuid, "c1");
+  return 1;
+}
+
+int signal_check_channels(struct signal_channel *out, int limit) {
+  if (limit < 1) return 0;
+  *out = (struct signal_channel){184500000, 3, 0, "SBS ONE", "c1"};
   return 1;
 }
 

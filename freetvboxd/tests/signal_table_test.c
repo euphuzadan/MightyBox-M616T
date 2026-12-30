@@ -156,6 +156,33 @@ static void test_samples(void) {
   expect(group.errors == 10, "a sample adds only the errors it counted");
 }
 
+static struct ui_signal_group group_at(const struct signal_table *table, int64_t now_ms) {
+  struct ui_signal_group group = {.frequency_hz = 177500000};
+  signal_table_fill(table, &group, now_ms);
+  return group;
+}
+
+static void test_bursts(void) {
+  static struct signal_table table;
+  start_table(&table);
+  signal_table_note_errors(&table, 177500000, 6, 1012310);
+  signal_table_note_errors(&table, 177500000, 5, 1012320);
+  signal_table_note_errors(&table, 177500000, 2, 1012394);
+  struct ui_signal_group group = group_at(&table, 1013000);
+  expect(group.errors == 13, "13 errors in 84 ms are all counted");
+  expect(!ui_signal_unsteady(&group), "but one short burst is not an unsteady signal");
+  start_table(&table);
+  for (int i = 0; i < 25; i++) signal_table_note_errors(&table, 177500000, 1, 700000 + i * 100);
+  group = group_at(&table, 702400);
+  expect(ui_signal_unsteady(&group), "errors that go on count within 3 seconds");
+  start_table(&table);
+  for (int i = 0; i < 3; i++) signal_table_note_errors(&table, 177500000, 5, 600000 + i * 900000);
+  group = group_at(&table, 2400000);
+  expect(ui_signal_unsteady(&group), "three breaks over half an hour count");
+  group = group_at(&table, 600000 + HOUR_MS);
+  expect(!ui_signal_unsteady(&group), "a burst leaves after an hour");
+}
+
 static void test_many_frequencies(void) {
   static struct signal_table table;
   for (int i = 0; i < 3 * UI_SIGNAL_GROUPS; i++) {
@@ -168,9 +195,9 @@ static void test_many_frequencies(void) {
 
 static void test_groups(void) {
   struct signal_channel channels[] = {
-    {226500000, 21, 0, "ABC TV"}, {177500000, 72, 0, "7two"}, {226500000, 26, 1, "ABC RN"},
-    {226500000, 2, 0, "ABC TV"}, {177500000, 7, 0, "7"}, {226500000, 22, 0, "ABC Kids"},
-    {204500000, 200, 1, "Double J"},
+    {226500000, 21, 0, "ABC TV", ""}, {177500000, 72, 0, "7two", ""}, {226500000, 26, 1, "ABC RN", ""},
+    {226500000, 2, 0, "ABC TV", ""}, {177500000, 7, 0, "7", ""}, {226500000, 22, 0, "ABC Kids", ""},
+    {204500000, 200, 1, "Double J", ""},
   };
   struct ui_signal_group groups[4];
   const int count = signal_groups_of(channels, 7, groups, 4);
@@ -181,7 +208,7 @@ static void test_groups(void) {
   expect(groups[2].channels == 4, "every channel counted");
   static struct signal_channel many[40];
   for (int i = 0; i < 40; i++) {
-    many[i] = (struct signal_channel){500000000, i + 1, 0, ""};
+    many[i] = (struct signal_channel){500000000, i + 1, 0, "", ""};
     snprintf(many[i].name, sizeof many[i].name, "Channel number %d", i + 1);
   }
   signal_groups_of(many, 40, groups, 4);
@@ -198,6 +225,7 @@ int main(void) {
   test_good_pictures();
   test_damaged_minutes();
   test_samples();
+  test_bursts();
   test_many_frequencies();
   test_groups();
   printf(failures ? "signal_table_test: %d failed\n" : "signal_table_test: ok\n", failures);

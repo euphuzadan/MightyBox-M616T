@@ -80,6 +80,17 @@ test('waits for Enter, then returns the only box found', async () => {
   assert.equal(ui.pauses, 1)
 })
 
+test('a device that is probably not a Fetch box is named last and never picked', async () => {
+  const other = {...serviceBox('192.168.1.7'), isOther: true}
+  const ui = fakeUi({answers: ['192.168.1.7']})
+  assert.equal(await chooseBox({ui, find: async () => [other]}), '192.168.1.7')
+  assert.ok(ui.said.some((text) => /^Another device, at 192\.168\.1\.7, asks for a login\./.test(text)))
+  const both = async () => [serviceBox('192.168.1.40'), other]
+  assert.equal(await chooseBox({ui: fakeUi(), find: both}), '192.168.1.40')
+  await assert.rejects(chooseBox({ui: fakeUi({interactive: false}), find: async () => [other]}),
+    /No Fetch box found/)
+})
+
 test('searches again after Enter when no box is found', async () => {
   const ui = fakeUi()
   const results = [[], [], [serviceBox('192.168.1.41')]]

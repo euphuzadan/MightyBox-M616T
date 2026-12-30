@@ -65,6 +65,8 @@ static void test_cancel_during_add(void);
 static void test_old_bond_is_cured(void);
 static void test_cure_waits(void);
 static void test_old_link_and_held_key(void);
+static void test_lost_link_releases_every_key(void);
+static int count_messages(int page, const char *wanted);
 static void test_second_pair_keeps_the_cure(void);
 static void test_old_remote_keeps_the_suspicion(void);
 static void test_old_key_after_forget(void);
@@ -113,6 +115,7 @@ int main(void) {
   test_old_bond_is_cured();
   test_cure_waits();
   test_old_link_and_held_key();
+  test_lost_link_releases_every_key();
   test_second_pair_keeps_the_cure();
   test_old_remote_keeps_the_suspicion();
   test_old_key_after_forget();
@@ -514,6 +517,47 @@ static void test_old_link_and_held_key(void) {
   hold_key();
   handle_command("forget");
   expect(bt.held == UI_KEY_NONE, test, "Forget lets go of a held key");
+}
+
+static void test_lost_link_releases_every_key(void) {
+  const char *test = "lost link";
+  begin();
+  char path[PATH_BYTES];
+  run_path(path, BT_UI_SOCKET);
+  const int page = bind_socket(path);
+  expect(page >= 0, test, "the socket opens");
+  if (page < 0) return;
+  fcntl(page, F_SETFL, O_NONBLOCK);
+  const uint8_t handle = pair_remote();
+  const uint8_t ok_and_right[] = {BT_REPORT_CONSUMER, 0x41, 0x00, 0x45, 0x00, 0, 0, 0, 0};
+  handle_keys(ok_and_right, sizeof ok_and_right);
+  expect(count_messages(page, "key ok") == 1, test, "OK is down");
+  handle_keys(ok_and_right, sizeof ok_and_right);
+  fake_link_closes(handle);
+  char message[BT_MESSAGE_BYTES] = "";
+  int ok_up = 0;
+  int right_up = 0;
+  for (ssize_t got; (got = recv(page, message, sizeof message - 1, 0)) > 0;) {
+    message[got] = 0;
+    ok_up += !strcmp(message, "keyup ok");
+    right_up += !strcmp(message, "keyup right");
+  }
+  expect(ok_up == 1, test, "a button that does not repeat comes up");
+  expect(right_up == 1, test, "a held arrow comes up once");
+  fake_link_closes(handle);
+  expect(!count_messages(page, "keyup ok"), test, "a second close sends nothing");
+  close(page);
+  unlink(path);
+}
+
+static int count_messages(int page, const char *wanted) {
+  char message[BT_MESSAGE_BYTES] = "";
+  int count = 0;
+  for (ssize_t got; (got = recv(page, message, sizeof message - 1, 0)) > 0;) {
+    message[got] = 0;
+    count += !strcmp(message, wanted);
+  }
+  return count;
 }
 
 static void test_second_pair_keeps_the_cure(void) {

@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <malloc.h>
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -15,6 +16,7 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#include "ad_scan.h"
 #include "freetvboxd.h"
 #include "apps_tuners.h"
 #include "bluetooth.h"
@@ -80,6 +82,7 @@
 #include "record_by_time_api.h"
 #include "schedule.h"
 #include "stopped_episodes.h"
+#include "stream_silence.h"
 #include "sensors.h"
 #include "box_control.h"
 #include "box_name.h"
@@ -163,6 +166,7 @@ void NEXUS_PidChannel_GetDefaultSettings(void *settings);
 void *NEXUS_PidChannel_Open(word parser_band, uint16_t pid, const void *settings);
 void NEXUS_PidChannel_Close(void *pid_channel);
 
+#define LARGE_MEMORY_BYTES (512 * 1024)
 #define NEXUS_ANY_ID 0xfefefefeU
 #define AUDIO_SWITCH_WAIT_MS 1500
 #define RECPUMP_DATA_READY_CALLBACK 1
@@ -175,6 +179,7 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define STALL_LOG_MS 200
 #define TUNER_CONFIG_FILE "/home/hybroad/share/.DTV_frontend_config.cfg"
 #define DEMOD_STREAM_LOCK 28
+#define DEMOD_CARRIER_LOCK 29
 #define DEMOD_LOCKED_WORD 1
 
 #define PORT 9990
@@ -192,7 +197,6 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define MAX_PIDS 96
 #define MAX_PROGRAMS 32
 #define DISCOVERY_MS 6000
-#define STALL_MS 10000
 #define REQUEST_LIMIT 2048
 #define RANGE_TEXT 32
 #define REQUEST_HEADER_DEADLINE_MS 5000
@@ -205,7 +209,7 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define LIVE_TV_KEEP_MS 15000
 #define SIGNAL_SETTLE_MS 500
 #define SIGNAL_THOUSANDTHS_PER_PERCENT 10
-#define FREETVBOXD_VERSION "1.0.14"
+#define FREETVBOXD_VERSION "1.0.15"
 #define AGENTS_DIRECTORY "/tmp/sda1/freetvbox/agents"
 #define DEVELOPER_DIRECTORY "/tmp/sda1/freetvbox/ssh"
 #define DATA_DIRECTORY "/tmp/sda1/freetvbox"
@@ -276,6 +280,7 @@ struct slot {
   int checking_signal;
   int asked_from_network;
   int has_lock;
+  int half_locked;
   struct ts_errors errors;
   struct present_programmes_reader present_programmes;
   struct mux mux;
@@ -302,6 +307,7 @@ static int64_t tuners_idle_since_ms;
 static int64_t tunes_held_until_ms;
 static int64_t held_tune_wait_ms;
 static struct lock_gate lock_gate;
+static int signal_checks_cut;
 static int last_strength[TUNERS];
 static int last_quality[TUNERS];
 
@@ -373,6 +379,12 @@ static int stream_mux(struct slot *slot);
 static int open_stream(struct slot *slot, int *started);
 static int tune_and_lock(struct slot *slot);
 static int lock_beside_other_tuners(struct slot *slot);
+static int search_lock(struct slot *slot, int (*stopped)(void *));
+static int viewer_gone(void *argument);
+static int stream_ends(struct slot *slot, struct stream_silence *silence);
+static void tune_silent_stream_again(struct slot *slot, struct stream_silence *silence);
+static int recording_uses(uint32_t frequency_hz);
+static int demodulator_says(const struct slot *slot, int question);
 static int lock_alone(struct slot *slot);
 static int polls_without_waiting(const struct slot *slot);
 static void note_lock(struct slot *slot, int locked);
@@ -504,6 +516,7 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   setvbuf(stderr, NULL, _IONBF, 0);
   signal(SIGPIPE, SIG_IGN);
+  mallopt(M_MMAP_THRESHOLD, LARGE_MEMORY_BYTES);
   crash_note_start();
   saved_clock_trust_restored(boot_cause_note_box() == BOOT_CAUSE_PLANNED);
   chip_watchdog_note_boot();
@@ -947,7 +960,7 @@ static void reply_status(int client) {
       slot->frequency_hz, slot->bytes, slot->pids, slot->last_error);
   }
   pthread_mutex_unlock(&slots_lock);
-  char player[1280] = "null";
+  char player[1408] = "null";
   if (display_wanted()) player_describe_json(player, sizeof player);
   char wifi[192];
   wifi_describe_json(wifi, sizeof wifi);
@@ -980,7 +993,7 @@ static void reply_status(int client) {
   static const char *const filters[] = {"all", "hd", "sd"};
   const enum ui_channel_filter filter = settings_channel_filter();
   snprintf(body + used, sizeof body - used,
-    "],\"player\":%s,\"wifi\":%s,\"standby\":%d,\"developer\":%s,\"sensors\":%s,"
+    "],\"aerial_channels\":%d,\"player\":%s,\"wifi\":%s,\"standby\":%d,\"developer\":%s,\"sensors\":%s,"
     "\"settings\":{\"channel_filter\":\"%s\",\"clock\":\"%s\",\"start_early\":%d,"
     "\"finish_late\":%d,\"keep_episodes\":%d,\"watch_channels\":\"%s\","
     "\"favourites_only\":%s,\"favourites_only_radio\":%s},"
@@ -988,7 +1001,7 @@ static void reply_status(int client) {
     "\"ui_loop\":\"%s\",\"update\":%s,\"watchdog\":%s,\"chip_watchdog\":%s,"
     "\"bluetooth\":%s,\"voice\":%s,"
     "\"tailnet\":%s,\"display\":%s,\"picture\":%s,\"game\":%s,\"welcome\":%s}\n",
-    player, wifi, display_standing_by(), developer, sensors,
+    library_aerial_channels(), player, wifi, display_standing_by(), developer, sensors,
     filter < UI_CHANNEL_FILTER_COUNT ? filters[filter] : filters[0],
     settings_clock_24_hour() ? "24" : "12", settings_start_early(), settings_finish_late(),
     settings_keep_episodes(), recording_rules_channels_name(settings_watch_channels()),
@@ -1134,7 +1147,10 @@ static void reply_key(int client, const char *path) {
     return;
   }
   if (raw_code) {
-    remote_push_code(code);
+    const char *press = strchr(path + strlen("/key/"), '/');
+    if (press && !strncmp(press, "/tap ", 5)) remote_push_pad_code(code, 0);
+    else if (press && !strncmp(press, "/held ", 6)) remote_push_pad_code(code, 1);
+    else remote_push_code(code);
     reply(client, 200, "text/plain", "OK\n");
     return;
   }
@@ -1576,8 +1592,13 @@ static void reply_guide_update(int client) {
 
 static void reply_channel_scan(int client, const char *method) {
   const int start = !strcmp(method, "POST");
-  if (!start && strcmp(method, "GET")) {
-    reply_json_error(client, 400, "Use GET or POST /channels/scan");
+  const int stop = !strcmp(method, "DELETE");
+  if (!start && !stop && strcmp(method, "GET")) {
+    reply_json_error(client, 400, "Use GET, POST or DELETE /channels/scan");
+    return;
+  }
+  if (stop && !channel_scan_stop()) {
+    reply_json_error(client, 409, "No channel scan that can stop. The last step always ends by itself.");
     return;
   }
   if (start && channel_scan_start() == UI_CHANNEL_SCAN_ALREADY_RUNNING) {
@@ -1982,6 +2003,28 @@ static void reply_still_there_experiment(int client, const char *path) {
   reply(client, 200, "text/plain", "OK\n");
 }
 
+static void reply_output_4k_experiment(int client, const char *path) {
+  int hertz = 0;
+  int seconds = 0;
+  const int read = sscanf(path, "/experiment/output-4k?hz=%d&seconds=%d ", &hertz, &seconds);
+  if (read != 2 || display_output_request_4k_trial(hertz, seconds)) {
+    reply(client, 400, "text/plain",
+      "Use /experiment/output-4k?hz=24|25|30|50|60&seconds=1..30\n");
+    return;
+  }
+  reply(client, 200, "text/plain", "STARTED. Read the log: FREETVBOXD OUTPUT 4K\n");
+}
+
+static void reply_game_hold_experiment(int client, const char *path) {
+  int covers_silence = 0;
+  if (sscanf(path, "/experiment/game-hold?cover=%d ", &covers_silence) != 1) {
+    reply(client, 400, "text/plain", "Use /experiment/game-hold?cover=0|1\n");
+    return;
+  }
+  display_set_game_hold_cover(covers_silence != 0);
+  reply(client, 200, "text/plain", "OK\n");
+}
+
 static void reply_player_calls(int client) {
   char body[VENDOR_CALLS_TEXT];
   vendor_calls_describe(body, sizeof body);
@@ -1991,6 +2034,14 @@ static void reply_player_calls(int client) {
 static void reply_experiment(int client, const char *path) {
   if (!strncmp(path, "/experiment/player-calls ", 25)) {
     reply_player_calls(client);
+    return;
+  }
+  if (display_wanted() && !strncmp(path, "/experiment/output-4k", 21)) {
+    reply_output_4k_experiment(client, path);
+    return;
+  }
+  if (display_wanted() && !strncmp(path, "/experiment/game-hold", 21)) {
+    reply_game_hold_experiment(client, path);
     return;
   }
   if (!strncmp(path, "/experiment/cec-off", 19)) {
@@ -2033,7 +2084,8 @@ static void reply_experiment(int client, const char *path) {
     "/experiment/led?call=NAME&arg=N, /experiment/recording-light[?light=NAME] or "
     "/experiment/bt-audio?step=NAME, /experiment/bt-pad?step=NAME or "
     "/experiment/kids-intro?play=NAME, /experiment/still-there?quiet=N&wait=N or "
-    "/experiment/player-calls\n");
+    "/experiment/player-calls, /experiment/output-4k?hz=N&seconds=N or "
+    "/experiment/game-hold?cover=0|1\n");
 }
 
 static void reply_developer(int client, const char *method, const char *path,
@@ -2794,6 +2846,7 @@ static struct slot *try_claim_slot(const struct request *request, int client) {
     slot->kept_for_live = 0;
     slot->kept_for_recording_until = 0;
     slot->state = TUNING;
+    ad_scan_note_tune();
     slot->lock_only = request->lock_only;
     slot->checking_signal = request->lock_only;
     slot->asked_from_network = from_network;
@@ -2859,6 +2912,7 @@ static struct slot *claim_slot_for_signal_check(const struct request *request) {
   }
   if (claimed) {
     claimed->state = TUNING;
+    ad_scan_note_tune();
     claimed->lock_only = 1;
     claimed->checking_signal = 1;
     claimed->asked_from_network = 0;
@@ -2875,7 +2929,7 @@ static struct slot *claim_slot_for_signal_check(const struct request *request) {
 static int slot_free_for_signal_check(const struct slot *slot) {
   const int64_t now = monotonic_ms();
   return slot->state == IDLE && !slot->kept_for_live && now >= slot->kept_for_recording_until &&
-    !lock_gate_stopped(&lock_gate, now);
+    !signal_checks_cut && !lock_gate_stopped(&lock_gate, now);
 }
 
 static int tuner_free_for_signal_check(void) {
@@ -2899,9 +2953,16 @@ static int take_back_signal_check_slot(void) {
 
 static int signal_check_stopped(const struct slot *slot) {
   pthread_mutex_lock(&slots_lock);
-  const int stopped = slot->checking_signal && lock_gate_stopped(&lock_gate, monotonic_ms());
+  const int stopped = slot->checking_signal &&
+    (signal_checks_cut || lock_gate_stopped(&lock_gate, monotonic_ms()));
   pthread_mutex_unlock(&slots_lock);
   return stopped;
+}
+
+void freetvboxd_cut_signal_checks(int cut) {
+  pthread_mutex_lock(&slots_lock);
+  signal_checks_cut = cut;
+  pthread_mutex_unlock(&slots_lock);
 }
 
 struct freetvboxd_signal freetvboxd_check_signal(uint32_t frequency_hz, uint32_t bandwidth_mhz) {
@@ -2924,7 +2985,8 @@ struct freetvboxd_signal freetvboxd_check_signal(uint32_t frequency_hz, uint32_t
 
 static void read_slot_signal(struct slot *slot, struct freetvboxd_signal *signal) {
   const int locked = tune_and_lock(slot);
-  signal->state = locked ? FREETVBOXD_SIGNAL_LOCKED : FREETVBOXD_SIGNAL_NO_LOCK;
+  signal->state = locked ? FREETVBOXD_SIGNAL_LOCKED
+    : slot->half_locked ? FREETVBOXD_SIGNAL_HALF_LOCK : FREETVBOXD_SIGNAL_NO_LOCK;
   if (!locked) return;
   signal->strength_percent = strength_percent_of(slot);
   if (signal_check_stopped(slot)) return;
@@ -3457,6 +3519,7 @@ static int tune_and_wait_for_lock(struct slot *slot) {
 
 static int tune_and_lock(struct slot *slot) {
   note_lock(slot, 0);
+  slot->half_locked = 0;
   wait_for_held_tunes(slot);
   const int locked = slot->lock_only && polls_without_waiting(slot)
     ? lock_beside_other_tuners(slot)
@@ -3484,13 +3547,20 @@ static int tune_beside(void *argument) {
 }
 
 static int locked_now(void *argument) {
-  const struct slot *slot = argument;
+  return demodulator_says(argument, DEMOD_STREAM_LOCK);
+}
+
+static int half_locked_now(void *argument) {
+  return demodulator_says(argument, DEMOD_CARRIER_LOCK);
+}
+
+static int demodulator_says(const struct slot *slot, int question) {
   const word *module = slot->module;
   word answer[4] = {0};
   pthread_mutex_lock(&frontend_lock);
   HY_MXL101SF_HY_setAddInfo(tuner_layout_bus(module), tuner_layout_demodulator(module),
     tuner_layout_tuner_address(module));
-  const int failed = MxLWare_API_GetDemodStatus(DEMOD_STREAM_LOCK, answer);
+  const int failed = MxLWare_API_GetDemodStatus(question, answer);
   pthread_mutex_unlock(&frontend_lock);
   return !failed && answer[DEMOD_LOCKED_WORD] == 1;
 }
@@ -3500,8 +3570,15 @@ static int check_stopped(void *argument) {
 }
 
 static int lock_beside_other_tuners(struct slot *slot) {
-  static const struct lock_search_hooks hooks = {tune_beside, locked_now, check_stopped, pause_ms};
-  return lock_search_run(&hooks, slot);
+  return search_lock(slot, check_stopped);
+}
+
+static int search_lock(struct slot *slot, int (*stopped)(void *)) {
+  const struct lock_search_hooks hooks = {tune_beside, locked_now, half_locked_now, stopped,
+    pause_ms};
+  const enum lock_search_result result = lock_search_run(&hooks, slot);
+  slot->half_locked = result == LOCK_SEARCH_HALF_LOCK;
+  return result == LOCK_SEARCH_LOCKED;
 }
 
 static int lock_alone(struct slot *slot) {
@@ -3815,7 +3892,8 @@ static void report_callbacks(const struct slot *slot, unsigned seen[3]) {
 
 static int relay(struct slot *slot) {
   struct mux *mux = &slot->mux;
-  int64_t last_data = monotonic_ms();
+  struct stream_silence silence;
+  stream_silence_data(&silence, monotonic_ms());
   unsigned callbacks_seen[3] = {0};
   unsigned parser_seen[3] = {0};
   ts_errors_reset(&slot->errors);
@@ -3835,18 +3913,19 @@ static int relay(struct slot *slot) {
     report_stall(slot, "GetDataBuffer", monotonic_ms() - read_started);
     if (read_failed) return 25;
     if (!size || !buffer) {
-      if (monotonic_ms() - last_data > STALL_MS) return 33;
+      if (stream_ends(slot, &silence)) return 33;
       pause_ms(10);
       continue;
     }
-    last_data = monotonic_ms();
+    stream_silence_data(&silence, monotonic_ms());
     const word chunk = size > SEND_CHUNK ? SEND_CHUNK : size;
     const int64_t send_started = monotonic_ms();
     const int send_failed = send_all(slot->client, buffer, chunk);
     report_stall(slot, "send", monotonic_ms() - send_started);
     if (send_failed) return 0;
     note_stream_errors(slot->frequency_hz, &slot->errors, buffer, chunk);
-    present_programmes_feed(&slot->present_programmes, buffer, chunk, last_data);
+    present_programmes_feed(&slot->present_programmes, buffer, chunk,
+      silence.last_data_ms);
     const int64_t complete_started = monotonic_ms();
     NEXUS_Recpump_DataReadComplete(mux->pump, chunk);
     report_stall(slot, "DataReadComplete", monotonic_ms() - complete_started);
@@ -3854,6 +3933,37 @@ static int relay(struct slot *slot) {
     slot->bytes += chunk;
     pthread_mutex_unlock(&slots_lock);
   }
+}
+
+static int stream_ends(struct slot *slot, struct stream_silence *silence) {
+  const enum stream_silence_step step = stream_silence_look(silence, monotonic_ms());
+  if (step == STREAM_SILENCE_TUNE_AGAIN) tune_silent_stream_again(slot, silence);
+  if (step == STREAM_SILENCE_ASK_FOR_RECORDING) {
+    stream_silence_answer(silence, recording_uses(slot->frequency_hz));
+  }
+  return step == STREAM_SILENCE_END;
+}
+
+static void tune_silent_stream_again(struct slot *slot, struct stream_silence *silence) {
+  const int can_share = polls_without_waiting(slot);
+  if (can_share) note_lock(slot, 0);
+  const int locked = can_share && search_lock(slot, viewer_gone);
+  if (can_share) note_lock(slot, locked);
+  say("TUNE_AGAIN", "TUNER=%d FREQUENCY=%u TRIED=%d LOCKED=%d", slot->tag, slot->frequency_hz,
+    can_share, locked);
+  stream_silence_tuned(silence, locked, monotonic_ms());
+}
+
+static int viewer_gone(void *argument) {
+  const struct slot *slot = argument;
+  return client_gone(slot->client);
+}
+
+static int recording_uses(uint32_t frequency_hz) {
+  cJSON *subscriptions = tvh_get_json("/api/status/subscriptions");
+  const int recording = subscriptions && subscriptions_record_on(subscriptions, frequency_hz);
+  cJSON_Delete(subscriptions);
+  return recording;
 }
 
 void freetvboxd_live_given_up_source(freetvboxd_given_up_fn given_up) {
@@ -3864,22 +3974,25 @@ static int nobody_waits(int client, int lock_only) {
   return client < 0 && !lock_only && live_given_up && live_given_up();
 }
 
-int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t **module) {
-  const struct request request = {0, 0, frequency_hz, DEFAULT_BANDWIDTH_MHZ};
+int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module) {
+  const struct request request = {0, 0, frequency_hz, bandwidth_mhz};
   return start_live_slot(claim_slot(&request, -1), module);
 }
 
-int freetvboxd_live_claim_from_guide_grab(uint32_t frequency_hz, uint32_t **module) {
-  const struct request request = {0, 0, frequency_hz, DEFAULT_BANDWIDTH_MHZ};
+int freetvboxd_live_claim_from_guide_grab(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module) {
+  const struct request request = {0, 0, frequency_hz, bandwidth_mhz};
   return start_live_slot(take_slot_from_guide_grab(&request), module);
 }
 
-int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t **module) {
+int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module) {
   if (!outside_stream_active()) return FREETVBOXD_LIVE_BUSY;
   struct outside_stream_wait outside = outside_stream_wait_start(monotonic_ms(), 1);
   int64_t deadline = stop_outside_streams_for_tv(&outside);
   if (!outside.stopped) return FREETVBOXD_LIVE_BUSY;
-  const struct request request = {0, 0, frequency_hz, DEFAULT_BANDWIDTH_MHZ};
+  const struct request request = {0, 0, frequency_hz, bandwidth_mhz};
   struct slot *slot = try_claim_slot(&request, -1);
   while (!slot && monotonic_ms() < deadline && !nobody_waits(-1, 0)) {
     take_back_signal_check_slot();
@@ -4044,11 +4157,12 @@ static int reply_lock(struct slot *slot) {
   if (sampled && signal.errors != FREETVBOXD_SIGNAL_UNREADABLE) {
     snprintf(errors, sizeof errors, ",\"errors\":%d", signal.errors);
   }
+  const char *half_lock = slot->half_locked ? ",\"half_lock\":true" : "";
   char body[200];
   snprintf(body, sizeof body,
     "{\"tuner\":%d,\"frequency\":%u,\"bandwidth\":%u,\"locked\":%s,\"ms\":%ld,"
-    "\"strength\":%d%s}\n", slot->tag, slot->frequency_hz, slot->bandwidth_mhz,
-    locked ? "true" : "false", ms, signal.strength_percent, errors);
+    "\"strength\":%d%s%s}\n", slot->tag, slot->frequency_hz, slot->bandwidth_mhz,
+    locked ? "true" : "false", ms, signal.strength_percent, errors, half_lock);
   reply(slot->client, 200, "application/json", body);
   return locked ? 0 : 9;
 }

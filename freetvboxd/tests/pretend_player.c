@@ -12,6 +12,7 @@
 #include "own_stream_session.h"
 #include "own_streams.h"
 #include "playback_tempo.h"
+#include "player.h"
 #include "pretend_player.h"
 #include "timeshift.h"
 #include "ts_tracks.h"
@@ -81,6 +82,11 @@
 #define WORD_FRAME_RATE 8
 #define WORD_PTS 19
 #define WORD_DISPLAYED 30
+#define WORD_FIFO_USED 23
+#define WORD_FIFO_SIZE 24
+#define WORD_SOUND_FRAMES 4
+#define FIFO_BYTES 1572864U
+#define SOUND_FRAME_MS 32
 #define TUNERS 4
 #define BAND_WORD 11
 #define FILES 64
@@ -178,6 +184,21 @@ static struct {
   int item;
   enum own_stream_link link;
 } station;
+static int64_t tile_stopped_ms[PIP_PICTURES];
+static int64_t tile_began_ms[PIP_PICTURES];
+static int64_t tile_starts_after_ms = 1500;
+static enum pretend_counter tile_counter;
+static int bare_tile_changes;
+static int dead_live_starts;
+static int live_is_dead;
+static int decoder_reopenings;
+static enum pretend_cure hung_until;
+static uint32_t hung_pts;
+static int sound_stops;
+static int64_t sound_stopped_ms;
+static int video_data_percent = 90;
+static struct pretend_steps steps_taken;
+static void cure(enum pretend_cure by);
 static const char *fault;
 
 static int has(enum pretend_trait trait);
@@ -269,6 +290,79 @@ int64_t pretend_oldest_ms(void) {
 int64_t pretend_end_ms(enum pretend_medium medium) {
   if (medium == PRETEND_LIVE) return pretend_now_ms();
   return file_ms(medium);
+}
+
+void pretend_stop_tile(int tile) {
+  tile_stopped_ms[tile] = pretend_now_ms();
+}
+
+void pretend_tile_counter(enum pretend_counter counter) {
+  tile_counter = counter;
+}
+
+void pretend_tile_starts_after(int64_t milliseconds) {
+  tile_starts_after_ms = milliseconds;
+}
+
+int pretend_bare_tile_changes(void) {
+  return bare_tile_changes;
+}
+
+static void note_bare_window(void) {
+  struct player_view view;
+  player_read(&view);
+  bare_tile_changes += view.pip.window_picture;
+}
+
+void pretend_stop_live_picture(int starts) {
+  dead_live_starts = starts;
+}
+
+int pretend_decoder_reopenings(void) {
+  return decoder_reopenings;
+}
+
+void pretend_hang_picture(enum pretend_cure until) {
+  hung_pts = shown_pts();
+  hung_until = until;
+}
+
+void pretend_let_picture_go(void) {
+  hung_until = 0;
+}
+
+void pretend_sound_stops(int stops) {
+  sound_stops = stops;
+  sound_stopped_ms = pretend_now_ms();
+}
+
+void pretend_video_data(int percent) {
+  video_data_percent = percent;
+}
+
+struct pretend_steps pretend_steps_taken(void) {
+  return steps_taken;
+}
+
+int mosaic_flush_main_decoder(void) {
+  steps_taken.flushes++;
+  cure(PRETEND_CURED_BY_FLUSH);
+  return 0;
+}
+
+int mosaic_start_main_decoder_again(void) {
+  steps_taken.starts++;
+  cure(PRETEND_CURED_BY_START);
+  return 0;
+}
+
+static void cure(enum pretend_cure by) {
+  if (hung_until <= by) hung_until = 0;
+}
+
+int mosaic_reopen_main_decoder(void) {
+  decoder_reopenings++;
+  return 0;
 }
 
 void pretend_grow(struct pretend_growth next) {
@@ -448,6 +542,10 @@ int ys_dvb_play_start(uint32_t band, void *information) {
   pretend_sleep_ms(DECODER_CALL_MS);
   live = (struct live_decoder){1, audio_pid / 100 - 1, !video_pid,
     pretend_now_ms() + LIVE_PICTURE_MS};
+  steps_taken.tunes++;
+  cure(PRETEND_CURED_BY_TUNE);
+  live_is_dead = dead_live_starts > 0;
+  dead_live_starts -= live_is_dead;
   audio_index = 0;
   return 0;
 }
@@ -507,7 +605,8 @@ int NEXUS_VideoDecoder_SetStartPts(void *decoder, uint32_t pts) {
 
 int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status) {
   (void)decoder;
-  (void)status;
+  const int64_t until_ms = sound_stops ? sound_stopped_ms : pretend_now_ms();
+  ((uint32_t *)status)[WORD_SOUND_FRAMES] = (uint32_t)(until_ms / SOUND_FRAME_MS);
   return 0;
 }
 
@@ -527,6 +626,8 @@ int mosaic_main_decoder_status(void *status) {
   words[WORD_HEIGHT] = 720;
   words[WORD_FRAME_RATE] = 3;
   words[WORD_PTS] = last_pts;
+  words[WORD_FIFO_USED] = FIFO_BYTES / 100 * (uint32_t)video_data_percent;
+  words[WORD_FIFO_SIZE] = FIFO_BYTES;
   words[WORD_DISPLAYED] = shows ? (uint32_t)((pretend_now_ms() - since_ms) / PICTURE_MS + 1) : 0;
   return 0;
 }
@@ -538,12 +639,17 @@ int mosaic_open(const struct mosaic_tile_spec specs[PIP_PICTURES],
   pretend_sleep_ms(DECODER_CALL_MS);
   memcpy(tiles, specs, sizeof tiles);
   tiles_open = 1;
+  memset(tile_stopped_ms, 0, sizeof tile_stopped_ms);
+  for (int i = 0; i < PIP_PICTURES; i++) tile_began_ms[i] = pretend_now_ms();
   sounding_tile = -1;
   return 0;
 }
 
 int mosaic_restart_tile(int tile, const struct mosaic_tile_spec *spec) {
+  note_bare_window();
   pretend_sleep_ms(DECODER_CALL_MS);
+  tile_began_ms[tile] = pretend_now_ms();
+  tile_stopped_ms[tile] = 0;
   tiles[tile] = *spec;
   if (sounding_tile == tile) sounding_tile = -1;
   return !tiles_open;
@@ -569,9 +675,18 @@ struct pip_size mosaic_tile_size(int tile) {
   return tiles[tile].size;
 }
 
+struct pip_look mosaic_tile_look(int tile) {
+  if (tile_counter == PRETEND_UNREADABLE) return (struct pip_look){0};
+  const int64_t shown_ms = (tile_stopped_ms[tile] ? tile_stopped_ms[tile] : pretend_now_ms()) -
+    tile_began_ms[tile] - tile_starts_after_ms;
+  const int counts = tile_counter == PRETEND_COUNTS && shown_ms > 0;
+  const int64_t place_ms = tile_began_ms[tile] + tile_starts_after_ms;
+  return (struct pip_look){1, counts ? (uint32_t)(shown_ms / 10) : 0,
+    live_pts(place_ms + (shown_ms > 0 ? shown_ms : 0))};
+}
+
 uint32_t mosaic_tile_pts(int tile) {
-  (void)tile;
-  return live_pts(pretend_now_ms());
+  return live_pts(tile_stopped_ms[tile] ? tile_stopped_ms[tile] : pretend_now_ms());
 }
 
 int ys_set_audio_output(void) {
@@ -587,7 +702,8 @@ void volume_silence(int silent) {
   silenced = silent;
 }
 
-int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t **module) {
+int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t bandwidth_mhz, uint32_t **module) {
+  (void)bandwidth_mhz;
   static uint32_t modules[TUNERS][BAND_WORD + 1];
   pretend_sleep_ms(CLAIM_MS);
   const int no_signal = has(PRETEND_FAILED_OPEN) && frequency_hz == PRETEND_BAD_ITEM + 1;
@@ -610,7 +726,9 @@ void freetvboxd_live_release(int tag) {
   tuners[tag - 1] = 0;
 }
 
-int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t **module) {
+int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module) {
+  (void)bandwidth_mhz;
   (void)frequency_hz;
   (void)module;
   return FREETVBOXD_LIVE_BUSY;
@@ -1020,9 +1138,10 @@ static int seek(int to_ms) {
 }
 
 static uint32_t shown_pts(void) {
+  if (hung_until) return hung_pts;
   if (stream.running) return picture_shows() ? pts_of(stream.place_ms)
     : stream.kind == STREAM_FILE ? 0 : last_pts;
-  if (!live.running || live.radio) return 0;
+  if (!live.running || live.radio || live_is_dead) return 0;
   if (!picture_shows()) return last_pts;
   return live_pts(frozen ? frozen_at_ms : pretend_now_ms());
 }

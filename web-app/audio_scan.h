@@ -3,6 +3,6 @@
 
 #define AUDIO_SCAN_FLAG "--scan-ads"
 
-int audio_scan_main(const char *path);
+int audio_scan_main(const char *path, const char *how);
 
 #endif

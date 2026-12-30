@@ -36,6 +36,8 @@ const pretendNetwork = ({interfaces = {en0: [ipv4('192.168.1.20')]}, seen = true
     listAddresses: async () => listed,
     cards: async () => [EN0],
     macsNear: async () => seen ? ['0c:56:5c:00:1a:2b'] : [],
+    readNeighbours: async () => '',
+    readStatus: async () => null,
     probe: async ({host}) => {
       const isBox = host === BOX && (answersDirectly || (state.hasSecond && reachable))
       const isHome = host === lease && sameNetwork
@@ -148,6 +150,13 @@ for (const [code, setting] of FAILURES) {
   })
 }
 
+test('only a box that already runs Freetvbox is near, so the box is not here', async () => {
+  const network = {...pretendNetwork({reachable: false}),
+    readNeighbours: async () => `? (${HOME}) at c:56:5c:0:1a:2b on en0 ifscope [ethernet]`,
+    readStatus: async ({host}) => host === HOME ? {tuners: []} : null}
+  await assert.rejects(reachBox({host: BOX, ...network}), failsWith('not-here'))
+})
+
 test('a VPN in the range of the box stops before the question, with its name', async () => {
   const network = pretendNetwork({interfaces: {en0: [ipv4('192.168.1.20')],
     utun3: [ipv4('10.204.236.2', '255.255.255.255')]}})
@@ -235,6 +244,7 @@ test('a box that answers a ping but is in no list is unreached', async () => {
   assert.equal(await hasUnreachedBox({boxes: [], ...near}), true)
   assert.equal(await hasUnreachedBox({boxes: [{kind: 'installed', mac: '0C:56:5C:00:1A:2B'}], ...near}), false)
   assert.equal(await hasUnreachedBox({boxes: [{kind: 'service-mode'}], ...near}), false)
+  assert.equal(await hasUnreachedBox({boxes: [{kind: 'service-mode', isOther: true}], ...near}), true)
   assert.equal(await hasUnreachedBox({boxes: [], ...near, macsNear: async () => []}), false)
 })
 
@@ -243,9 +253,24 @@ test('the box keeps its first address and gets no route', () => {
   assert.match(LEASE_SCRIPT, /bound\|renew\) ;; \*\) exit 0/)
 })
 
+const isFetchCheck = (command) => command.includes('/home/hybroad/lib')
+
+test('a device that is not a Fetch box gets no home address and no file', async () => {
+  const run = []
+  const shell = {upload: async () => assert.fail('a file was sent'), close: () => {},
+    run: async (command) => {
+      run.push(command)
+      return {code: 0, output: ''}
+    }}
+  await assert.rejects(giveHomeAddress({host: BOX, connect: async () => shell}), failsWith('not-fetch'))
+  assert.equal(run.length, 1)
+  assert.ok(isFetchCheck(run[0]))
+})
+
 test('the home address comes from the lease line and the session closes', async () => {
   const shellWith = (output) => {
-    const shell = {closed: 0, upload: async () => {}, run: async () => ({code: 0, output}),
+    const shell = {closed: 0, upload: async () => {},
+      run: async (command) => ({code: 0, output: isFetchCheck(command) ? 'FETCH_FILES' : output}),
       close: () => { shell.closed += 1 }}
     return shell
   }

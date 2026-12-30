@@ -131,10 +131,10 @@ static void check_address_edit(lv_display_t *display, const char *directory) {
 static void check_address_question(lv_display_t *display, const char *directory) {
   press(UI_KEY_OK, 1);
   ui_address_confirm_show(UI_ADDRESS_ETHERNET, ADDRESS_60, CABLE_LEASE, 30);
-  expect_words("Returns to 192.168.1.50 in 30 seconds.");
+  expect_words("Goes back to 192.168.1.50 in 30 seconds if you don't answer.");
   capture(display, directory, "ip-10-question");
   ui_address_confirm_show(UI_ADDRESS_ETHERNET, ADDRESS_60, CABLE_LEASE, 1);
-  expect_words("Returns to 192.168.1.50 in 1 second.");
+  expect_words("Goes back to 192.168.1.50 in 1 second if you don't answer.");
   press(UI_KEY_BACK, 1);
   expect(address_answer == 0 && !ui_resolution_confirm_showing(), "ip address: Back reverts");
   ui_address_outcome(UI_ADDRESS_ETHERNET, UI_ADDRESS_RETURNED, CABLE_LEASE);
@@ -144,6 +144,7 @@ static void check_address_question(lv_display_t *display, const char *directory)
   type_last_number("60");
   press(UI_KEY_OK, 1);
   ui_address_confirm_show(UI_ADDRESS_ETHERNET, ADDRESS_60, CABLE_LEASE, 30);
+  pass_key_guard();
   press(UI_KEY_LEFT, 1);
   press(UI_KEY_OK, 1);
   expect(address_answer == 1, "ip address: Left, OK keeps");
@@ -174,10 +175,11 @@ static void check_row_after_wifi_edit(void) {
 }
 
 static void check_resolution_question_unchanged(void) {
-  ui_resolution_confirm_show("720p", 15);
+  ui_resolution_confirm_show("1080p", "720p", 15);
   address_answer = -1;
   expect(!words_shown("Ethernet now uses 192.168.1.60. If you keep it, pair your phones and tablets again."),
     "resolution question: no words about the address");
+  pass_key_guard();
   press(UI_KEY_BACK, 1);
   expect(address_answer == -1, "resolution question: its answer stays its own");
 }

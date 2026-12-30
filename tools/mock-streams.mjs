@@ -1,3 +1,5 @@
+import {reasonFields} from './stream-reasons.mjs'
+
 const OWN = [
   ['stream-00000000000000a0', 'Harbour FM', 'https://harbourfm.example/live.mp3', true, 'plays'],
   ['stream-00000000000000a1', 'Night Jazz Radio', 'https://nightjazz.example/stream', true, 'plays'],
@@ -19,7 +21,7 @@ export const createStreams = ({readBody, sendStatus, calls, seeded}) => {
   const made = ([id, name, address, radio, state]) => ({id, name, address, radio, state, logo: 0,
     checked_at: state === 'unchecked' ? 0 : at(17, 32),
     silent_since: state === 'silent' ? at(15, 10) : 0,
-    refusal: state === 'silent' ? 'no_response' : '', codec: ''})
+    ...reasonFields(state === 'silent' ? 'no_response' : '')})
   let list = seeded ? OWN.map(made) : []
   const numbered = () => {
     const next = {true: 900, false: 800}
@@ -82,7 +84,7 @@ export const createStreams = ({readBody, sendStatus, calls, seeded}) => {
     const asked = JSON.parse(body)
     if (asked.address && !usable(asked.address)) {
       return sendStatus(response, 400, {error: 'Use an address on the internet that starts with ' +
-        'http:// or https://'})
+        'http:// or https://', ...(route === 'check' && reasonFields('address_refused'))})
     }
     if (route === 'block') {
       blocked = asked.id
@@ -99,14 +101,16 @@ export const createStreams = ({readBody, sendStatus, calls, seeded}) => {
 }
 
 const checkResult = (address) => {
-  const result = {plays: false, kind: '', refusal: '', codec: '', station: ''}
-  if (address.includes('/listen')) return {...result, refusal: 'web_page'}
-  if (address.includes('4k')) return {...result, kind: 'tv', refusal: 'video_codec', codec: 'vp9'}
-  if (address.includes('hills')) return {...result, refusal: 'no_response'}
+  const result = {plays: false, kind: '', station: '', ...reasonFields('')}
+  if (address.includes('/listen')) return {...result, ...reasonFields('web_page')}
+  if (address.includes('4k')) return {...result, kind: 'tv', ...reasonFields('video_codec', 'vp9')}
+  if (address.includes('hills')) return {...result, ...reasonFields('no_response')}
   if (address.endsWith('list.m3u')) {
-    return {...result, refusal: 'unreadable', playlist: '#EXTM3U\n#EXTINF:-1,Surf Report 24\n' +
-      'https://surf.example/live.mp3\n'}
+    return {...result, ...reasonFields('unreadable'),
+      playlist: '#EXTM3U\n#EXTINF:-1,Surf Report 24\nhttps://surf.example/live.mp3\n'}
   }
+  const reason = address.match(/\/refused-(\w+)/)?.[1]
+  if (reason) return {...result, ...reasonFields(reason)}
   const tv = address.includes('.m3u8')
   return {...result, plays: true, kind: tv ? 'tv' : 'radio',
     station: address.includes('harbourfm') ? 'Harbour FM' : ''}

@@ -16,4 +16,4 @@ Painted, and the approved art each object comes from:
 Drawn, with no approved art:
   Lane rim and dark outline (the shipped rim), grey walls
   Windmill bar under the sails, gate and windmill paths, tube dots
-  Aim dots, bounce rings, ball dimples and ghosts, sand groove, cup halo, hole card and scorecard
+  Aim dots, ball dimples, sand groove, cup halo, hole card and scorecard

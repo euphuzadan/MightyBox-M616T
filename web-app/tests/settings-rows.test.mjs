@@ -109,6 +109,14 @@ test('the network symbol row is the last one in Network, with the name of the TV
   assert.equal(valueText(row, true), 'On')
 })
 
+test('the picture in picture focus border row is the last one in Picture, named as on the TV', () => {
+  const row = sectionsOf('picture-and-sound').find(({title}) => title === 'Picture').rows.at(-1)
+  const tv = readFileSync(path.join(repo, 'ui/ui_settings.c'), 'utf8')
+  assert.equal(row.name, 'pip_focus_border')
+  assert.ok(tv.includes(`{"${row.label}", LEVEL_PIP_FOCUS_BORDER, pip_focus_border_summary},\n  }},`))
+  assert.deepEqual([valueText(row, true), valueText(row, false)], ['On', 'Off'])
+})
+
 test('the skip and live pause choices match the box', () => {
   const listOf = (file, name) => JSON.parse(new RegExp(`${name} \\{([^}]*)\\}`)
     .exec(readFileSync(path.join(repo, file), 'utf8'))[1].replace(/^/, '[').replace(/$/, ']'))

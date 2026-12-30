@@ -22,3 +22,8 @@ test('the labels of a drawing are found with or without spaces between them', ()
   assert.deepEqual(findLabels({ text: 'Your remote Exit Back\nInfo Menu', labels }), labels)
   assert.deepEqual(findLabels({ text: 'Press Exit or Back', labels }), [])
 })
+
+test('a tag inside a tag leaves no part of a tag in a label', () => {
+  const label = 'Press <b<i>>the big</b> red <!--v-if-->button'
+  assert.deepEqual(drawingLabels(`<svg><text>${label}</text></svg>`), ['pressthebigredbutton'])
+})

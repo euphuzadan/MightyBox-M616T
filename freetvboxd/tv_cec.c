@@ -17,6 +17,7 @@
 #include "tv_power_report.h"
 
 int yhw_vout_setHdmiCecInit(void);
+int yhw_vout_setHdmiCecDisable(void);
 int yhw_vout_sendHdmiCecMessage(int destination, int opcode, int length, const uint8_t *operands);
 int yhw_vout_getStbHdmiCecInfo(uint8_t *info);
 int yhw_vout_getHdmiConnectStatus(int *connected, int *powered);
@@ -35,6 +36,11 @@ int NEXUS_Cec_GetStatus(void *cec, void *status);
 #define CEC_FIRST_QUERY_SECONDS 20
 #define CEC_QUERY_TICK_SECONDS 1
 #define CEC_OPEN_RETRY_SECONDS 5
+#define CEC_OPEN_RETRY_LIMIT_SECONDS 60
+#define CEC_OPEN_LOG_LIMIT 5
+#define CEC_ADDRESS_WAIT_US 3000000
+#define CEC_ADDRESS_STEP_US 100000
+#define CEC_FAILED_SENDS_LIMIT 3
 #define CEC_NAME_LIMIT 14
 #define CEC_OUTBOX_SIZE 16
 #define CEC_KEY_PAIR 2
@@ -51,6 +57,7 @@ int NEXUS_Cec_GetStatus(void *cec, void *status);
 #define NEXUS_CONFIGURATION_BYTES 4096
 #define NEXUS_CONFIGURATION_CEC_OFFSET 0x104
 #define NEXUS_CEC_SETTINGS_WORDS 256
+#define NEXUS_CEC_ENABLED_BYTE 0
 #define NEXUS_CEC_POLLING_OFF_BYTE 40
 #define NEXUS_CEC_LOGICAL_BYTE 41
 #define NEXUS_CEC_DEVICE_TYPE_WORD 11
@@ -75,6 +82,8 @@ static struct cec_reply outbox[CEC_OUTBOX_SIZE];
 static unsigned outbox_head;
 static unsigned outbox_tail;
 static int active_unsaved;
+static int failed_sends;
+static int64_t down_since_ms;
 
 static void *start_thread(void *argument);
 static void *turn_on_thread(void *argument);
@@ -109,9 +118,23 @@ static void query_tick(void);
 static void query_power(void);
 static void follow_silent_tv(void);
 static void query_names(void);
-static void open_once_connected(void);
+static int cec_wanted(void);
+static void run_control(int first);
+static void go_quiet(void);
+static void silence_bus(int started);
+static void forget_tv(void);
+static int open_once_connected(void);
+static int address_arrives(void);
+static int address_taken(void *cec);
+static int wait_to_open_again(int failures);
+static int open_gap_seconds(int failures);
+static void log_open(int rc, int failures, int connected, int64_t started_ms);
+static void note_control_down(int down);
+static void count_send(int rc);
+static void free_stuck_sends(void);
 static void note_display_connection(void);
 static int display_connected(void);
+static int display_seen_connected(void);
 static int power_query_due(void);
 static unsigned names_due(void);
 static int doubt_standby_report(const char *reason);
@@ -146,9 +169,16 @@ void tv_cec_start(void) {
 
 void tv_cec_copy_reply(enum ui_cec_reply *reply, char *name, size_t size) {
   pthread_mutex_lock(&reply_lock);
-  *reply = tv_power_report_reply(&power_report, monotonic_ms());
+  *reply = cec_wanted() ? tv_power_report_reply(&power_report, monotonic_ms()) : UI_CEC_OFF;
   snprintf(name, size, "%s", osd_name);
   pthread_mutex_unlock(&reply_lock);
+}
+
+long tv_cec_down_seconds(void) {
+  pthread_mutex_lock(&reply_lock);
+  const int64_t since_ms = down_since_ms;
+  pthread_mutex_unlock(&reply_lock);
+  return since_ms ? (long)((monotonic_ms() - since_ms) / 1000) : 0;
 }
 
 void tv_cec_turn_off(enum tv_cec_off_moment moment) {
@@ -202,6 +232,14 @@ int tv_cec_shows_box(void) {
   const int shows = ready && cec_tv_shows_box(&box);
   pthread_mutex_unlock(&box_lock);
   return shows;
+}
+
+int tv_cec_tv_busy_elsewhere(void) {
+  pthread_mutex_lock(&box_lock);
+  const int other_input = box.route_heard && !box.active;
+  const int busy = other_input || box.tv_power == CEC_TV_POWER_STANDBY;
+  pthread_mutex_unlock(&box_lock);
+  return busy;
 }
 
 int tv_cec_press_tv_key(uint8_t code) {
@@ -286,28 +324,157 @@ void tv_cec_answer_tv_wake(void) {
 
 static void *start_thread(void *argument) {
   (void)argument;
-  open_once_connected();
-  ready = 1;
-  read_physical_address();
-  load_active();
-  claim_device();
-  printf("FREETVBOXD CEC CALLBACK RC=%d\n", yhw_vout_setHdmiCecCallback(receive_message));
-  pthread_t thread;
-  if (!pthread_create(&thread, NULL, outbox_thread, NULL)) pthread_detach(thread);
-  announce_device();
-  if (!pthread_create(&thread, NULL, query_thread, NULL)) pthread_detach(thread);
+  silence_bus(0);
+  for (int first = 1;;) {
+    while (!cec_wanted()) sleep(1);
+    if (open_once_connected()) {
+      run_control(first);
+      first = 0;
+    }
+    go_quiet();
+  }
   return NULL;
 }
 
-static void open_once_connected(void) {
-  int logged = 0;
-  for (;;) {
-    const int rc = yhw_vout_setHdmiCecInit();
-    if (!rc || rc != logged) printf("FREETVBOXD CEC INIT RC=%d\n", rc);
-    if (!rc) return;
-    logged = rc;
-    do sleep(CEC_OPEN_RETRY_SECONDS); while (!display_connected());
+static int cec_wanted(void) {
+  return settings_tv_control() || settings_tv_remote() || settings_follow_tv();
+}
+
+static void run_control(int first) {
+  ready = 1;
+  read_physical_address();
+  if (first) load_active();
+  claim_device();
+  printf("FREETVBOXD CEC CALLBACK RC=%d\n", yhw_vout_setHdmiCecCallback(receive_message));
+  pthread_t thread;
+  if (first && !pthread_create(&thread, NULL, outbox_thread, NULL)) pthread_detach(thread);
+  announce_device();
+  if (first && !pthread_create(&thread, NULL, query_thread, NULL)) pthread_detach(thread);
+  while (cec_wanted()) sleep(1);
+}
+
+static void go_quiet(void) {
+  ready = 0;
+  usleep(CEC_GAP_US);
+  pthread_mutex_lock(&send_lock);
+  silence_bus(1);
+  pthread_mutex_unlock(&send_lock);
+  forget_tv();
+  printf("FREETVBOXD CEC QUIET\n");
+}
+
+static void silence_bus(int started) {
+  void *cec = nexus_cec_handle();
+  if (!cec) {
+    if (started) yhw_vout_setHdmiCecDisable();
+    return;
   }
+  uint32_t settings[NEXUS_CEC_SETTINGS_WORDS] = {0};
+  NEXUS_Cec_GetSettings(cec, settings);
+  uint8_t *bytes = (uint8_t *)settings;
+  if (!bytes[NEXUS_CEC_ENABLED_BYTE]) return;
+  bytes[NEXUS_CEC_ENABLED_BYTE] = 0;
+  bytes[NEXUS_CEC_POLLING_OFF_BYTE] = 0;
+  bytes[NEXUS_CEC_LOGICAL_BYTE] = CEC_ADDRESS_UNKNOWN;
+  const int rc = NEXUS_Cec_SetSettings(cec, settings);
+  if (rc) printf("FREETVBOXD CEC QUIET_FAILED RC=%d\n", rc);
+}
+
+static void forget_tv(void) {
+  pthread_mutex_lock(&box_lock);
+  outbox_tail = outbox_head;
+  box.route_heard = 0;
+  box.capabilities_sent = 0;
+  box.tv_power = CEC_TV_POWER_UNKNOWN;
+  follow.power = CEC_TV_POWER_UNKNOWN;
+  follow.input = TV_INPUT_UNKNOWN;
+  tv_follow_note_use(&follow);
+  pthread_mutex_unlock(&box_lock);
+  pthread_mutex_lock(&reply_lock);
+  power_report = (struct tv_power_report){0};
+  ask_plan = (struct tv_ask_plan){.awake = ask_plan.awake};
+  failed_sends = 0;
+  osd_name[0] = 0;
+  pthread_mutex_unlock(&reply_lock);
+  note_control_down(0);
+}
+
+static int open_once_connected(void) {
+  int failures = 0;
+  for (;;) {
+    hotplug_noted = 0;
+    const int connected = display_seen_connected();
+    const int64_t started_ms = monotonic_ms();
+    const int rc = yhw_vout_setHdmiCecInit();
+    const int opened = !rc || (connected && address_arrives());
+    if (!rc || failures < CEC_OPEN_LOG_LIMIT) log_open(rc, failures, connected, started_ms);
+    if (opened && rc) printf("FREETVBOXD CEC INIT ADDRESS_LATE\n");
+    note_control_down(!opened && display_connected());
+    if (opened) return 1;
+    failures = wait_to_open_again(failures + 1);
+    if (!cec_wanted()) return 0;
+  }
+}
+
+static int address_arrives(void) {
+  void *cec = nexus_cec_handle();
+  if (!cec) {
+    usleep(CEC_ADDRESS_WAIT_US);
+    return address_taken(NULL);
+  }
+  for (int waited_us = 0; waited_us < CEC_ADDRESS_WAIT_US; waited_us += CEC_ADDRESS_STEP_US) {
+    if (address_taken(cec)) return 1;
+    usleep(CEC_ADDRESS_STEP_US);
+  }
+  return address_taken(cec);
+}
+
+static int address_taken(void *cec) {
+  if (cec) return nexus_logical(cec) != CEC_ADDRESS_UNKNOWN;
+  read_physical_address();
+  pthread_mutex_lock(&box_lock);
+  const uint8_t report[3] = {box.physical[0], box.physical[1], box.device_type};
+  pthread_mutex_unlock(&box_lock);
+  return !yhw_vout_sendHdmiCecMessage(CEC_ADDRESS_BROADCAST, CEC_REPORT_PHYSICAL_ADDRESS,
+    sizeof report + 1, report);
+}
+
+static int wait_to_open_again(int failures) {
+  int was_connected = display_connected();
+  for (int waited = 0;; waited++) {
+    const int connected = display_connected();
+    if (hotplug_noted || connected != was_connected) failures = 0;
+    hotplug_noted = 0;
+    was_connected = connected;
+    note_control_down(connected);
+    const int due = connected && waited >= open_gap_seconds(failures);
+    if (due || !cec_wanted()) return failures;
+    sleep(1);
+  }
+}
+
+static int open_gap_seconds(int failures) {
+  int gap = CEC_OPEN_RETRY_SECONDS;
+  for (int i = 1; i < failures && gap < CEC_OPEN_RETRY_LIMIT_SECONDS; i++) gap *= 2;
+  return gap < CEC_OPEN_RETRY_LIMIT_SECONDS ? gap : CEC_OPEN_RETRY_LIMIT_SECONDS;
+}
+
+static void log_open(int rc, int failures, int connected, int64_t started_ms) {
+  printf("FREETVBOXD CEC INIT RC=%d FAILED_BEFORE=%d CONNECTED=%d MS=%lld\n", rc, failures,
+    connected, (long long)(monotonic_ms() - started_ms));
+}
+
+static void note_control_down(int down) {
+  pthread_mutex_lock(&reply_lock);
+  const int64_t since_ms = down_since_ms;
+  if (!down) down_since_ms = 0;
+  else if (!since_ms) down_since_ms = monotonic_ms();
+  pthread_mutex_unlock(&reply_lock);
+  if (!down && since_ms) {
+    printf("FREETVBOXD CEC CONTROL_DOWN ENDED AFTER_S=%lld\n",
+      (long long)((monotonic_ms() - since_ms) / 1000));
+  }
+  if (down && !since_ms) printf("FREETVBOXD CEC CONTROL_DOWN\n");
 }
 
 static void *turn_on_thread(void *argument) {
@@ -365,6 +532,7 @@ static void *query_thread(void *argument) {
 }
 
 static void query_tick(void) {
+  if (!ready) return;
   note_display_connection();
   if (power_query_due()) query_power();
   if (names_due()) query_names();
@@ -434,8 +602,15 @@ static void note_display_connection(void) {
   if (hotplug) tv_ask_note_hotplug(&ask_plan, connected, now);
   else tv_ask_note_connection(&ask_plan, connected, now);
   pthread_mutex_unlock(&reply_lock);
+  if (!connected) note_control_down(0);
   if (!hotplug && connected == was_connected) return;
   printf("FREETVBOXD CEC DISPLAY CONNECTED=%d HOTPLUG=%d\n", connected, hotplug);
+}
+
+static int display_seen_connected(void) {
+  int connected = 0;
+  int powered = 0;
+  return !yhw_vout_getHdmiConnectStatus(&connected, &powered) && connected;
 }
 
 static int display_connected(void) {
@@ -657,13 +832,35 @@ static int send_within(int attempts, const char *name, int destination, int opco
   int rc = -1;
   for (int attempt = 1; attempt <= attempts; attempt++) {
     pthread_mutex_lock(&send_lock);
+    if (!ready) {
+      pthread_mutex_unlock(&send_lock);
+      return -1;
+    }
     rc = yhw_vout_sendHdmiCecMessage(destination, opcode, length, operands);
     pthread_mutex_unlock(&send_lock);
     log_sent(name, destination, opcode, length, operands, attempt, rc);
-    if (rc == 0) return 0;
+    if (rc == 0) break;
     usleep(CEC_RETRY_US);
   }
+  count_send(rc);
   return rc;
+}
+
+static void count_send(int rc) {
+  pthread_mutex_lock(&reply_lock);
+  failed_sends = rc ? failed_sends + 1 : 0;
+  const int stuck = ask_plan.connected && failed_sends >= CEC_FAILED_SENDS_LIMIT;
+  pthread_mutex_unlock(&reply_lock);
+  if (!rc || stuck) note_control_down(stuck);
+}
+
+static void free_stuck_sends(void) {
+  pthread_mutex_lock(&reply_lock);
+  const int stuck = ask_plan.connected && failed_sends >= CEC_FAILED_SENDS_LIMIT;
+  pthread_mutex_unlock(&reply_lock);
+  if (!stuck) return;
+  read_physical_address();
+  announce_device();
 }
 
 static void send_reply(const struct cec_reply *reply) {
@@ -714,6 +911,7 @@ static void query_power(void) {
   pthread_mutex_lock(&box_lock);
   tv_follow_note_asked(&follow, rc == 0, monotonic_ms());
   pthread_mutex_unlock(&box_lock);
+  if (rc) free_stuck_sends();
 }
 
 static void query_names(void) {
@@ -859,6 +1057,7 @@ static unsigned key_frames_waiting(void) {
 
 static void handle_key_frame(const struct cec_frame *frame) {
   if (frame->opcode == CEC_USER_CONTROL_RELEASED) {
+    if (settings_tv_remote()) remote_push_tv_release(hold.key);
     cec_hold_release(&hold);
     return;
   }
@@ -873,7 +1072,9 @@ static void handle_key_frame(const struct cec_frame *frame) {
     const char *use = settings_tv_remote() ? "USED" : "SETTING_OFF";
     printf("FREETVBOXD CEC KEY %s %s\n", bt_keymap_log_name(key), use);
   }
-  if (key != UI_KEY_NONE && settings_tv_remote()) remote_push_tv_key(key, !first_press);
+  if (!settings_tv_remote()) return;
+  if (key != UI_KEY_NONE) remote_push_tv_key(key, !first_press);
+  else remote_push_tv_still_down(hold.key);
 }
 
 static void read_reply(const struct cec_frame *frame) {

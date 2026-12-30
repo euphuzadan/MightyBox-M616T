@@ -124,4 +124,5 @@ static void add_quality(cJSON *item, const struct channel_scan_quality *quality)
   cJSON_AddNumberToObject(measured, "errors", quality->errors);
   cJSON_AddNumberToObject(measured, "strength", channel_scan_strength(quality));
   cJSON_AddNumberToObject(measured, "errorsLastHour", quality->errors_last_hour);
+  cJSON_AddNumberToObject(measured, "burstsLastHour", quality->bursts_last_hour);
 }

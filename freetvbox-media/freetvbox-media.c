@@ -63,6 +63,9 @@ static int ask_home(const struct request *request, int channel);
 static int send_text(const struct request *request, int channel);
 static int refuse(const struct request *request);
 static void answer_too_late(int signal);
+static void stop_too_late(int signal);
+static int plays_stream(const struct request *request);
+static const char *site_refusal(void);
 
 int main(int count, char **words) {
   if (count == EXFAT_ARGUMENTS && !strcmp(words[1], "exfat")) {
@@ -92,6 +95,7 @@ int main(int count, char **words) {
   if (is(&request, "picture")) return show_picture(&request, channel);
   if (is(&request, "servers") || request.object) return ask_home(&request, channel);
   if (is(&request, "probe") && request.address) signal(SIGALRM, answer_too_late);
+  if (plays_stream(&request)) signal(SIGALRM, stop_too_late);
   AVFormatContext *input = NULL;
   const int result = request.address
     ? media_input_open_address(channel, request.address, &input)
@@ -207,9 +211,23 @@ static int refuse(const struct request *request) {
 static void answer_too_late(int signal) {
   (void)signal;
   static const char answer[] =
-    "{\"kind\":\"none\",\"plays\":false,\"refusal\":\"no_response\",\"length_ms\":0}\n";
+    "{\"kind\":\"none\",\"plays\":false,\"refusal\":\"timeout\",\"length_ms\":0}\n";
   const ssize_t written = write(1, answer, sizeof answer - 1);
   _exit(written < 0 ? EXIT_STOPPED : EXIT_UNREADABLE);
+}
+
+static void stop_too_late(int signal) {
+  (void)signal;
+  media_lines_refusal(LINES_FILE, "timeout");
+  _exit(EXIT_STOPPED);
+}
+
+static int plays_stream(const struct request *request) {
+  return is(request, "play") && request->fetcher.limits.public_only;
+}
+
+static const char *site_refusal(void) {
+  return fetch_was_refused() ? fetch_refusal_word() : NULL;
 }
 
 static int confine(const struct request *request) {
@@ -224,12 +242,16 @@ static int run(const struct request *request, AVFormatContext *input) {
     media_input_station(station, sizeof station);
     char captions[CAPTION_ADDRESS_LIMIT];
     media_input_captions(request->fetcher.limits.only_host, captions, sizeof captions);
-    const struct media_probe_source source = {station, captions,
-      fetch_was_refused() ? fetch_refusal_word() : NULL};
+    const struct media_probe_source source = {station, captions, site_refusal()};
     media_probe_write(input, &source, stdout);
     return fflush(stdout) ? EXIT_STOPPED : 0;
   }
   if (is(request, "lines")) return media_lines_write_all(input, 1) ? EXIT_STOPPED : 0;
+  const char *refusal = plays_stream(request) ? media_probe_refusal(input, site_refusal()) : NULL;
+  if (refusal) {
+    media_lines_refusal(LINES_FILE, refusal);
+    return EXIT_UNREADABLE;
+  }
   struct remux_choice choice = request->choice;
   choice.live = request->fetcher.limits.public_only && input->duration == AV_NOPTS_VALUE;
   choice.names_kind = request->fetcher.limits.public_only;

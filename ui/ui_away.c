@@ -7,8 +7,8 @@
 #define LINE_GAP ui_px(10)
 #define BAR_WIDTH ui_px(600)
 #define BAR_HEIGHT ui_px(8)
-#define TILE_SIZE ui_px(232)
-#define TILE_RADIUS ui_px(16)
+#define TILE_SIZE ui_px(280)
+#define QUIET_MODULES 3
 #define COLUMN_GAP ui_px(40)
 #define COLUMN_WIDTH (CONTENT_WIDTH - TEXT_X - TILE_SIZE - COLUMN_GAP)
 #define LINK_LIMIT 256
@@ -23,7 +23,8 @@ static lv_obj_t *note;
 static lv_obj_t *bar;
 static lv_obj_t *address;
 static lv_obj_t *account;
-static lv_obj_t *code;
+static lv_obj_t *tile;
+static lv_obj_t *sign_in_text;
 static char shown_link[LINK_LIMIT];
 
 static void build_away_column(lv_obj_t *page, int y);
@@ -85,17 +86,8 @@ static void build_away_column(lv_obj_t *page, int y) {
 }
 
 static void build_sign_in(lv_obj_t *page, int top) {
-  lv_obj_t *tile = lv_obj_create(page);
-  lv_obj_remove_style_all(tile);
-  lv_obj_set_size(tile, TILE_SIZE, TILE_SIZE);
-  lv_obj_set_pos(tile, TEXT_X, top);
-  lv_obj_set_style_radius(tile, TILE_RADIUS, 0);
-  lv_obj_set_style_bg_color(tile, lv_color_hex(COLOUR_BG), 0);
-  lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-  lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-  code = lv_qrcode_create(tile);
-  lv_qrcode_set_dark_color(code, lv_color_hex(COLOUR_TEXT_1));
-  lv_qrcode_set_light_color(code, lv_color_hex(COLOUR_BG));
+  tile = ui_qr_create(page);
+  lv_obj_set_y(tile, top);
   lv_obj_t *text = lv_obj_create(page);
   lv_obj_remove_style_all(text);
   lv_obj_set_size(text, COLUMN_WIDTH, LV_SIZE_CONTENT);
@@ -107,8 +99,7 @@ static void build_sign_in(lv_obj_t *page, int top) {
   lv_obj_t *detail = build_line(text, ui_fonts.body, COLOUR_TEXT_2, COLUMN_WIDTH);
   ui_set_wrapped_text(detail, "Sign in with the Tailscale account you use on your phone, "
     "then choose Connect.");
-  lv_obj_update_layout(text);
-  lv_obj_align_to(text, tile, LV_ALIGN_OUT_RIGHT_MID, COLUMN_GAP, 0);
+  sign_in_text = text;
 }
 
 static lv_obj_t *build_line(lv_obj_t *parent, const lv_font_t *font, uint32_t colour, int width) {
@@ -143,10 +134,10 @@ static void show_on(const struct ui_away *away) {
 static void show_code(const char *link) {
   if (!link[0] || !strcmp(shown_link, link)) return;
   snprintf(shown_link, sizeof shown_link, "%s", link);
-  const int modules = ui_qr_modules(strlen(link));
-  lv_qrcode_set_size(code, modules * (TILE_SIZE / modules));
-  lv_obj_center(code);
-  lv_qrcode_update(code, link, (uint32_t)strlen(link));
+  const struct ui_qr_size size = {TILE_SIZE, QUIET_MODULES};
+  lv_obj_set_x(tile, TEXT_X - ui_qr_set(tile, link, &size));
+  lv_obj_update_layout(sign_in_text);
+  lv_obj_align_to(sign_in_text, tile, LV_ALIGN_OUT_RIGHT_MID, COLUMN_GAP, 0);
 }
 
 static void set_hidden(lv_obj_t *object, int hidden) {

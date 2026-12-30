@@ -49,6 +49,38 @@ test('a box that gives its exact name gets its own password only', async () => {
   }
 })
 
+const refusalOf = async ({name, seen, accepts = 'other'}) => {
+  const server = await startTelnetServer({name, accepts})
+  const error = await connectToBox({host: '127.0.0.1', status: async () => null,
+    readMac: async () => seen, tidy: async () => {}, remember: async () => {},
+    openSsh: async () => { throw Object.assign(new Error('refused'), {code: 'connect'}) },
+    openTelnet: (access) => openShell({...access, port: server.port, timeoutMs: 3000})})
+    .then(() => null, (refusal) => refusal)
+  await server.close()
+  return error
+}
+
+test('a router or recorder that asks for a password is not called a box', async () => {
+  for (const seen of ['00:09:34:11:22:33', null]) {
+    const error = await refusalOf({name: 'router', seen})
+    assert.equal(error.message, 'This is probably not a Fetch box.')
+    assert.match(error.advice, /Nothing was changed on it/)
+    assert.deepEqual([error.code, error.isOther], ['auth', true])
+  }
+})
+
+test('a real box with a password that is not on this computer keeps its message', async () => {
+  const wifi = 'bc:14:ef:00:00:01'
+  await saveBoxState({mac: FIRST.mac, state: {...FIRST, wifiMac: wifi}})
+  const boxes = [{name: 'freetvbox-21d4', seen: '02:00:00:00:00:09'}, {name: 'freetvbox', seen: null},
+    {name: 'M616T', seen: '0c:56:5c:00:00:77'}, {name: 'M616T', seen: wifi}]
+  for (const found of boxes) {
+    assert.equal((await refusalOf(found)).message,
+      'The saved password for this box is not on this computer.', found.name)
+  }
+  await saveBoxState({mac: FIRST.mac, state: FIRST})
+})
+
 test('/status and the telnet name must be about the same box', async () => {
   const status = async () => ({mac: SECOND.mac})
   assert.deepEqual(await secretsSentTo({name: 'freetvbox-21d4', use: connect({status})}), [])

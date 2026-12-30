@@ -20,6 +20,13 @@
 #define RIM_COLOUR 0x8fd0ffU
 #define RIM_SHARE 90
 #define RIM_DEPTH 2
+#define CHARGED_POSES (2 * RACER_LEAN_STEPS + 1)
+#define CHARGE_COLOUR 0x4fb8ffU
+#define CHARGE_SHARE 26
+#define CHARGE_EDGE 0xd4f8ffU
+#define CHARGE_EDGE_SHARE 235
+#define CHARGE_VIVID 1.8f
+#define CHARGE_GREEN 0.75f
 
 struct shadow_shelf {
   struct racer_shadow objects[RACER_OBJECTS];
@@ -54,6 +61,7 @@ struct object_art {
   struct sprite_image lit_cars[RACER_PAINTS][RACER_LIGHTS][CARS][RACER_OBJECT_LEVELS];
   struct sprite_image lit_player[RACER_LIGHTS];
   struct sprite_image lit_leans[RACER_LIGHTS][2][RACER_LEAN_STEPS];
+  struct sprite_image charged[RACER_LIGHTS][CHARGED_POSES];
   struct sprite_image lit_crashes[RACER_LIGHTS][RACER_CRASH_LOOKS][RACER_CRASH_FRAMES];
   struct sprite_image glows[GLOW_SIZES];
 };
@@ -126,6 +134,13 @@ static int light_image(struct sprite_image *out, const struct sprite_image *from
   const struct racer_lamps *lamps, int rim);
 static void add_rim(struct sprite_image *image, const struct sprite_image *from);
 static int open_above(const struct sprite_image *image, int x, int y);
+static int charge_player(void);
+static int charge_image(struct sprite_image *out, const struct sprite_image *from);
+static uint32_t charged_paint(uint32_t pixel);
+static uint32_t vivid_channel(float value, float mean, uint32_t most);
+static int open_beside(const struct sprite_image *image, int x, int y);
+static const struct sprite_image *player_pose(int lean, int light);
+static int kept_lean(int lean);
 static int make_glows(void);
 static int make_glow(struct sprite_image *glow, int side);
 static void free_lit(void);
@@ -240,6 +255,7 @@ int racer_objects_light(void) {
       }
     }
   }
+  if (charge_player()) return 1;
   __atomic_store_n(&art.lit_ready, 1, __ATOMIC_RELEASE);
   return 0;
 }
@@ -317,9 +333,27 @@ const struct racer_lamps *racer_objects_lamps(enum racer_object object) {
 
 const struct sprite_image *racer_objects_player(int lean, int light) {
   if (!art.ready) return NULL;
-  if (!lean) return lit_or(&art.lit_player[light], art.player, light);
-  const int step = abs(lean) < RACER_LEAN_STEPS ? abs(lean) : RACER_LEAN_STEPS;
-  return lit_or(&art.lit_leans[light][lean > 0][step - 1], art.leans[lean > 0][step - 1], light);
+  const int ready = __atomic_load_n(&art.lit_ready, __ATOMIC_ACQUIRE);
+  return player_pose(lean, ready ? light : RACER_DAY);
+}
+
+const struct sprite_image *racer_objects_charged_player(int lean, int light) {
+  if (!art.ready || !__atomic_load_n(&art.lit_ready, __ATOMIC_ACQUIRE)) {
+    return racer_objects_player(lean, light);
+  }
+  return &art.charged[light][kept_lean(lean) + RACER_LEAN_STEPS];
+}
+
+static const struct sprite_image *player_pose(int lean, int light) {
+  const int kept = kept_lean(lean);
+  if (!kept) return light ? &art.lit_player[light] : art.player;
+  const int step = abs(kept) - 1;
+  return light ? &art.lit_leans[light][kept > 0][step] : art.leans[kept > 0][step];
+}
+
+static int kept_lean(int lean) {
+  return lean < -RACER_LEAN_STEPS ? -RACER_LEAN_STEPS : lean > RACER_LEAN_STEPS ? RACER_LEAN_STEPS
+    : lean;
 }
 
 const struct sprite_image *racer_objects_flame(struct racer_flame flame) {
@@ -605,6 +639,75 @@ static int light_image(struct sprite_image *out, const struct sprite_image *from
   keep_lamps(out, from, lamps);
   if (rim) add_rim(out, from);
   return 0;
+}
+
+static int charge_player(void) {
+  for (int pose = 0; pose < CHARGED_POSES; pose++) {
+    const struct sprite_image *day = player_pose(pose - RACER_LEAN_STEPS, RACER_DAY);
+    struct sprite_image charged;
+    int failed = charge_image(&charged, day);
+    for (int light = 0; light < RACER_LIGHTS && !failed; light++) {
+      struct sprite_image *out = &art.charged[light][pose];
+      const struct car_light *tone = &car_lights[light];
+      failed = sprite_image_shade(out, &charged, tone->colour, tone->share / 2);
+      if (!failed) keep_lamps(out, day, &player_lamps);
+    }
+    sprite_image_free(&charged);
+    if (failed) return 1;
+  }
+  return 0;
+}
+
+static int charge_image(struct sprite_image *out, const struct sprite_image *from) {
+  if (sprite_image_shade(out, from, CHARGE_COLOUR, CHARGE_SHARE)) return 1;
+  for (int y = 0; y < from->height; y++) {
+    for (int x = 0; x < from->width; x++) {
+      const size_t at = (size_t)y * (size_t)from->width + (size_t)x;
+      const uint32_t alpha = from->pixels[at] >> 24;
+      if (!alpha) continue;
+      const uint32_t painted = charged_paint(out->pixels[at]);
+      const int share = CHARGE_EDGE_SHARE * open_beside(from, x, y) / SPRITE_FULL_OPACITY;
+      const uint32_t edge = sprite_mix_colour(0x000000, CHARGE_EDGE, (int)alpha);
+      out->pixels[at] = (painted & SPRITE_OPAQUE) |
+        sprite_mix_colour(painted & 0x00ffffffU, edge, share);
+    }
+  }
+  return 0;
+}
+
+static uint32_t charged_paint(uint32_t pixel) {
+  const float red = (float)(pixel >> 16 & 0xffU);
+  const float green = (float)(pixel >> 8 & 0xffU);
+  const float blue = (float)(pixel & 0xffU);
+  if (red > green) return pixel;
+  const float high = fmaxf(green, blue);
+  const float cyan = red + (high - red) * CHARGE_GREEN;
+  const float mean = (red + cyan + high) / 3;
+  const uint32_t most = pixel >> 24;
+  return (pixel & SPRITE_OPAQUE) | vivid_channel(red, mean, most) << 16 |
+    vivid_channel(cyan, mean, most) << 8 | vivid_channel(high, mean, most);
+}
+
+static uint32_t vivid_channel(float value, float mean, uint32_t most) {
+  const float vivid = mean + (value - mean) * CHARGE_VIVID;
+  return (uint32_t)lroundf(fmaxf(0.0f, fminf((float)most, vivid)));
+}
+
+static int open_beside(const struct sprite_image *image, int x, int y) {
+  static const int ways[4][2] = {{0, -1}, {-1, 0}, {1, 0}, {0, 1}};
+  int open = 0;
+  for (int i = 0; i < 4; i++) {
+    for (int reach = 1; reach <= RIM_DEPTH; reach++) {
+      const int column = x + ways[i][0] * reach;
+      const int row = y + ways[i][1] * reach;
+      const int outside = column < 0 || row < 0 || column >= image->width || row >= image->height;
+      const uint32_t alpha = outside ? 0 : image->pixels[(size_t)row * (size_t)image->width +
+        (size_t)column] >> 24;
+      const int weight = (int)(SPRITE_FULL_OPACITY - alpha) * (RIM_DEPTH + 1 - reach) / RIM_DEPTH;
+      open = weight > open ? weight : open;
+    }
+  }
+  return open;
 }
 
 static void add_rim(struct sprite_image *image, const struct sprite_image *from) {

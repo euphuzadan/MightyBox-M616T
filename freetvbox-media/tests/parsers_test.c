@@ -117,6 +117,35 @@ static void test_addresses(void) {
   expect_text("a small scheme", "https://Example.com/A b", address);
 }
 
+static void test_same_site(void) {
+  static const char base[] = "https://a.example:8443/live/x.m3u8?t=1";
+  static const char *const same[] = {"https://a.example:8443/part.ts", "https://A.example:8443",
+    "https://a.example:8443?x"};
+  static const char *const other[] = {"http://a.example:8443/x", "https://a.example/x",
+    "https://a.example:84430/x", "https://a.example.b:8443/x", "https://u@a.example:8443/x", ""};
+  for (size_t i = 0; i < sizeof same / sizeof same[0]; i++) {
+    expect(same[i], web_address_same_site(base, same[i]));
+  }
+  for (size_t i = 0; i < sizeof other / sizeof other[0]; i++) {
+    expect(other[i], !web_address_same_site(base, other[i]));
+  }
+  expect("a longer host", !web_address_same_site("https://a.example/x", "https://a.example.b/x"));
+}
+
+static void test_expiry(void) {
+  static const char *const passed[] = {"http://a/x?expires=1000000000", "http://a/x?b=1&Exp=1000000000",
+    "http://a/exp=1000000000~hmac=1/x.m3u8", "http://a/x?token=st=1~exp=1000000000~acl=*"};
+  static const char *const good[] = {"http://a/x", "http://a/x?expires=1000000002", "http://a/x?expires=",
+    "http://a/x?expires=3600", "http://a/x?expires=10000000000", "http://a/x?myexp=1000000000",
+    "http://a/x?expires", "http://a/"};
+  for (size_t i = 0; i < sizeof passed / sizeof passed[0]; i++) {
+    expect(passed[i], web_address_expired(passed[i], 1000000001));
+  }
+  for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+    expect(good[i], !web_address_expired(good[i], 1000000001));
+  }
+}
+
 static void *answer(void *argument) {
   const struct answers *answers = argument;
   struct fetch_request request;
@@ -319,6 +348,8 @@ int main(void) {
   test_titles();
   test_cut_letters();
   test_addresses();
+  test_same_site();
+  test_expiry();
   test_home_answers();
   test_film_with_subtitles();
   test_ways_to_list_subtitles();

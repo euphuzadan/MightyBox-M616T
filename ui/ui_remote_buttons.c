@@ -129,8 +129,9 @@ void ui_remote_buttons_create(const struct ui_button_pages *pages) {
   }
   channel_list = ui_settings_list(pages->channels, UI_BUTTON_CHANNEL_PAGE_ROWS);
   channel_note = ui_settings_note_create(pages->channels, UI_BUTTON_CHANNEL_PAGE_ROWS);
-  ui_set_wrapped_text(ui_settings_question_create(pages->remove), remove_lead);
-  lv_obj_t *remove_list = ui_settings_question_list(pages->remove);
+  lv_obj_t *question = ui_settings_question_create(pages->remove);
+  ui_set_wrapped_text(question, remove_lead);
+  lv_obj_t *remove_list = ui_settings_question_list(pages->remove, question);
   for (int i = 0; i < REMOVE_ROWS; i++) {
     remove_rows[i] = ui_settings_row_create(remove_list, remove_titles[i]);
   }

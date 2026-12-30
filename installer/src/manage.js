@@ -27,7 +27,7 @@ import {readSignalReport} from './signal-report.js'
 import {runLibraryCheck} from './library-check.js'
 import {requireSameBox} from './same-box.js'
 import {installedVersionCommand, versionIn} from './silent-box.js'
-import {processLines} from './log-lines.js'
+import {processLines, withoutDeviceNames} from './log-lines.js'
 import {READABLE, withReportDrive} from './report-drive.js'
 import {canGoBackToFetch} from './fetch-return.js'
 import {isEraseAgreed} from './drive-words.js'
@@ -117,13 +117,11 @@ const START_LOGS = ['freetvboxd.log', 'freetvboxd.previous.log', 'freetvboxd.old
 const START_LINES = 'FREETVBOXD (BOARD_INIT|PLAYER_START|DISPLAY_START|FRONTEND_INIT|TUNER|READY|VSYNC|OUTPUT|' +
   'CEC|STANDBY|POWER|UPDATE|HEALTH|WATCHDOG|RESTART|CRASH|UI (LAYER|SCREEN|FRAMEBUFFER|SAVED_LISTS))'
 
-const DEVICE_NAME = /(OPCODE=47 OPERANDS=)[0-9a-f ]+/g
-
 const startLogs = async ({read}) => {
   const starts = {}
   for (const name of START_LOGS) {
     const output = await read(`grep -aE '${START_LINES}' ${box.DATA_DIR}/${name} 2>/dev/null | head -120`)
-    if (output) starts[name] = output.replace(DEVICE_NAME, '$1…')
+    if (output) starts[name] = withoutDeviceNames(output)
   }
   return starts
 }

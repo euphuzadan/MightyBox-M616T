@@ -455,7 +455,8 @@ static void test_a_lookup_ends_for_a_newer_wish(void) {
   box.lookup_fails = 0;
 }
 
-int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t **module) {
+int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t bandwidth_mhz, uint32_t **module) {
+  (void)bandwidth_mhz;
   static word settings[32];
   (void)frequency_hz;
   *module = settings;

@@ -98,7 +98,7 @@ static void test_no_free_tuner(void) {
 
 static void compare(struct channel_scan_mux *muxes, int count) {
   static const struct channel_scan_compare_hooks hooks = {
-    bandwidth_of, errors_last_hour, stopped, progress,
+    bandwidth_of, errors_last_hour, errors_last_hour, stopped, progress,
   };
   if (!sample_ms) sample_ms = SAMPLE_MS;
   channel_scan_compare(&hooks, muxes, count);

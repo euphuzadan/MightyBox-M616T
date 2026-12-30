@@ -43,6 +43,7 @@
   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'\r\n" \
   "Cache-Control: no-cache\r\n"
 
+#define KEY_NAME_BYTES 32
 #define FONT_CACHE_HEADER "Cache-Control: max-age=31536000, immutable\r\n"
 
 struct key_route {
@@ -102,7 +103,8 @@ static int delete_recording(int client, const struct http_request *request, cons
   const char *rest);
 static int deletes_for_good(int *known);
 static int restore_recording(int client, const char *rest);
-static int send_key(int client, const char *name);
+static int send_key(int client, const char *path);
+static int key_press_known(const char *press);
 static int reply_screen(int client);
 static int forget_device(int client, const char *token);
 static int reply_developer(int client);
@@ -314,6 +316,7 @@ static int route_control(int client, const struct http_request *request) {
   }
   if (is(request, "POST", API_PREFIX "restart")) return control_api_restart(client);
   if (is(request, "POST", API_PREFIX "guide/update")) return control_api_update_guide(client);
+  if (is(request, "GET", API_PREFIX "channels/scan")) return control_api_channel_scan(client);
   if (is(request, "GET", API_PREFIX "signal")) return control_api_signal(client);
   if (is(request, "POST", API_PREFIX "status/check")) return control_api_check_status(client);
   if (is(request, "GET", API_PREFIX "internet-speed")) {
@@ -574,8 +577,15 @@ static int reply_recording_locked(int client, const char *rest) {
   return control_api_recording_locked(client, uuid);
 }
 
-static int send_key(int client, const char *name) {
-  char freetvboxd_path[32] = "";
+static int send_key(int client, const char *path) {
+  char name[KEY_NAME_BYTES];
+  snprintf(name, sizeof name, "%.*s", (int)strcspn(path, "/"), path);
+  const char *press = strchr(path, '/');
+  if (!key_press_known(press)) {
+    http_reply_error(client, 404, "Unknown key");
+    return 404;
+  }
+  char freetvboxd_path[KEY_NAME_BYTES + 32] = "";
   for (size_t i = 0; i < KEY_ROUTE_COUNT; i++) {
     if (!strcmp(key_routes[i].name, name)) {
       snprintf(freetvboxd_path, sizeof freetvboxd_path, "%s", key_routes[i].freetvboxd_path);
@@ -587,6 +597,10 @@ static int send_key(int client, const char *name) {
   if (!freetvboxd_path[0]) {
     http_reply_error(client, 404, "Unknown key");
     return 404;
+  }
+  if (press) {
+    const size_t used = strlen(freetvboxd_path);
+    snprintf(freetvboxd_path + used, sizeof freetvboxd_path - used, "%s", press);
   }
   struct upstream_response sent;
   if (upstream_get(&settings.freetvboxd, freetvboxd_path, &sent)) {
@@ -615,6 +629,10 @@ static int send_key(int client, const char *name) {
   snprintf(json, sizeof json, "{\"sent\":\"%s\"}\n", name);
   http_reply_json(client, 200, json);
   return 200;
+}
+
+static int key_press_known(const char *press) {
+  return !press || !strcmp(press, "/tap") || !strcmp(press, "/held");
 }
 
 static int reply_screen(int client) {

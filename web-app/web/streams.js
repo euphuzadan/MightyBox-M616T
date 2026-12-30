@@ -14,13 +14,14 @@ const LOGO_WIDTH = 256
 const LOGO_HEIGHT = 144
 const LIST_FULL = 'The list is full. Delete a stream first.'
 const BUSY = 429
-const NOT_USABLE = 400
 const NEEDS_PIN = 403
 const PIN_WAIT_SECONDS = 60
 const BUSY_WAIT_MS = 2000
 const PLAIN_WORDS = new Set(['fm', 'am', 'radio', 'tv', 'community', 'live', 'the', 'online',
   'digital', 'channel', 'station'])
 const TONES = ['', 'blue', 'orange', 'yellow']
+const NOT_ADDABLE = new Set(['address_refused', 'address_too_long'])
+const NOT_CHECKED = 'Not checked'
 
 export const streamsStore = reactive({list: [], loaded: false, limit: 100, problem: ''})
 export const addStore = reactive({address: '', checking: false, result: null, problem: '',
@@ -54,29 +55,10 @@ export const stateText = ({state, checked_at: checked, silent_since: since}, clo
   return `Not playing since ${day === 'Today' ? '' : `${day} `}${timeText(since, clock)}`
 }
 
-export const lastCheckText = ({state, checked_at: checked, refusal, codec, radio}, clock) => {
+export const lastCheckText = ({state, checked_at: checked, reason_short: reason}, clock) => {
   if (!checked) return 'Not checked yet'
-  const result = state === 'plays' ? 'Plays' : shortRefusal({refusal, codec, radio})
+  const result = state === 'plays' ? 'Plays' : reason
   return `${result} · ${timeText(checked, clock)}`
-}
-
-export const refusalText = ({refusal, codec}) => {
-  if (refusal === 'web_page') {
-    return "It opens a web page, not a stream. On the station's website, find the link for " +
-      'other players. It often ends in `.mp3`, `.aac` or `.m3u8`.'
-  }
-  if (refusal === 'no_response') return 'There is no response from this address.'
-  if (refusal === 'address_refused') {
-    return 'It leads to a device at home. Use an address on the internet.'
-  }
-  return `The box can't play this kind of stream${codec ? ` (${codec.toUpperCase()})` : ''}.`
-}
-
-export const shortRefusal = ({refusal, radio}) => {
-  if (refusal === 'no_response') return 'No response'
-  if (refusal === 'web_page') return 'Opens a web page'
-  if (refusal === 'address_refused') return 'Address at home'
-  return `This kind of ${radio ? 'sound' : 'video'} can't play`
 }
 
 export const initialsOf = (name) => {
@@ -150,7 +132,7 @@ export const openPlaylist = ({title, text}) => {
   const run = playlistStore.run + 1
   const known = new Set(streamsStore.list.map(({address}) => plainAddress(address)))
   Object.assign(playlistStore, {title, total, run, busy: false,
-    items: streams.map((stream) => ({...stream, chosen: false, refusal: '',
+    items: streams.map((stream) => ({...stream, chosen: false, refusal: '', reason: '',
       state: known.has(plainAddress(stream.address)) ? 'known' : 'checking'}))})
   location.hash = `${STREAMS_PAGE}/playlist`
   checkPlaylist(run)
@@ -162,13 +144,13 @@ export const stopPlaylist = () => {
   playlistStore.items = []
 }
 
-export const canAdd = ({state, refusal}) => state !== 'known' && refusal !== 'address_refused'
+export const canAdd = ({state, refusal}) => state !== 'known' && !NOT_ADDABLE.has(refusal)
 
-export const itemText = ({state, refusal, radio}) => {
+export const itemText = ({state, reason, radio}) => {
   if (state === 'checking') return 'Checking'
   const kind = radio ? 'Radio' : 'TV'
   if (state === 'known') return `${kind} · Already added`
-  return `${kind} · ${state === 'plays' ? 'Plays' : shortRefusal({refusal, radio})}`
+  return `${kind} · ${state === 'plays' ? 'Plays' : reason}`
 }
 
 export const addChosen = async () => {
@@ -286,11 +268,12 @@ const checkPlaylist = async (run) => {
 
 const checkItem = async (item, stillWanted) => {
   const result = await checkOne(item.address, stillWanted)
-    .catch(({status}) => ({plays: false,
-      refusal: status === NOT_USABLE ? 'address_refused' : 'no_response'}))
+    .catch(({data}) => ({plays: false, refusal: data?.refusal ?? '',
+      reason_short: data?.reason_short ?? NOT_CHECKED}))
   if (!stillWanted()) return
   Object.assign(item, {state: result.plays ? 'plays' : 'silent', chosen: result.plays,
-    refusal: result.refusal, radio: result.kind ? result.kind === 'radio' : item.radio})
+    refusal: result.refusal, reason: result.reason_short,
+    radio: result.kind ? result.kind === 'radio' : item.radio})
 }
 
 const checkOne = async (address, stillWanted = () => true) => {

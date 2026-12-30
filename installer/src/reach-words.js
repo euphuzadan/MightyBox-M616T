@@ -201,6 +201,8 @@ const FAILURES = {
     advice: 'Switch the box off and on at the wall. Then type the new address from the TV.'}),
   'asks-password': ({host}) => ({message: `${exact(host)} asks for a password.`,
     advice: 'A box in Service Mode doesn\'t. Check the address on the TV, then try again.'}),
+  'not-fetch': ({host}) => ({message: `${exact(host)} isn't a Fetch box.`,
+    advice: 'Nothing was changed on it. Check the address on the TV, then try again.'}),
   'other-network': () => ({message: 'The box is on a different network.',
     advice: 'Connect the box and this computer to the same router, then try again.'}),
   'too-slow': () => ({message: 'The box stopped answering.',

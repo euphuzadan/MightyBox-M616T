@@ -71,7 +71,7 @@ static enum own_stream_check_answer run(const char *address, struct own_stream_f
   if (unread) {
     memset(facts, 0, sizeof *facts);
     facts->kind = OWN_STREAM_KIND_UNKNOWN;
-    memcpy(facts->refusal, "no_response", sizeof "no_response");
+    memcpy(facts->refusal, "unreadable", sizeof "unreadable");
   }
   if (facts->refusal[0]) printf("FREETVBOXD OWN_STREAM CHECK REFUSAL=%s\n", facts->refusal);
   if (!named && !strcmp(facts->refusal, "unreadable")) *playlist = read_playlist(address);

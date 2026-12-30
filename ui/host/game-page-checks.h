@@ -83,7 +83,7 @@ static void open_tuner_page(void) {
 }
 
 static void open_resolution_page(void) {
-  ui_resolution_confirm_show("720p", 15);
+  ui_resolution_confirm_show("1080p", "720p", 15);
 }
 
 static void open_rate_page(void) {

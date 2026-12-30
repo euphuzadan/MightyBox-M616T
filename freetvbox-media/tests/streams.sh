@@ -1,18 +1,4 @@
-far=http://$PUBLIC:8098
-near=http://$SERVER:8098
-for setting in all eth0; do echo 0 > /proc/sys/net/ipv6/conf/$setting/disable_ipv6; done
-echo 0 > /proc/sys/net/ipv6/conf/eth0/accept_dad
-echo 0 > /proc/sys/net/ipv4/tcp_fastopen
-ip route add $PUBLIC/32 dev eth0
-ip -6 addr add $OWN6/64 dev eth0
-ip -6 route add $PUBLIC6/128 dev eth0
-ip -6 route add $HOME6/128 dev eth0
-cp $network/etc/resolv.conf $out/resolv.conf
-echo "nameserver $SERVER" > $network/etc/resolv.conf
-public() { address "$@" --public-only 1; }
-hits() { wget -q -O - $near/hits; }
-number=0
-until hits > /dev/null 2>&1 || [ $number -ge 30 ]; do number=$((number + 1)); sleep 1; done
+. /v/freetvbox-media/tests/stream-network.sh
 
 has "a public address plays" '"kind":"music","plays":true' "$(public probe --address $far/file/song.mp3)"
 has "a public name plays" '"plays":true' "$(public probe --address http://public.test:8098/file/song.mp3)"
@@ -42,7 +28,7 @@ for bad in $near/file/song.mp3 "http://$OWN:8098/" http://127.0.0.1:8098/ "http:
   $far/child-private.m3u8 $far/segment-private.m3u8 $far/segment-redirect.m3u8; do
   has "public only refuses $bad" '"plays":false,"refusal":"address_refused"' "$(public probe --address "$bad")"
 done
-has "a private key address" '"plays":false' "$(public probe --address $far/key-private.m3u8)"
+has "a private key address" '"plays":false,"refusal":"address_refused"' "$(public probe --address $far/key-private.m3u8)"
 has "files and listeners in a playlist" '"plays":false' "$(public probe --address $far/segment-file.m3u8)"
 has "both limits count" address_refused "$(public probe --address $far/file/song.mp3 --only-host $SERVER)"
 number=0
@@ -55,11 +41,15 @@ has "a name that changes reaches the public address" "$PUBLIC/file/song.mp3" "$s
 expect "nothing at home was asked" "" "$(echo "$seen" | tr ' ' '\n' | grep -v "^$PUBLIC/" | grep -v dns-over-tcp)"
 
 expect "a port that nobody serves" 1 "$(public probe --address http://$PUBLIC:9/ | grep -c '"refusal":"no_response"')"
-for bad in $far/nothing $far/broken http://nobody.test/ "$far/to?/broken" $far/loop-a https://$PUBLIC:8098/; do
-  has "no response from $bad" '"plays":false,"refusal":"no_response"' "$(public probe --address "$bad")"
-done
-has "a silent server" '"refusal":"no_response"' "$(public probe --address $far/silent)"
-has "a server that drips" '"refusal":"no_response"' "$(public probe --address $far/drip)"
+refusal_of() { has "$2 from $1" '"plays":false,"refusal":"'"$2"'"' "$(public probe --address "$1")"; }
+refusal_of $far/nothing not_found
+refusal_of $far/broken site_error
+refusal_of "$far/to?/broken" site_error
+refusal_of $far/loop-a too_many_redirects
+refusal_of http://nobody.test/ no_response
+refusal_of https://$PUBLIC:8098/ no_response
+has "a silent server" '"refusal":"timeout"' "$(public probe --address $far/silent)"
+has "a server that drips" '"refusal":"timeout"' "$(public probe --address $far/drip)"
 has "a web page" '"refusal":"web_page"' "$(public probe --address $far/page)"
 has "a file that is no media" '"refusal":"unreadable"' "$(public probe --address $far/file/noise.mkv)"
 has "a video codec that the box refuses" '"refusal":"video_codec"' "$(public probe --address $far/file/vp9.webm)"

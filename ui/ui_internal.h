@@ -17,6 +17,15 @@
 #define CONTENT_Y ui_px(130)
 #define CONTENT_WIDTH (SCREEN_WIDTH - CONTENT_X - SCREEN_PAD)
 #define CONTENT_HEIGHT (SCREEN_HEIGHT - CONTENT_Y - SCREEN_PAD)
+#define LIST_ROW_HEIGHT ui_px(60)
+#define LIST_SCREEN_ROWS 8
+#define LIST_ROW_GAP \
+  ((CONTENT_HEIGHT - LIST_SCREEN_ROWS * LIST_ROW_HEIGHT) / (LIST_SCREEN_ROWS - 1))
+#define LIST_ROW_STEP (LIST_ROW_HEIGHT + LIST_ROW_GAP)
+#define LIST_ROWS_HEIGHT(count) ((count) * LIST_ROW_STEP - LIST_ROW_GAP)
+#define LIST_NAME_TOP ui_px(7)
+#define LIST_DETAIL_TOP ui_px(32)
+#define LIST_HEADING_TOP ui_px(27)
 #define GAP ui_px(16)
 #define CARD_RADIUS ui_px(16)
 #define MODAL_TINT_OPA LV_OPA_80
@@ -27,6 +36,10 @@
 #define UI_WATCHLIST_NAME "Watchlist"
 #endif
 #define ROW_INSET ui_px(4)
+#define MENU_PANEL_WIDTH ui_px(902)
+#define MENU_PANEL_HEIGHT ui_px(508)
+#define MENU_PANEL_CORNER ui_px(18)
+#define COLOUR_MENU_FRAME 0x3a4a59
 #define RING_ROOM ui_px(8)
 #define ROW_SPAN (CONTENT_WIDTH - 2 * ROW_INSET)
 #define ROW_RADIUS ui_px(12)
@@ -51,6 +64,8 @@
 #define UI_RAIL_HINT_STEP ui_px(42)
 #define ALL_CHANNELS_HINT "To see every channel, go to Settings › Channels"
 #define ALL_HIDDEN_HINT "To show them, go to Settings › Channels"
+#define NO_TV_CHANNELS_HINT "For TV, connect an aerial, then scan for channels. Games, your own videos and streams work without one."
+#define UI_RECORDINGS_WAIT "To bring in your recordings, open the installer on your computer."
 #define ALL_STATIONS_HIDDEN_HINT "To show them, go to Settings › Channels › Hide channels"
 
 #define COLOUR_BG 0x0b1117
@@ -187,6 +202,7 @@ struct ui_radio_view {
   char name[UI_LONG_TEXT * 2];
   char title[UI_LONG_TEXT * 2];
   char next[UI_LONG_TEXT * 2];
+  int next_is_reason;
   int64_t start;
   int64_t stop;
   const lv_image_dsc_t *logo;
@@ -274,6 +290,7 @@ void ui_welcome_page_create(lv_obj_t *screen);
 void ui_welcome_page_cover(int covered);
 int ui_welcome_page_handle_key(enum ui_key key);
 lv_obj_t *ui_modal_tint(lv_obj_t *parent);
+lv_obj_t *ui_menu_frame(lv_obj_t *parent, int height);
 lv_obj_t *ui_text(lv_obj_t *parent, const lv_font_t *font, uint32_t colour, const char *value);
 void ui_set_wrapped_text(lv_obj_t *label, const char *text);
 void ui_set_balanced_text(lv_obj_t *label, const char *text, int max_width);
@@ -318,6 +335,7 @@ void ui_weak_channels_hints(lv_obj_t *bar);
 void ui_spinner_show(lv_obj_t *spinner, int visible);
 void ui_style_row(lv_obj_t *row, int focused);
 int ui_capital_top(const lv_font_t *font);
+int ui_capital_height(const lv_font_t *font);
 int ui_capital_centre_offset(const lv_font_t *font);
 int ui_tab_label_pad_top(void);
 lv_obj_t *ui_tab_track(lv_obj_t *parent, int count, lv_obj_t **boxes, lv_obj_t **labels);
@@ -385,6 +403,10 @@ int ui_game_intro_art_opa(void);
 int ui_game_intro_takes_ok(void);
 int ui_game_intro_try_ok(void);
 int ui_game_intro_animating(void);
+int ui_game_intro_entering(void);
+int ui_game_intro_title_top(void);
+int ui_games_refresh(uint32_t *count);
+void ui_games_note_stage(const char *stage);
 int ui_game_intro_sprite_opa(int sprite);
 int ui_game_intro_prompt_opa(void);
 int ui_games_intro_open(void);
@@ -430,6 +452,7 @@ void ui_settings_show_radio_menu(int shown);
 void ui_settings_refresh_kids(void);
 void ui_settings_set_menu_sounds(int enabled);
 void ui_settings_set_network_symbol_always(int always);
+void ui_settings_set_pip_focus_border(int shown);
 void ui_settings_set_play_next_episode(int enabled);
 void ui_settings_set_hide_scroll_bars(int hide);
 void ui_settings_set_scroll_bar_inset(int design_px);
@@ -466,6 +489,28 @@ void ui_games_clear_progress(const struct ui_game_file *file);
 void ui_games_build_add_steps(lv_obj_t *parent);
 void ui_settings_refresh_games(void);
 void ui_settings_refresh_status(void);
+int ui_settings_channel_scan_running(void);
+const char *ui_settings_channel_scan_words(void);
+struct ui_scan_result {
+  char title[UI_TEXT];
+  char detail[3 * UI_LONG_TEXT];
+};
+void ui_settings_scan_result(struct ui_scan_result *result);
+int ui_settings_on_scan_page(void);
+lv_obj_t *ui_channel_scan_panel(lv_obj_t *parent, int height);
+void ui_channel_scan_panel_show(lv_obj_t *panel);
+void ui_channel_scan_panel_hide(lv_obj_t *panel);
+int ui_settings_scan_needs_pin(void);
+void ui_channel_wait_show(lv_obj_t *empty);
+void ui_channel_wait_show_above_rows(lv_obj_t *empty);
+int ui_first_guide_due(void);
+int ui_channel_scan_stoppable(void);
+void ui_channel_scan_start(void);
+void ui_channel_scan_ask_to_stop(void);
+void ui_channel_scan_refresh_question(void);
+void ui_channel_scan_note_end(void);
+void ui_channel_wait_hide(lv_obj_t *empty);
+int ui_first_channels_arriving(void);
 lv_obj_t *ui_game_icon_create(lv_obj_t *parent, int size);
 void ui_game_icon_set(lv_obj_t *icon, enum ui_game_icon kind, int lit);
 
@@ -512,14 +557,20 @@ void ui_own_streams_set_totals(int radio, int tv);
 const char *ui_own_streams_summary(void);
 const char *ui_own_streams_group_summary(void);
 void ui_stream_silent_build(lv_obj_t *screen);
-void ui_stream_silent_show(const char *name, int details);
+void ui_stream_silent_show(const char *name, const char *check, int details);
 int ui_stream_silent_showing(void);
 const lv_image_dsc_t *ui_globe_mask(int size);
 const char *ui_web_app_address(void);
 lv_obj_t *ui_web_text_create(lv_obj_t *parent, const lv_font_t *font, uint32_t colour, int width);
 void ui_web_text_set(lv_obj_t *flow, const char *text);
 void ui_web_text_refresh(void);
-int ui_qr_modules(size_t length);
+struct ui_qr_size {
+  int largest_box;
+  int quiet_modules;
+};
+lv_obj_t *ui_qr_create(lv_obj_t *parent);
+int ui_qr_set(lv_obj_t *box, const char *link, const struct ui_qr_size *size);
+lv_obj_t *ui_qr_code(lv_obj_t *box);
 
 lv_obj_t *ui_list_create(lv_obj_t *screen, const char *empty_title);
 void ui_programme_details_changed(void);
@@ -542,6 +593,10 @@ struct ui_page_spot {
 struct ui_page_spot ui_page_turn(struct ui_page_spot at, int count, int shown, int step);
 int ui_list_page(lv_obj_t *list, int row, int step);
 int ui_list_paged(lv_obj_t *list);
+lv_obj_t *ui_list_empty_text(lv_obj_t *list);
+void ui_list_show_ghosts(lv_obj_t *list, int first_slot);
+void ui_list_hide_ghosts(lv_obj_t *list);
+void ui_list_expect_details(int expected);
 void ui_list_set_empty_text(lv_obj_t *list, const char *title, const char *detail);
 void ui_list_focus(lv_obj_t *list, int row, int focused);
 void ui_list_jump_to_row(lv_obj_t *list, int row);
@@ -595,8 +650,17 @@ struct ui_chip_pop {
 extern const uint32_t ui_brand_chip_colours[BRAND_CHIP_COUNT];
 struct ui_brand_chips ui_intro_chips(void);
 struct ui_chip_pop ui_intro_chip_pop(int local_ms);
-void ui_game_load_show(int (*done)(void), void (*ended)(void));
+struct ui_game_load {
+  int (*done)(void);
+  void (*painted)(void);
+  void (*chips_started)(void);
+  void (*ended)(void);
+  int blank_ms;
+};
+
+void ui_game_load_show(const struct ui_game_load *wanted);
 void ui_game_load_drop(void);
+void ui_game_load_end_if_blank(void);
 int ui_game_load_showing(void);
 int ui_page_over_game(void);
 void ui_end_waiting_tv(void);
@@ -802,7 +866,9 @@ void ui_set_pip_list_offer(const char *text);
 
 enum ui_pip_corner { UI_PIP_TOP_LEFT, UI_PIP_TOP_RIGHT, UI_PIP_BOTTOM_RIGHT, UI_PIP_BOTTOM_LEFT };
 enum ui_pip_frame { UI_PIP_FRAME_BARE, UI_PIP_FRAME_SHADOW, UI_PIP_FRAME_LIGHT, UI_PIP_FRAME_DARK };
-enum ui_pip_mark { UI_PIP_MARK_OUTLINE_SPEAKER, UI_PIP_MARK_OUTLINE, UI_PIP_MARK_SPEAKER_ALWAYS };
+enum ui_pip_mark {
+  UI_PIP_MARK_OUTLINE_SPEAKER, UI_PIP_MARK_OUTLINE, UI_PIP_MARK_SPEAKER, UI_PIP_MARK_SPEAKER_ALWAYS
+};
 
 struct ui_pip_view {
   int open;
@@ -835,6 +901,8 @@ void ui_pip_draw_around(lv_layer_t *layer, const lv_draw_rect_dsc_t *dsc, const 
 void ui_guide_focus(int focused);
 void ui_guide_set_clock(int64_t now, int clock_24_hour);
 void ui_guide_refilter(void);
+void ui_guide_refresh_empty(void);
+int ui_guide_waits_for_channels(void);
 int ui_watch_channel(int number);
 enum ui_start_over ui_start_over_offer(int channel_number, int64_t start, int64_t stop);
 int64_t ui_live_kept_since(void);
@@ -944,6 +1012,7 @@ int ui_settings_pin_asked(enum ui_place place);
 void ui_settings_refresh_lock(void);
 
 lv_obj_t *ui_settings_create(lv_obj_t *screen);
+lv_obj_t *ui_settings_panel(void);
 void ui_settings_open_place(enum ui_place place);
 int ui_settings_handle_key(enum ui_key key);
 void ui_settings_focus(int focused);
@@ -1030,6 +1099,7 @@ struct ui_confirm {
   const char *title;
   const char *detail;
   const char *action;
+  const char *keep;
   void (*confirmed)(void);
 };
 
@@ -1159,6 +1229,7 @@ lv_obj_t *ui_help_create(lv_obj_t *screen);
 void ui_update_create(lv_obj_t *screen);
 void ui_resolution_confirm_create(lv_obj_t *screen);
 int ui_resolution_confirm_handle_key(enum ui_key key);
+int ui_resolution_confirm_holds_keys(void);
 int ui_address_confirm_showing(void);
 void ui_address_answer(int keep);
 void ui_settings_answer_resolution(int keep);
@@ -1258,6 +1329,7 @@ int ui_scroll_hinted(lv_obj_t *scroller);
 void ui_scroll_hint_adopt(lv_obj_t *scroller);
 void ui_row_pool_create(struct ui_row_pool *pool, lv_obj_t *parent, int rows, int row_height,
   int gap);
+void ui_row_pool_resize(struct ui_row_pool *pool, int row_height, int gap);
 void ui_row_pool_place(struct ui_row_pool *pool, int x, int y, int width, int shown_rows);
 int ui_row_pool_slots(const struct ui_row_pool *pool);
 int ui_row_pool_slot_y(const struct ui_row_pool *pool, int slot);

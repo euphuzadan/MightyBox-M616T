@@ -8,16 +8,25 @@ const longestUnbrokenCode = 26
 
 export const sourceCards = (md) => {
   md.core.ruler.push('source-cards', (state) => {
-    const start = state.tokens.findIndex((token) => isMarker(token, firstMarker))
-    const end = state.tokens.findIndex((token) => isMarker(token, lastMarker))
-    if (start === -1 || end < start) return
     const html = (content) => Object.assign(new state.Token('html_block', '', 0), { content })
-    const cards = splitAtHeadings(state.tokens.slice(start + 1, end))
-      .flatMap((tokens) => cardTokens({ tokens, html, escapeHtml: md.utils.escapeHtml }))
-    state.tokens = state.tokens.toSpliced(
-      start, end - start + 1, html('<div class="source-cards">\n'), ...cards, html('</div>\n')
-    )
+    const { escapeHtml } = md.utils
+    state.tokens = withCards({ tokens: state.tokens, html, escapeHtml })
   })
+}
+
+const withCards = ({ tokens, html, escapeHtml }) => {
+  const start = tokens.findIndex((token) => isMarker(token, firstMarker))
+  const length = tokens.slice(start).findIndex((token) => isMarker(token, lastMarker))
+  if (start === -1 || length === -1) return tokens
+  const end = start + length
+  return [
+    ...tokens.slice(0, start),
+    html('<div class="source-cards">\n'),
+    ...splitAtHeadings(tokens.slice(start + 1, end))
+      .flatMap((card) => cardTokens({ tokens: card, html, escapeHtml })),
+    html('</div>\n'),
+    ...withCards({ tokens: tokens.slice(end + 1), html, escapeHtml })
+  ]
 }
 
 const cardTokens = ({ tokens, html, escapeHtml }) => {

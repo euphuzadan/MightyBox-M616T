@@ -9,6 +9,7 @@
 #define BT_PAD_NO_BATTERY (-1)
 #define BT_PAD_AXIS_CENTRE 128
 #define BT_PAD_DEAD_ZONE_PERCENT 15
+#define BT_PAD_STICK_BACK_PERCENT 12
 #define BT_HID_FIELD_LIMIT 48
 #define BT_HID_USAGE_LIMIT 16
 #define BT_SWITCH_VENDOR 0x057e
@@ -23,6 +24,8 @@
 #define BT_SWITCH_SUBCOMMAND_PLAYER_LIGHTS 0x30
 
 enum bt_pad_kind { BT_PAD_UNKNOWN, BT_PAD_SWITCH, BT_PAD_HID };
+
+enum bt_hid_family { BT_HID_PLAIN, BT_HID_ANDROID, BT_HID_XBOX_ONE, BT_HID_PLAYSTATION };
 
 enum bt_pad_button {
   BT_PAD_SOUTH, BT_PAD_EAST, BT_PAD_WEST, BT_PAD_NORTH,
@@ -45,9 +48,11 @@ struct bt_pad_state {
   enum bt_pad_kind kind;
   uint8_t report_id;
   uint32_t buttons;
+  uint32_t numbers;
   int hat;
   int has_axes;
   int axes[BT_PAD_AXES];
+  uint32_t stick_before;
   int battery;
 };
 
@@ -68,17 +73,20 @@ struct bt_hid_field {
 
 struct bt_hid_layout {
   int uses_report_ids;
+  enum bt_hid_family family;
   int field_count;
   struct bt_hid_field fields[BT_HID_FIELD_LIMIT];
 };
 
 int bt_pad_decode_switch(const uint8_t *report, size_t length, struct bt_pad_state *out);
 int bt_hid_layout_parse(const uint8_t *descriptor, size_t length, struct bt_hid_layout *out);
+const char *bt_hid_family_name(enum bt_hid_family family);
 int bt_pad_decode_hid(const struct bt_hid_layout *layout, const uint8_t *report, size_t length,
   struct bt_pad_state *out);
 int bt_pad_changed(const struct bt_pad_state *before, const struct bt_pad_state *after);
 uint32_t bt_pad_keys(const struct bt_pad_state *state);
 uint32_t bt_pad_held(const struct bt_pad_state *state);
+uint32_t bt_pad_stick(const struct bt_pad_state *state);
 const char *bt_pad_key_name(enum bt_pad_key key);
 void bt_pad_describe(const struct bt_pad_state *state, char *out, size_t size);
 size_t bt_switch_subcommand(uint8_t counter, uint8_t subcommand, const uint8_t *arguments,

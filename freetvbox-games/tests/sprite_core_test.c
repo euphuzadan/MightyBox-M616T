@@ -375,9 +375,9 @@ static void test_image_tint(void) {
 
 static void test_draw_scaled(void) {
   const char *test = "draw scaled";
-  uint32_t source[4 * 4];
-  for (int i = 0; i < 16; i++) source[i] = i % 2 ? 0xff0000ffU : 0x80800000U;
-  struct sprite_image image = {source, 4, 4, 0, NULL, NULL};
+  struct sprite_image image;
+  sprite_image_make(&image, 4, 4);
+  for (int i = 0; i < 16; i++) image.pixels[i] = i % 2 ? 0xff0000ffU : 0x80800000U;
   uint32_t blended[FRAME_SIDE * FRAME_SIDE];
   clear_frame();
   sprite_image_prepare(&image);
@@ -401,6 +401,7 @@ static void test_draw_scaled(void) {
   clear_frame();
   sprite_draw_scaled(&frame, &green, (struct sprite_area){0, 0, 2, 2}, 0);
   expect(at(0, 0) == BACKGROUND, test, "opacity 0 draws nothing");
+  sprite_image_free(&image);
 }
 
 static void test_image_shade(void) {

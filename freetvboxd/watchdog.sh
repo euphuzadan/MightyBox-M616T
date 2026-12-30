@@ -101,6 +101,11 @@ supervise() {
     [ $name = freetvboxd ] && stop_chip_watchdog
     stopping && { note "$name exited with $code while stopping"; break; }
     ran=$(($(uptime_seconds) - started))
+    if [ $hung = 0 ] && stopped_for_clock_change $name $code $started; then
+      note "$name exited with $code after ${ran}s; restarted after a clock change"
+      sleep $first_delay
+      continue
+    fi
     crashes=$((crashes + 1))
     echo $crashes > $run/$name.crashes
     [ $ran -ge $steady_seconds ] && delay=$first_delay
@@ -296,10 +301,16 @@ end_left_over_trial() {
 }
 
 restarting_after_clock_change() {
-  [ $1 = tvheadend ] || return 1
-  local marked=$(cat $run/tvheadend.clock-restart 2>/dev/null)
-  case "$marked" in ''|*[!0-9]*) return 1 ;; esac
-  [ $(($(uptime_seconds) - marked)) -lt $clock_restart_seconds ]
+  [ $1 = tvheadend ] && [ -f $run/tvheadend.clock-restart ] || return 1
+  local marked=$(number_in $run/tvheadend.clock-restart)
+  [ $marked -gt 0 ] && [ $(($(uptime_seconds) - marked)) -lt $clock_restart_seconds ]
+}
+
+stopped_for_clock_change() {
+  local name=$1 code=$2 started=$3
+  [ $code = 0 ] || [ $code = 143 ] || return 1
+  restarting_after_clock_change $name &&
+    [ $(number_in $run/tvheadend.clock-restart) -ge $started ]
 }
 
 hang_kill_off() { [ $1 = freetvboxd ] && [ "$freetvboxd_hang_kill" != 1 ]; }

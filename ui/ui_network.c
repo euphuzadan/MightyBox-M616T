@@ -19,7 +19,9 @@
 #define CONTACT_GAP ui_px(1)
 #define CONTACT_HEIGHT ui_px(4)
 #define CONTACT_BOTTOM ui_px(14)
-#define ICON_LIT COLOUR_TEXT_4
+#define ICON_LIT COLOUR_TEXT_2
+#define SOCKET_COLOUR COLOUR_TEXT_4
+#define ADDRESS_COLOUR COLOUR_TEXT_4
 #define ICON_UNLIT COLOUR_SURFACE_3
 #define ADDRESS_FONT_PX ui_px(16)
 #define ADDRESS_GAP ui_px(10)
@@ -98,7 +100,7 @@ lv_obj_t *ui_network_address_label(void) {
 
 static void build_address(lv_obj_t *parent) {
   address_font = lv_tiny_ttf_create_data(figtree_medium, figtree_medium_size, ADDRESS_FONT_PX);
-  address = ui_text(parent, address_font, ICON_LIT, "");
+  address = ui_text(parent, address_font, ADDRESS_COLOUR, "");
   lv_obj_set_style_opa(address, LV_OPA_TRANSP, 0);
 }
 
@@ -204,12 +206,12 @@ static void build_socket(void) {
   const int span = CONTACT_COUNT * CONTACT_WIDTH + (CONTACT_COUNT - 1) * CONTACT_GAP;
   for (int i = 0; i < CONTACT_COUNT; i++) {
     block(network_socket, (SOCKET_WIDTH - span) / 2 + i * (CONTACT_WIDTH + CONTACT_GAP),
-      CONTACT_BOTTOM - CONTACT_HEIGHT, CONTACT_WIDTH, CONTACT_HEIGHT, ICON_LIT, 0);
+      CONTACT_BOTTOM - CONTACT_HEIGHT, CONTACT_WIDTH, CONTACT_HEIGHT, SOCKET_COLOUR, 0);
   }
 }
 
 static void socket_line(int x, int y, int width, int height) {
-  block(network_socket, x, y, width, height, ICON_LIT, BAR_RADIUS);
+  block(network_socket, x, y, width, height, SOCKET_COLOUR, BAR_RADIUS);
 }
 
 static lv_obj_t *block(lv_obj_t *parent, int x, int y, int width, int height, uint32_t colour,

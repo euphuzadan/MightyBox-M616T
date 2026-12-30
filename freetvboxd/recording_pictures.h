@@ -13,6 +13,7 @@ struct recording_pictures_hooks {
 int recording_pictures_start(const struct recording_pictures_hooks *hooks);
 void recording_pictures_watch(const struct ui_recording *recording, unsigned start_ms);
 void recording_pictures_leave(void);
+int recording_pictures_making_for_watched(void);
 void recording_pictures_release(const char *recording_path);
 void recording_pictures_forget(const char *recording_path);
 

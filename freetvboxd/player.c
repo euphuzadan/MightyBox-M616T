@@ -23,6 +23,8 @@
 #include "nexus_sizes.h"
 #include "own_stream_player.h"
 #include "picture_shape.h"
+#include "picture_motion.h"
+#include "picture_rescue.h"
 #include "pip_rules.h"
 #include "playback_tempo.h"
 #include "settings.h"
@@ -78,6 +80,13 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define VIDEO_STATUS_HEIGHT 2
 #define VIDEO_STATUS_FRAME_RATE 8
 #define VIDEO_STATUS_PTS 19
+#ifndef PICTURE_STUCK_SWITCH
+#define PICTURE_STUCK_SWITCH "/tmp/freetvbox-picture-stuck"
+#endif
+#define VIDEO_STATUS_FIFO_USED 23
+#define VIDEO_STATUS_FIFO_SIZE 24
+#define AUDIO_STATUS_FRAMES 4
+#define PICTURE_STILL_NOTE_MS 4000
 #define AVSYNC_MODE 0
 #define DECODER_STATUS_WORDS 1024
 #define VOUT_AUDIO_A 5
@@ -119,6 +128,8 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define FIRST_PICTURE_WAIT_MS 3000
 #define PRESS_WAIT_MS 1000
 #define PICTURE_POLL_MS 20
+#define PIP_COVER_POLL_MS 5
+#define PIP_COVER_WAIT_MS 200
 #define FILM_START_POLL_MS 100
 #define FILM_PICTURE_LIMIT_MS 30000
 #define MOTION_WAIT_MS 1500
@@ -144,6 +155,9 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define PIP_QUEUE_LIMIT 16
 #define PIP_SOUND_RESTART_LIMIT 3
 #define PIP_SOUND_RESTART_WINDOW_MS 60000
+#define PIP_HEALTH_MS 60000
+#define PIP_STILL_NOTE_MS 3000
+#define PIP_FROZEN_TEXT "Picture in picture closed because the picture stopped"
 #define PIP_NO_TUNER_TEXT "No tuner is free for that channel"
 #define PIP_UNAVAILABLE_TEXT "Picture in picture isn't available"
 #define PIP_CHANNEL_REFUSED_TEXT "This channel can't play in picture in picture"
@@ -260,6 +274,12 @@ struct pip_state {
   struct pip_picture pictures[PIP_PICTURES];
 };
 
+struct big_return {
+  int watched;
+  int retuned;
+  struct picture_motion motion;
+};
+
 struct live_return {
   int waiting;
   word old_pts;
@@ -338,6 +358,17 @@ static struct pip_command pip_queue[PIP_QUEUE_LIMIT];
 static int pip_queued;
 static unsigned pip_sent;
 static struct pip_state pip = {.corner = PIP_TOP_RIGHT};
+static struct picture_motion tile_motions[PIP_PICTURES];
+static int64_t pip_health_due_ms;
+static int pip_still_noted;
+static struct pip_arrival arrivals[PIP_PICTURES];
+static int64_t arrivals_began_ms[PIP_PICTURES];
+static int64_t pip_followed_ms;
+static int window_covered;
+static struct big_return big_return;
+static struct picture_rescue picture_rescue;
+static unsigned picture_rescue_request;
+static int change_mode_held;
 static char current_uuid[PLAYER_SERVICE_TEXT];
 static volatile int outputs_kept;
 static int64_t keep_outputs_until_ms;
@@ -356,9 +387,20 @@ static void swap_pictures(void);
 static void move_window(int corner);
 static void focus_picture(int window);
 static void end_pip(const char *message, int restart_big);
+static void begin_tile_motion(int tile);
+static void watch_tiles(void);
+static void watch_big_return(void);
+static void start_big_again(void);
+static void retune_live(void);
+static void watch_the_picture(void);
+static int picture_should_move(void);
+static struct picture_look look_at_the_picture(void);
+static word sound_frames(void *decoder);
+static void run_picture_step(enum picture_rescue_action action);
+static void let_change_mode_go(void);
 static void restart_big_alone(void);
 static int read_pip_service(const char *uuid, struct pip_picture *picture);
-static int take_tuner(const struct pip_tuner_plan *plan, uint32_t frequency_hz,
+static int take_tuner(const struct pip_tuner_plan *plan, const struct tvh_live_service *service,
   struct pip_picture *picture, int notify);
 static int take_tuner_after_release(int index, struct pip_tuner_plan *plan,
   struct pip_picture *picture);
@@ -373,6 +415,12 @@ static int window_has_bars(void);
 static void adopt_big_picture(void);
 static void stop_live_decoding(void);
 static void restore_lost_sound(void);
+static void begin_arrival(int tile, uint32_t displayed_before);
+static int pip_pictures_wait(void);
+static void look_for_the_tile_pictures(void);
+static int look_at_tile(int tile);
+static void cover_window(void);
+static int cover_is_drawn(void);
 static void publish_pip(void);
 static void pip_notice(const char *message);
 static void *main_decoder(void);
@@ -506,7 +554,8 @@ static void publish(unsigned request_id, enum ui_player_state state, const char 
 static void mark_handled(unsigned request_id);
 static int superseded(unsigned request_id);
 static int newer_request_within(unsigned request_id, int wait_us);
-static int claim_live_tuner(unsigned request_id, uint32_t frequency_hz, word **module);
+static int claim_live_tuner(unsigned request_id, const struct tvh_live_service *service,
+  word **module);
 static int live_given_up(void);
 static int start_media(unsigned request_id, unsigned session, unsigned start_ms, char *message,
   size_t size);
@@ -564,6 +613,7 @@ int NEXUS_VideoDecoder_Start(void *decoder, const void *settings) {
     if (!real_start) return -1;
   }
   const int rc = real_start(decoder, settings);
+  if (!rc) mosaic_note_decoder_start(decoder, settings);
   if (rc || !start_pts_armed) return rc;
   start_pts_armed = 0;
   start_pts_rc = NEXUS_VideoDecoder_SetStartPts(decoder, start_pts_target);
@@ -712,9 +762,10 @@ void player_describe_json(char *out, size_t size) {
     if (passthrough_decoder) NEXUS_AudioDecoder_GetStatus(passthrough_decoder, passthrough);
   }
   if (active && shown.media == PLAYER_OWN_STREAM && view.stream.state == UI_STREAM_SILENT) {
-    snprintf(view.message, sizeof view.message, "%s. %s.",
+    const char *reason = view.stream.reason;
+    snprintf(view.message, sizeof view.message, "%s. %s%s%s.",
       library_channel_radio(view.stream.id) ? UI_STATION_SILENT_TEXT : UI_CHANNEL_SILENT_TEXT,
-      UI_STREAM_CHECK_TEXT);
+      reason, reason[0] ? ". " : "", UI_STREAM_CHECK_TEXT);
   }
   snprintf(out, size,
     "{\"request\":%u,\"state\":\"%s\",\"message\":\"%s\",\"media\":\"%s\",\"paused\":%d,"
@@ -819,6 +870,12 @@ int player_is_stopped(void) {
     published.pip.settled == pip_sent;
   pthread_mutex_unlock(&player_lock);
   return stopped;
+}
+
+void player_pip_window_covered(void) {
+  pthread_mutex_lock(&player_lock);
+  window_covered = 1;
+  pthread_mutex_unlock(&player_lock);
 }
 
 int player_pip_close_and_wait(int timeout_ms) {
@@ -931,6 +988,11 @@ static void follow_playback(void) {
     look_for_the_film_picture();
     if (timeshift_now_ms() - media.followed_ms < POSITION_TICK_MS) return;
   }
+  if (pip_pictures_wait()) {
+    look_for_the_tile_pictures();
+    if (timeshift_now_ms() - pip_followed_ms < LIVE_TICK_MS) return;
+  }
+  pip_followed_ms = timeshift_now_ms();
   apply_due_tempo();
   look_for_a_beginning();
   note_speed_that_ended();
@@ -942,6 +1004,7 @@ static void follow_playback(void) {
   follow_tempo_limits();
   watch_tempo();
   watch_live();
+  watch_the_picture();
   follow_picture_shape();
   apply_audio_choice("TICK");
 }
@@ -1104,6 +1167,7 @@ static void start_wanted(void) {
 static void start_target(unsigned id, enum player_media wanted, const char *target,
   unsigned start_ms) {
   sound_output_hold(SOUND_HOLD_PLAYER, 1);
+  mosaic_restore_main_decoder();
   publish(id, UI_PLAYER_TUNING, "");
   apply_surround_sound("START");
   char message[96] = "";
@@ -1169,6 +1233,7 @@ static long tick_ms(void) {
   }
   if (film_picture_waits()) return FILM_START_POLL_MS;
   if (current.media != PLAYER_LIVE) return POSITION_TICK_MS;
+  if (pip_pictures_wait()) return PICTURE_POLL_MS;
   return shift.active ? SHIFT_TICK_MS : LIVE_TICK_MS;
 }
 
@@ -1713,6 +1778,9 @@ static int set_trick(int speed) {
 static void watch_live(void) {
   if (!playing || current.media != PLAYER_LIVE) return;
   if (pip.open && mosaic_sound_lost()) restore_lost_sound();
+  if (pip.open) watch_tiles();
+  else watch_big_return();
+  if (!playing) return;
   shift_moves_by_itself = 1;
   if (shift.streaming) follow_stream();
   else if (shift.file_open) follow_buffer();
@@ -2682,6 +2750,8 @@ static const char *media_name(enum player_media which) {
 }
 
 static void stop_playback(void) {
+  big_return.watched = 0;
+  let_change_mode_go();
   if (!playing) return;
   captions_stop();
   sample_position(1);
@@ -2757,7 +2827,7 @@ static int start_live(unsigned request_id, const char *service_uuid, char *messa
     return 1;
   }
   word *module = NULL;
-  next.tag = claim_live_tuner(request_id, next.service.frequency_hz, &module);
+  next.tag = claim_live_tuner(request_id, &next.service, &module);
   if (next.tag == FREETVBOXD_LIVE_BUSY) snprintf(message, size, "All tuners are busy");
   if (next.tag == FREETVBOXD_LIVE_NO_LOCK) snprintf(message, size, "No signal for this channel");
   if (next.tag < 0) {
@@ -2784,15 +2854,18 @@ static int start_live(unsigned request_id, const char *service_uuid, char *messa
   return 0;
 }
 
-static int claim_live_tuner(unsigned request_id, uint32_t frequency_hz, word **module) {
+static int claim_live_tuner(unsigned request_id, const struct tvh_live_service *service,
+  word **module) {
+  const uint32_t frequency_hz = service->frequency_hz;
+  const uint32_t bandwidth_mhz = service->bandwidth_mhz;
   __atomic_store_n(&claiming_for, request_id, __ATOMIC_RELEASE);
-  int tag = freetvboxd_live_claim(frequency_hz, module);
+  int tag = freetvboxd_live_claim(frequency_hz, bandwidth_mhz, module);
   if (tag == FREETVBOXD_LIVE_BUSY && !superseded(request_id) && guide_grab_holds_tuners()) {
     say("PLAYER GUIDE_GRAB_HOLDS_TUNERS FREQUENCY=%u", frequency_hz);
-    tag = freetvboxd_live_claim_from_guide_grab(frequency_hz, module);
+    tag = freetvboxd_live_claim_from_guide_grab(frequency_hz, bandwidth_mhz, module);
   }
   if (tag == FREETVBOXD_LIVE_BUSY && !superseded(request_id)) {
-    tag = freetvboxd_live_claim_from_outside_stream(frequency_hz, module);
+    tag = freetvboxd_live_claim_from_outside_stream(frequency_hz, bandwidth_mhz, module);
   }
   __atomic_store_n(&claiming_for, 0, __ATOMIC_RELEASE);
   if (tag < 0 || !superseded(request_id)) return tag;
@@ -2937,7 +3010,7 @@ static void open_pip(const char *uuid, int corner) {
   snprintf(big->uuid, sizeof big->uuid, "%s", current_uuid);
   const struct pip_tuners tuners = pip_tuners_now();
   const struct pip_tuner_plan plan = pip_plan_tuner(&tuners, 1, window.service.frequency_hz);
-  if (take_tuner(&plan, window.service.frequency_hz, &window, 1)) return;
+  if (take_tuner(&plan, &window.service, &window, 1)) return;
   pip.pictures[1] = window;
   pip.big = 0;
   pip.focus = 0;
@@ -2958,6 +3031,11 @@ static void open_pip(const char *uuid, int corner) {
     return;
   }
   pip.open = 1;
+  for (int i = 0; i < PIP_PICTURES; i++) {
+    begin_tile_motion(i);
+    begin_arrival(i, PIP_NEW_DECODER);
+  }
+  pip_health_due_ms = 0;
   show_live(UI_PLAYER_PLAYING);
   mosaic_sound(pip.focus);
   say("PIP OPEN BIG=%s WINDOW=%s SHARED=%d CORNER=%d", big->uuid, window.uuid, !plan.claim,
@@ -2971,14 +3049,17 @@ static void tune_picture(int index, const char *uuid) {
   if (!strcmp(uuid, picture->uuid) || !strcmp(uuid, other->uuid)) return;
   struct pip_picture next = {0};
   if (read_pip_service(uuid, &next)) return;
+  if (index != pip.big) cover_window();
   const struct pip_tuners tuners = pip_tuners_now();
   struct pip_tuner_plan plan = pip_plan_tuner(&tuners, index, next.service.frequency_hz);
   const int can_retry = plan.release && index != pip.big;
-  if (take_tuner(&plan, next.service.frequency_hz, &next, !can_retry)) {
+  if (take_tuner(&plan, &next.service, &next, !can_retry)) {
     if (!can_retry || take_tuner_after_release(index, &plan, &next)) return;
   }
   const struct pip_size wanted = pip_decode_size(next.service.video_type);
   const int fits = pip_size_holds(mosaic_tile_size(index), wanted);
+  if (!fits) cover_window();
+  const uint32_t displayed_before = fits ? mosaic_tile_look(index).displayed : PIP_NEW_DECODER;
   *picture = next;
   struct mosaic_tile_spec spec = pip_spec_of(picture);
   const int failed = fits ? mosaic_restart_tile(index, &spec) : reopen_mosaic();
@@ -2990,6 +3071,11 @@ static void tune_picture(int index, const char *uuid) {
     say("PIP TUNE FAILED AT=%s", mosaic_failed_at());
     end_pip("Picture in picture closed", 1);
     return;
+  }
+  for (int i = 0; i < PIP_PICTURES; i++) {
+    if (i != index && fits) continue;
+    begin_tile_motion(i);
+    begin_arrival(i, displayed_before);
   }
   if (pip.focus == index || !fits) mosaic_sound(pip.focus);
 }
@@ -3006,6 +3092,7 @@ static int reopen_mosaic(void) {
 
 static void swap_pictures(void) {
   if (!pip.open) return;
+  if (!look_at_tile(pip.big)) cover_window();
   pip.big = 1 - pip.big;
   struct mosaic_place places[PIP_PICTURES];
   pip_places(places);
@@ -3039,6 +3126,7 @@ static void end_pip(const char *message, int restart_big) {
   const int window = 1 - pip.big;
   const struct pip_tuners tuners = pip_tuners_now();
   const int window_tag = pip_tag_held_alone(&tuners, window);
+  if (message[0]) cover_window();
   mosaic_tear_down();
   if (window_tag) freetvboxd_live_release(window_tag);
   pip.open = 0;
@@ -3059,10 +3147,207 @@ static void end_pip(const char *message, int restart_big) {
   restart_big_alone();
 }
 
+static void begin_tile_motion(int tile) {
+  picture_motion_begin(&tile_motions[tile], timeshift_now_ms());
+  pip_still_noted = 0;
+}
+
+static void begin_arrival(int tile, uint32_t displayed_before) {
+  pip_arrival_begin(&arrivals[tile], displayed_before);
+  arrivals_began_ms[tile] = timeshift_now_ms();
+}
+
+static int pip_pictures_wait(void) {
+  return pip.open && (!arrivals[0].proof || !arrivals[1].proof);
+}
+
+static void look_for_the_tile_pictures(void) {
+  const int window = 1 - pip.big;
+  const int window_waited = !arrivals[window].proof;
+  for (int i = 0; i < PIP_PICTURES; i++) look_at_tile(i);
+  if (!window_waited || !arrivals[window].proof) return;
+  follow_tile_shapes();
+  publish_pip();
+}
+
+static int look_at_tile(int tile) {
+  static const char *const proofs[] = {"NONE", "DISPLAYED", "MOVING", "UNREADABLE"};
+  if (arrivals[tile].proof) return 1;
+  const struct pip_look look = mosaic_tile_look(tile);
+  const int64_t now_ms = timeshift_now_ms();
+  if (!pip_arrival_look(&arrivals[tile], &look, now_ms)) return 0;
+  say("PIP PICTURE_CAME TILE=%d WINDOW=%d AFTER_MS=%lld DISPLAYED=%u PROOF=%s", tile,
+    tile != pip.big, (long long)(now_ms - arrivals_began_ms[tile]), look.displayed,
+    proofs[arrivals[tile].proof]);
+  return 1;
+}
+
+static void cover_window(void) {
+  pthread_mutex_lock(&player_lock);
+  const int showing = published.pip.window_picture;
+  published.pip.window_picture = 0;
+  if (showing) window_covered = 0;
+  pthread_mutex_unlock(&player_lock);
+  if (!showing) return;
+  int waited_ms = 0;
+  while (waited_ms < PIP_COVER_WAIT_MS && !cover_is_drawn()) {
+    usleep(PIP_COVER_POLL_MS * 1000);
+    waited_ms += PIP_COVER_POLL_MS;
+  }
+  say("PIP WINDOW_COVERED WAITED_MS=%d DRAWN=%d", waited_ms, cover_is_drawn());
+}
+
+static int cover_is_drawn(void) {
+  pthread_mutex_lock(&player_lock);
+  const int drawn = window_covered;
+  pthread_mutex_unlock(&player_lock);
+  return drawn;
+}
+
+static void watch_tiles(void) {
+  const int64_t now_ms = timeshift_now_ms();
+  int64_t still_ms[PIP_PICTURES];
+  int frozen = 0;
+  int still = 0;
+  for (int i = 0; i < PIP_PICTURES; i++) {
+    still_ms[i] = picture_motion_look(&tile_motions[i], mosaic_tile_pts(i), now_ms);
+    frozen |= picture_motion_frozen(&tile_motions[i], now_ms);
+    still |= still_ms[i] >= PIP_STILL_NOTE_MS;
+  }
+  const int newly_still = still && !pip_still_noted;
+  pip_still_noted = still;
+  if (frozen || newly_still || now_ms >= pip_health_due_ms) {
+    pip_health_due_ms = now_ms + PIP_HEALTH_MS;
+    for (int i = 0; i < PIP_PICTURES; i++) mosaic_log_tile(i, still_ms[i]);
+  }
+  if (!frozen) return;
+  say("PIP FROZEN BIG=%d BIG_STILL_MS=%lld WINDOW_STILL_MS=%lld SHARED=%d", pip.big,
+    (long long)still_ms[pip.big], (long long)still_ms[1 - pip.big],
+    pip.pictures[0].tag == pip.pictures[1].tag);
+  end_pip(PIP_FROZEN_TEXT, 1);
+}
+
+static void watch_big_return(void) {
+  if (!big_return.watched) return;
+  if (shift.active || shift.held) {
+    big_return.watched = 0;
+    return;
+  }
+  const int64_t now_ms = timeshift_now_ms();
+  picture_motion_look(&big_return.motion, video_pts(), now_ms);
+  if (picture_motion_proven(&big_return.motion)) {
+    big_return.watched = 0;
+    say("PIP BIG_RETURNED RETUNED=%d", big_return.retuned);
+    return;
+  }
+  if (!picture_motion_frozen(&big_return.motion, now_ms)) return;
+  big_return.watched = 0;
+  if (big_return.retuned) {
+    say("PIP BIG_STILL_FROZEN AFTER_RETUNE");
+    return;
+  }
+  start_big_again();
+}
+
+static void start_big_again(void) {
+  retune_live();
+  if (!playing) return;
+  big_return = (struct big_return){.watched = 1, .retuned = 1};
+  picture_motion_begin(&big_return.motion, timeshift_now_ms());
+}
+
+static void retune_live(void) {
+  char uuid[PLAYER_SERVICE_TEXT];
+  snprintf(uuid, sizeof uuid, "%s", current_uuid);
+  const unsigned id = current.request;
+  stop_playback();
+  const int reopened = !mosaic_reopen_main_decoder();
+  say("PLAYER LIVE_RETUNE SERVICE=%s DECODER_REOPENED=%d", uuid, reopened);
+  start_target(id, PLAYER_LIVE, uuid, 0);
+}
+
+static void watch_the_picture(void) {
+  const int64_t now_ms = timeshift_now_ms();
+  if (picture_rescue_request != current.request) picture_rescue_forget(&picture_rescue);
+  picture_rescue_request = current.request;
+  if (!picture_should_move()) {
+    let_change_mode_go();
+    picture_rescue_begin(&picture_rescue, now_ms);
+    return;
+  }
+  const struct picture_look look = look_at_the_picture();
+  int64_t still_ms = 0;
+  const enum picture_rescue_action action = picture_rescue_look(&picture_rescue, &look, now_ms,
+    &still_ms);
+  if (!still_ms) {
+    let_change_mode_go();
+    if (picture_rescue.noted) say("PLAYER MOTION BACK PTS=%u", look.video_pts);
+    picture_rescue.noted = 0;
+    return;
+  }
+  const int newly_still = still_ms >= PICTURE_STILL_NOTE_MS && !picture_rescue.noted &&
+    picture_motion_proven(&picture_rescue.video);
+  if (!newly_still && action == PICTURE_RESCUE_NONE) return;
+  picture_rescue.noted = 1;
+  say("PLAYER MOTION STILL_MS=%lld ACTION=%s MEDIA=%s PTS=%u SOUND_FRAMES=%u FIFO=%u/%u",
+    (long long)still_ms, picture_rescue_name(action), media_name(current.media), look.video_pts,
+    look.sound_frames, look.fifo_used, look.fifo_size);
+  run_picture_step(action);
+}
+
+static int picture_should_move(void) {
+  if (!playing || pip.open || big_return.watched || live_return.waiting) return 0;
+  if (current.media == PLAYER_LIVE) {
+    return current.service.video_pid && !shift.active && !shift.held && !shift.switching;
+  }
+  return current.media == PLAYER_RECORDING && current.opened && !current.paused &&
+    trick_speed == 1 && !waits_for_more && !last_seek.waiting && !recording_over();
+}
+
+static struct picture_look look_at_the_picture(void) {
+  word status[DECODER_STATUS_WORDS] = {0};
+  read_decoder_status(status);
+  const int stuck = !access(PICTURE_STUCK_SWITCH, F_OK);
+  return (struct picture_look){
+    current.media == PLAYER_LIVE ? PICTURE_FROM_LIVE : PICTURE_FROM_FILE,
+    stuck ? picture_rescue.video.pts : status[VIDEO_STATUS_PTS],
+    sound_frames(maker_handle(MAKER_AUDIO_DECODER)) +
+      sound_frames(maker_handle(MAKER_PASSTHROUGH_DECODER)),
+    status[VIDEO_STATUS_FIFO_USED], status[VIDEO_STATUS_FIFO_SIZE],
+  };
+}
+
+static word sound_frames(void *decoder) {
+  word status[DECODER_STATUS_WORDS] = {0};
+  if (!decoder || NEXUS_AudioDecoder_GetStatus(decoder, status)) return 0;
+  return status[AUDIO_STATUS_FRAMES];
+}
+
+static void run_picture_step(enum picture_rescue_action action) {
+  if (action == PICTURE_RESCUE_RETUNE) {
+    retune_live();
+    return;
+  }
+  if (action != PICTURE_RESCUE_FLUSH && action != PICTURE_RESCUE_START_AGAIN) return;
+  if (!change_mode_held) set_change_mode(CHANGE_MODE_HOLD_UNTIL_FIRST_PICTURE);
+  change_mode_held = 1;
+  const int rc = action == PICTURE_RESCUE_FLUSH ? mosaic_flush_main_decoder()
+    : mosaic_start_main_decoder_again();
+  say("PLAYER MOTION %s RC=%d", picture_rescue_name(action), rc);
+}
+
+static void let_change_mode_go(void) {
+  if (!change_mode_held) return;
+  change_mode_held = 0;
+  if (!shift.switching) set_change_mode(CHANGE_MODE_MUTE);
+}
+
 static void restart_big_alone(void) {
   const word old_pts = video_pts();
   if (main_decoder() && !start_decoder(&current, NULL)) {
     live_return = (struct live_return){1, old_pts, timeshift_now_ms()};
+    big_return = (struct big_return){.watched = 1};
+    picture_motion_begin(&big_return.motion, timeshift_now_ms());
     mark_audio_pending();
     apply_audio_choice("PIP_CLOSE");
     return;
@@ -3094,7 +3379,7 @@ static int take_tuner_after_release(int index, struct pip_tuner_plan *plan,
   freetvboxd_live_release(plan->release);
   pip.pictures[index].tag = 0;
   plan->release = 0;
-  if (!take_tuner(plan, picture->service.frequency_hz, picture, 0)) return 0;
+  if (!take_tuner(plan, &picture->service, picture, 0)) return 0;
   end_pip(PIP_NO_TUNER_TEXT, 1);
   return 1;
 }
@@ -3108,7 +3393,7 @@ static int structural_failure(const char *failed_at) {
   return 0;
 }
 
-static int take_tuner(const struct pip_tuner_plan *plan, uint32_t frequency_hz,
+static int take_tuner(const struct pip_tuner_plan *plan, const struct tvh_live_service *service,
   struct pip_picture *picture, int notify) {
   if (!plan->claim) {
     const int holder = pip.pictures[0].tag == plan->tag ? 0 : 1;
@@ -3116,14 +3401,16 @@ static int take_tuner(const struct pip_tuner_plan *plan, uint32_t frequency_hz,
     picture->band = pip.pictures[holder].band;
     return 0;
   }
+  const uint32_t frequency_hz = service->frequency_hz;
+  const uint32_t bandwidth_mhz = service->bandwidth_mhz;
   word *module = NULL;
-  int tag = freetvboxd_live_claim(frequency_hz, &module);
+  int tag = freetvboxd_live_claim(frequency_hz, bandwidth_mhz, &module);
   if (tag == FREETVBOXD_LIVE_BUSY && guide_grab_holds_tuners()) {
     say("PIP GUIDE_GRAB_HOLDS_TUNERS FREQUENCY=%u", frequency_hz);
-    tag = freetvboxd_live_claim_from_guide_grab(frequency_hz, &module);
+    tag = freetvboxd_live_claim_from_guide_grab(frequency_hz, bandwidth_mhz, &module);
   }
   if (tag == FREETVBOXD_LIVE_BUSY) {
-    tag = freetvboxd_live_claim_from_outside_stream(frequency_hz, &module);
+    tag = freetvboxd_live_claim_from_outside_stream(frequency_hz, bandwidth_mhz, &module);
   }
   if (tag < 0 || !module) {
     say("PIP CLAIM_FAILED FREQUENCY=%u RC=%d", frequency_hz, tag);
@@ -3272,6 +3559,7 @@ static void publish_pip(void) {
   view->corner = pip.corner;
   view->window_owns_tuner = pip.open && pip_tag_held_alone(&tuners, window) > 0;
   view->window_bars = window_has_bars();
+  view->window_picture = pip.open && arrivals[window].proof != PIP_PROOF_NONE;
   view->unavailable = pip.unavailable;
   snprintf(view->big_service, sizeof view->big_service, "%s",
     pip.open ? pip.pictures[pip.big].uuid : "");

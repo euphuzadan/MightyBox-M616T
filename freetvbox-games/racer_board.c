@@ -271,6 +271,7 @@ static int fell;
 static int fell_at_ms;
 static int crashed_at_ms;
 static struct kick_track patch_kick;
+static struct kick_track tyre_kick;
 static struct kick_track verge_kicks[2];
 static int crash_turn;
 static const struct sprite_frame *target;
@@ -465,6 +466,8 @@ static int shift_hint_opacity(void);
 static int rate_left(void);
 static void draw_prize(float ahead, float x, float rise, int prize);
 static void draw_shield(const struct car_look *car);
+static struct sprite_area shield_place(const struct car_look *car,
+  struct racer_shield_point point);
 static int draw_painted_dome(struct sprite_area car);
 static int draw_painted_dome_break(void);
 static int draw_painted_prize(float centre, float bottom, float size, int prize);
@@ -480,7 +483,6 @@ static int ui_px(float design_px);
 static float board_width(void);
 static float horizon(void);
 static float road_half(void);
-static float player_tilt(void);
 static uint32_t mix(uint32_t colour, uint32_t toward, int share);
 static float ease_out(float t);
 static int count_down(int *timer, int elapsed_ms);
@@ -1694,7 +1696,7 @@ static void cast_player(void) {
   const int hidden = game.blink_ms > 0 && game.blink_ms / RACER_BLINK_STEP_MS % 2;
   if (crashed ? fell : hidden) return;
   const int painted = racer_objects_ready();
-  const float tilt = player_tilt();
+  const float tilt = game.tilt;
   const int lean = (int)lroundf(tilt);
   struct racer_shadow_place place = {board_width() / 2, field_px(RACER_HEIGHT) -
     mock_px(RACER_PLAYER_LIFT), field_px(RACER_CAR_SIZE), racer_lift(&game)};
@@ -2044,7 +2046,7 @@ static void draw_traffic(const struct racer_item *item) {
 static void draw_player(void) {
   const int crashed = game.crash_ms > 0 || game.over;
   const float side = game.crash_side < 0 ? -1.0f : 1.0f;
-  const float tilt = crashed ? RACER_CRASH_TILT * side : player_tilt();
+  const float tilt = crashed ? RACER_CRASH_TILT * side : game.tilt;
   const int dim = game.blink_ms > 0 && game.blink_ms / RACER_BLINK_STEP_MS % 2;
   const float lift = racer_lift(&game);
   const float road_bottom = field_px(RACER_HEIGHT) - mock_px(RACER_PLAYER_LIFT);
@@ -2064,7 +2066,8 @@ static void draw_player(void) {
   if (draw_painted_player(bottom, lean, tilt, SPRITE_FULL_OPACITY)) return;
   const float landing = (float)game.landing_ms / RACER_LANDING_MS * RACER_LANDING_SQUASH;
   const struct car_look car = {board_width() / 2, road_bottom - mock_px(RACER_JUMP_LIFT) * lift,
-    width, PRIMARY, mock_px(crashed ? RACER_CRASH_LEAN * side : RACER_LEAN_PER_TILT * tilt), tilt,
+    width, game.shields > 0 && !crashed ? RACER_SHIELD_BODY
+      : PRIMARY, mock_px(crashed ? RACER_CRASH_LEAN * side : RACER_LEAN_PER_TILT * tilt), tilt,
     crashed ? RACER_CRASH_SQUASH : landing, 0, SPRITE_FULL_OPACITY,
     scene.night ? BRAND_YELLOW : RECORD};
   if (!crashed) draw_flames(&car);
@@ -2074,18 +2077,37 @@ static void draw_player(void) {
 }
 
 static void draw_shield(const struct car_look *car) {
-  const float grow = racer_shield_frame(hud.clock_ms) % 2 ? RACER_SHIELD_WIDE : 1.0f;
-  const float width = car->width * 1.15f * grow;
-  const float height = car->width * 0.72f * grow;
-  const struct sprite_rect rect = {(int)lroundf(car->centre + car->lean - width / 2),
-    (int)lroundf(car->bottom - height * 0.92f) - layer_top, (int)lroundf(width),
-    (int)lroundf(height)};
-  sprite_fill_rounded_ring(&layer, rect, rect.height / 2, (int)fmaxf(2.0f, mock_px(4)),
-    RACER_SHIELD_COLOUR);
+  struct racer_shield_line lines[RACER_SHIELD_LINES];
+  struct racer_shield_spark sparks[RACER_SHIELD_SPARKS];
+  racer_shield_lines(hud.clock_ms, lines);
+  racer_shield_sparks(hud.clock_ms, sparks);
+  const int thick = (int)fmaxf(2.0f, car->width * RACER_SHIELD_LINE_SHARE);
+  for (int i = 0; i < RACER_SHIELD_LINES; i++) {
+    const struct sprite_area from = shield_place(car, lines[i].from);
+    const struct sprite_area to = shield_place(car, lines[i].to);
+    sprite_line(&layer, from.x, from.y, to.x, to.y, thick,
+      lines[i].arc ? WHITE : RACER_SHIELD_COLOUR);
+  }
+  for (int i = 0; i < RACER_SHIELD_SPARKS; i++) {
+    const struct sprite_area at = shield_place(car, sparks[i].place);
+    const int size = (int)fmaxf(2.0f, sparks[i].size * car->width);
+    sprite_fill(&layer, (struct sprite_rect){(int)lroundf(at.x) - size / 2,
+      (int)lroundf(at.y) - size / 2, size, size}, i % 2 ? WHITE : RACER_SHIELD_COLOUR);
+  }
+}
+
+static struct sprite_area shield_place(const struct car_look *car,
+  struct racer_shield_point point) {
+  const float across = point.across * car->width;
+  const float drop = across * tanf(car->tilt * HALF_TURN / 180.0f);
+  return (struct sprite_area){car->centre + car->lean + across,
+    car->bottom - point.up * car->width + drop - (float)layer_top, 0, 0};
 }
 
 static int draw_painted_player(float bottom, float lean, float tilt, int opacity) {
-  const struct sprite_image *car = racer_objects_player((int)lroundf(tilt), scene.light);
+  const struct sprite_image *car = game.shields > 0
+    ? racer_objects_charged_player((int)lroundf(tilt), scene.light)
+    : racer_objects_player((int)lroundf(tilt), scene.light);
   if (!car) return 0;
   const float landing = (float)game.landing_ms / RACER_LANDING_MS * RACER_LANDING_SQUASH;
   const float width = (float)car->width * (1 + landing * 0.25f);
@@ -2127,8 +2149,10 @@ static int draw_painted_dome_break(void) {
     mock_px(RACER_JUMP_LIFT) * racer_lift(&game);
   const float middle = road_bottom - (float)dome->height * (RACER_DOME_FOOT - 0.5f) -
     (float)layer_top;
-  sprite_draw(&layer, image, (int)lroundf(board_width() / 2 - (float)image->width / 2),
-    (int)lroundf(middle - (float)image->height / 2), SPRITE_FULL_OPACITY);
+  const float width = (float)image->width * RACER_DOME_BREAK_SCALE;
+  const float height = (float)image->height * RACER_DOME_BREAK_SCALE;
+  sprite_draw_scaled(&layer, image, (struct sprite_area){board_width() / 2 - width / 2,
+    middle - height / 2, width, height}, SPRITE_FULL_OPACITY);
   return 1;
 }
 
@@ -2385,6 +2409,7 @@ static void draw_kicks(void) {
   const int rolling = !game.air && !game.crash_ms && !game.over;
   track_kick(&patch_kick, rolling && game.on_patch,
     game.on_patch == RACER_ICE ? RACER_GRIT_SPRAY : RACER_GRIT_SAND);
+  track_kick(&tyre_kick, rolling && racer_tyres_smoking(&game), RACER_GRIT_SMOKE);
   const float width = field_px(RACER_CAR_SIZE);
   const float bottom = field_px(RACER_HEIGHT) - mock_px(RACER_PLAYER_LIFT) - (float)layer_top;
   for (int wheel = 0; wheel < 2; wheel++) {
@@ -2394,6 +2419,7 @@ static void draw_kicks(void) {
     track_kick(verge, rolling && fabsf(x) > RACER_RUMBLE_EDGE, verge_grit(game.land));
     if (verge->on) verge->side = x > 0 ? 1.0f : -1.0f;
     const float wheel_x = board_width() / 2 + side * WHEEL_SHARE * width;
+    draw_kick(&tyre_kick, side, wheel_x, bottom, width);
     draw_kick(&patch_kick, side, wheel_x, bottom, width);
     draw_kick(verge, verge->side, wheel_x, bottom, width);
   }
@@ -2503,6 +2529,7 @@ static void reset_effects(void) {
   fell = 0;
   const struct kick_track never = {0, 0, RACER_GRIT_SAND, KICK_NEVER, KICK_NEVER};
   patch_kick = never;
+  tyre_kick = never;
   verge_kicks[0] = never;
   verge_kicks[1] = never;
 }
@@ -2913,13 +2940,6 @@ static float horizon(void) {
 
 static float road_half(void) {
   return field_px(RACER_ROAD_HALF);
-}
-
-static float player_tilt(void) {
-  const float steer = !game.sliding ? 0.0f : game.target < game.x ? -RACER_STEER_TILT
-    : RACER_STEER_TILT;
-  const float tilt = game.curve * RACER_TILT_PER_CURVE + steer;
-  return fmaxf(-RACER_MOST_TILT, fminf(RACER_MOST_TILT, tilt));
 }
 
 static uint32_t mix(uint32_t colour, uint32_t toward, int share) {

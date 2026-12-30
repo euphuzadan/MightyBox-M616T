@@ -1,5 +1,6 @@
 import net from 'node:net'
-import {tvStep} from './finish-words.js'
+import {otherDeviceLine} from './other-device.js'
+import {phoneUses, tvStep} from './finish-words.js'
 import {DARK_TV, macEnd, NEARBY_BOX} from './reach-words.js'
 import {tellLogFile} from './reach-terminal.js'
 import {DANGER, REMOTE_QUESTION, REMOTES, SERVICE_SCREEN, STAYS_BLACK, TRY_AGAIN_LINE}
@@ -65,7 +66,8 @@ export const chooseBox = async ({ui, find, hasUnreachedBox = async () => false,
   showServiceModeSteps(ui, await askForRemote(ui))
   await ui.pause(`Press Enter when the TV shows the ${SERVICE_SCREEN}, or stays black.`)
   for (let searches = 1; ; searches += 1) {
-    const boxes = uniqueBoxes(await ui.step(EARLIER_INSTALL_STEP, () => find()))
+    const answering = uniqueBoxes(await ui.step(EARLIER_INSTALL_STEP, () => find()))
+    const boxes = answering.filter(({isOther}) => !isOther)
     if (boxes.length === 1) {
       ui.info(`Found ${describeBox(boxes[0])}`)
       return boxes[0].host
@@ -80,6 +82,7 @@ export const chooseBox = async ({ui, find, hasUnreachedBox = async () => false,
     if (searches > 1) NOT_FOUND_TIPS.forEach((text) => ui.info(`- ${text}`))
     ui.info(ADDRESS_PLACE)
     ui.info(BLACK_TV_LINE)
+    answering.filter(({isOther}) => isOther).forEach((found) => ui.warn(otherDeviceLine(found)))
     const typed = await askForAddress(ui)
     if (typed === FIND_WORD) {
       const hidden = await tryHidden({ui, findHidden})
@@ -107,10 +110,10 @@ export const parseBoxChoice = ({answer, count}) => {
 }
 
 export const finishSteps = ({address, remoteLearnt = true, welcomeWaits = false,
-  isOnWifi = false}) => [
+  isOnWifi = false, isWithoutTv = false}) => [
   ['On the TV', tvStep({remoteLearnt, welcomeWaits})],
-  ['On your phone', `Open http://${address}/ to record, browse the guide or use your phone as a ` +
-    'remote. The page asks for a six-digit code from the TV.'],
+  ['On your phone', `Open http://${address}/ ${phoneUses({isWithoutTv})}. ` +
+    'The page asks for a six-digit code from the TV.'],
   ['The network cable', isOnWifi
     ? 'The box is on Wi-Fi now, so you can unplug the cable.'
     : 'Leave it in, because the box isn\'t on Wi-Fi. To change that, choose Settings › Network › ' +

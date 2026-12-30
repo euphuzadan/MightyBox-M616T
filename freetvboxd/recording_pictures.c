@@ -179,6 +179,13 @@ void recording_pictures_leave(void) {
   recording_pictures_reader_close();
 }
 
+int recording_pictures_making_for_watched(void) {
+  pthread_mutex_lock(&pictures_lock);
+  const int making = maker.pid && !maker.stopped && maker.for_watched;
+  pthread_mutex_unlock(&pictures_lock);
+  return making;
+}
+
 void recording_pictures_release(const char *recording_path) {
   for (int waited = 0; waited < RELEASE_WAIT_MS; waited += RELEASE_POLL_MS) {
     pthread_mutex_lock(&pictures_lock);

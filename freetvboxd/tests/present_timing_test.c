@@ -78,7 +78,8 @@ static void test_scene_follows_refresh(void) {
   expect(!scene_follows_refresh("panel", 19000, 20000), test, "a panel frame that is too slow");
   expect(!scene_follows_refresh("panel", 12000, 0), test, "a panel frame without a vsync");
   expect(scene_follows_refresh("game:snake", 19000, 20000), test, "every game frame");
-  expect(!scene_follows_refresh("cover", 5000, 20000), test, "not the cover");
+  expect(scene_follows_refresh("cover-entrance", 19000, 20000), test, "the entrance of a cover");
+  expect(scene_follows_refresh("cover", 5000, 20000), test, "the open cover");
   expect(!scene_follows_refresh(NULL, 5000, 20000), test, "not a still screen");
   expect(!scene_holds_lists("panel"), test, "the panel does not hold the lists");
 }
@@ -155,6 +156,7 @@ static void test_scene_holds_lists(void) {
   expect(scene_holds_lists("emulator"), test, "an emulator game in play holds them");
   expect(!scene_holds_lists(NULL), test, "menus and paused games rebuild at once");
   expect(!scene_holds_lists("cover"), test, "a game cover rebuilds at once");
+  expect(scene_holds_lists("cover-entrance"), test, "the entrance of a cover holds them");
   expect(!scene_holds_lists("screensaver"), test, "the screensaver rebuilds at once");
 }
 

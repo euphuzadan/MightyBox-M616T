@@ -40,8 +40,12 @@ static int six_public(const struct in6_addr *host);
 static int read_character(const unsigned char **at, uint32_t *character);
 static int is_unseen(uint32_t character);
 
+int own_stream_address_long(const char *address) {
+  return strlen(address) >= OWN_STREAM_ADDRESS_SIZE;
+}
+
 int own_stream_address_good(const char *address) {
-  if (strlen(address) >= OWN_STREAM_ADDRESS_SIZE) return 0;
+  if (own_stream_address_long(address)) return 0;
   for (const unsigned char *at = (const unsigned char *)address; *at; at++) {
     if (*at <= ' ' || *at > '~' || strchr("\"<>\\^`{|}", *at)) return 0;
   }

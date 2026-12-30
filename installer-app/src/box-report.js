@@ -14,7 +14,7 @@ export const readBoxReport = async ({host, mac, read = doctor, hasLogin = loginS
 
 const stopOf = async ({error, mac, hasLogin}) => {
   if (NO_REPLY_CODES.includes(error.code)) return NO_REPLY
-  if (error.code !== 'auth') return null
+  if (error.code !== 'auth' || error.isOther) return null
   return !error.keyRefused && await hasLogin(mac) ? NO_REPLY : OTHER_COMPUTER
 }
 

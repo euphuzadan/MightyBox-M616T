@@ -28,7 +28,7 @@ Then open Settings › System › Status and choose Signal. Channels that come f
 - If one row is weak and the others are fine, it's usually the aerial, or a fault at the transmitter. Give it a day before you call anybody.
 - If a row says Unsteady, the signal is strong enough but the picture still breaks up now and then. [Scan again](/channels#channels-that-break-up), because the scan can switch those channels to a stronger transmitter.
 
-If a channel isn't in the list at all, scan again in Settings › Channels › Add channels › Scan for channels. The scan skips channels with a weak signal, and Yellow ● shows you which ones. You can [add them anyway](/channels#weak-channels).
+If a channel isn't in the list at all, scan again in Settings › Channels › Add channels › Scan for channels. The scan skips weak channels that have errors, and Yellow ● shows you which ones. You can [add them anyway](/channels#weak-channels).
 
 ## The remote does nothing
 
@@ -52,6 +52,8 @@ If the TV shows "Recording clash", there's more to record at the same time than 
 ## The guide is empty
 
 The guide comes in with the TV signal, so after an install it takes a while to fill up. To hurry it along, use Settings › Channels › Update guide. If it stays empty, check the [signal](#channels-are-missing-or-break-up).
+
+Settings › System › Status shows "No guide for" when every channel of a network has no guide. You can still watch and record those channels. If it's still there the next day, post a [report](#bug-reports).
 
 ## Wi-Fi won't connect
 
@@ -124,6 +126,7 @@ The installer tells you what went wrong and how to fix it. These are the usual o
 - "The hard drive has only 2.1 GB free": it needs 4&nbsp;GB. Delete some recordings in the software that made them.
 - "Freetvbox can't go on this box yet", or a message about "no memory setting" on the command line: see [No memory setting](#no-memory-setting).
 - The TV went black after the keys: the box is usually in Service Mode and not dead. In the installer, click **Find the box**, then **Find it for me**. See [Black screen](/service-mode#black-screen).
+- "This is probably not a Fetch box": you've chosen another device, such as a router or a recorder. Nothing has changed on it. Check the IP address on the TV and choose or type that one.
 - The box won't go into Service Mode: see [If nothing happens](/service-mode#if-nothing-happens).
 
 ### No memory setting

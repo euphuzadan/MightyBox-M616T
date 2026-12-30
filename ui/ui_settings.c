@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,20 +16,23 @@
 #include "ui_reset.h"
 #include "ui_settings_rows.h"
 
-#define ROW_HEIGHT ui_px(60)
-#define ROW_GAP ui_px(8)
+#define ROW_HEIGHT LIST_ROW_HEIGHT
+#define ROW_GAP LIST_ROW_GAP
 #define CHOICE_DOT_CLEARANCE ui_px(40)
 #define ROW_WIDTH (CONTENT_WIDTH - ui_px(8))
 #define PAGE_ROWS 6
 #define PAGE_ROWS_UNDER_A_LINE 5
-#define ROOT_PAGE_ROWS 8
-#define ROOT_ROW_GAP ((CONTENT_HEIGHT - ROOT_PAGE_ROWS * ROW_HEIGHT) / (ROOT_PAGE_ROWS - 1))
+#define ROOT_PAGE_ROWS LIST_SCREEN_ROWS
 #define SCROLL_BAR_INSET_PAGE_ROWS 5
 #define SCROLL_BAR_INSET_LIST_HEIGHT \
   (SCROLL_BAR_INSET_PAGE_ROWS * (ROW_HEIGHT + ROW_GAP) - ROW_GAP)
 #define HEADED_ROWS_Y (ROW_HEIGHT + ROW_GAP)
 #define HEADING_HEIGHT (HEADED_ROWS_Y - ui_px(4))
-#define QUESTION_ROWS_Y (HEADED_ROWS_Y + ui_px(106))
+#define QUESTION_ROWS_Y ui_settings_row_y(2)
+#define QUESTION_GAP ui_px(8)
+#define ROWS_UNDER_LEAD_Y ui_settings_row_y(1)
+#define LEAD_LINE_Y (ROWS_UNDER_LEAD_Y - ui_px(34))
+#define PADDED_LIST_PAD ui_px(4)
 #define ROW_TEXT_Y ui_px(-1)
 #define ROW_NUMBER_WIDTH ui_px(52)
 #define ICON_AREA ui_px(72)
@@ -53,14 +57,10 @@
 #define ONLINE_NOTE_Y NOTE_BELOW_ROWS_Y(2)
 #define TV_NOTE_Y ONLINE_NOTE_Y
 #define RESOLUTION_NOTE_Y NOTE_BELOW_ROWS_Y(UI_RESOLUTION_COUNT)
-#define ROW_NOTE_GAP ui_px(2)
 #define ROW_NOTE_WIDTH (ROW_WIDTH - ui_px(168))
 #define ROW_NOTE_FLAG UI_SETTINGS_LEAD_FLAG
 #define ROW_NOTE_FOCUSED_OPA LV_OPA_80
-#define SUBTITLES_NOTE_ROW_EXTRA (ROW_NOTE_GAP + ui_px(22))
-#define SUBTITLES_ROWS_BOTTOM \
-  (HEADED_ROWS_Y + 3 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP + SUBTITLES_NOTE_ROW_EXTRA)
-#define SUBTITLES_NOTE_Y (SUBTITLES_ROWS_BOTTOM + ui_px(16))
+#define SUBTITLES_NOTE_Y NOTE_BELOW_ROWS_Y(3)
 #define STYLE_PREVIEW_Y (HEADED_ROWS_Y + STYLE_ROW_COUNT * (ROW_HEIGHT + ROW_GAP) + ui_px(16))
 #define GROUP_ROW_LIMIT 11
 #define PAD_LEAD_Y (HEADING_HEIGHT + ui_px(8))
@@ -73,7 +73,7 @@
 #define PAD_STATUS_NOTE_Y (PAD_STATUS_Y + ui_px(36))
 #define PAD_BUTTON_Y (PAD_STATUS_Y + ui_px(72))
 #define PAD_FOUND_NOTE_Y (PAD_LEAD_Y + ui_px(38))
-#define PAD_FOUND_ROWS_Y (PAD_LEAD_Y + ui_px(84))
+#define PAD_FOUND_ROWS_Y QUESTION_ROWS_Y
 #define PAD_STEP_COUNT 6
 #define GAME_PAD_NOTICE_MS 3000
 #define PAIRED_TICK_SIZE ui_px(56)
@@ -83,6 +83,8 @@
 #define GROUP_NOTE_GAP ui_px(16)
 #define UPDATES_TEXT_TOP ui_px(8)
 #define UPDATES_TEXT_GAP ui_px(12)
+#define SCAN_RESULT_TOP ui_px(8)
+#define SCAN_PANEL_HEIGHT (CONTENT_HEIGHT - HEADED_ROWS_Y - ui_px(26) - ui_px(14))
 #define GUIDE_SPINNER_INDENT ui_px(52)
 #define DAY_SECONDS 86400
 #define SCREENSAVER_NOTE_Y NOTE_BELOW_ROWS_Y(SCREENSAVER_ROW_COUNT)
@@ -97,17 +99,17 @@
 #define FAVOURITE_LIMIT 200
 #define COLUMN_GAP ui_px(16)
 #define COLUMN_WIDTH ((ROW_WIDTH - COLUMN_GAP) / 2)
-#define COLUMN_ROWS_Y (HEADED_ROWS_Y + ui_px(34))
+#define COLUMN_ROWS_Y ROWS_UNDER_LEAD_Y
 #define MARK_SIZE ui_px(22)
 #define LIFT_OUTLINE ui_px(2)
 #define LIFT_SHADOW ui_px(28)
 #define MUTED_OPA LV_OPA_40
 #define RATING_LIMIT_NOTE_Y NOTE_BELOW_ROWS_Y(UI_LIMIT_COUNT)
 #define UNRATED_NOTE_Y NOTE_BELOW_ROWS_Y(2)
-#define BLOCKED_ROWS_Y (HEADED_ROWS_Y + ui_px(34))
+#define BLOCKED_ROWS_Y ROWS_UNDER_LEAD_Y
 #define BLOCKED_MARK_SIZE ui_px(22)
 #define BLOCKED_NAME_WIDTH (ROW_WIDTH - ui_px(120))
-#define HIDDEN_ROWS_Y (HEADED_ROWS_Y + ui_px(34))
+#define HIDDEN_ROWS_Y ROWS_UNDER_LEAD_Y
 #define HIDDEN_NAME_WIDTH (ROW_WIDTH - ui_px(200))
 #define GAMES_HOST_HEIGHT (CONTENT_HEIGHT - HEADED_ROWS_Y - ui_px(26) - ROW_GAP)
 
@@ -140,7 +142,7 @@ enum level {
   LEVEL_GAME_PAD_FORGET, LEVEL_REMOTE_BUTTONS, LEVEL_BUTTON_PLACE, LEVEL_BUTTON_CHANNEL,
   LEVEL_PIN_WHEN, LEVEL_PIN_HOURS, LEVEL_UNLOCK_DURATION, LEVEL_RESTART_GROUP,
   LEVEL_RADIO_GROUP, LEVEL_PICTURE, LEVEL_SOUND, LEVEL_DISK_SPACE, LEVEL_KEEP_DELETED,
-  LEVEL_FOUR_THREE, LEVEL_PICTURE_RATE, LEVEL_RESET, LEVEL_BUTTON_REMOVE,
+  LEVEL_FOUR_THREE, LEVEL_PICTURE_RATE, LEVEL_PIP_FOCUS_BORDER, LEVEL_RESET, LEVEL_BUTTON_REMOVE,
   LEVEL_KIDS_MENU, LEVEL_KIDS_SHOW, LEVEL_KIDS_CHANNELS, LEVEL_KIDS_RECORDINGS, LEVEL_KIDS_GAMES,
   LEVEL_KIDS_LIMIT, LEVEL_KIDS_LOCK, LEVEL_KIDS_BUTTONS, LEVEL_KIDS_BEDTIME,
   LEVEL_KIDS_INTRO,
@@ -165,7 +167,6 @@ enum favourite_column { COLUMN_CHANNELS, COLUMN_FAVOURITES };
 #define SHARED_CHANNELS_ROW 2
 #define TUNER_SHARING_ROWS (SHARED_CHANNELS_ROW + 1)
 #define SHARED_CHANNEL_CHOICES 4
-#define SETTING_BELOW_CHOICES_GAP ui_px(24)
 enum online_row { ONLINE_LOGOS, ONLINE_PICTURES, ONLINE_COUNT };
 enum ad_break_row { AD_BREAK_ROW_DETECTION, AD_BREAK_ROW_SKIP, AD_BREAK_ROW_COUNT };
 enum extra_time_row {
@@ -251,8 +252,8 @@ static const char *const on_off[2] = {"Off", "On"};
 static const char *const ad_break_titles[AD_BREAK_ROW_COUNT] = {
   "Find ad breaks", "Skip ad breaks automatically",
 };
-static const char ad_break_note[] = "Finds the ad breaks in finished recordings "
-  "while the box is in standby. During an ad break, press OK to skip it.";
+static const char ad_break_note[] = "Finds the ad breaks while a programme records. "
+  "Older recordings are done in standby. During an ad break, press OK to skip it.";
 static const char *const extra_time_titles[EXTRA_TIME_ROW_COUNT] = {
   "Start early", "Finish late", "Keep recording when a programme runs late",
 };
@@ -348,11 +349,16 @@ static const char *const auto_delete_summaries[2] = {"Off", "After 7 days"};
 static const char auto_delete_note[] = "Deletes each recording 7 days after you finish watching "
   "it, whatever the free space. Partly watched and protected recordings stay. To protect one, "
   "press Info on it in Recordings.";
-static const char channel_scan_note[] = "Use this if channels are missing or break up, or after a "
-  "house move. A scan takes 7 to 15 minutes. New channels are added, and channels switch to a "
-  "stronger signal if there is one. Favourites and channel order stay. Channels "
-  "no longer on air stay in the list. A scan can't start while a recording is in progress or "
-  "due before the scan would finish.";
+static const char channel_scan_note[] = "Adds new channels, and switches channels to a stronger "
+  "signal if there is one. A scan takes about 5 minutes.";
+static const char scan_question_text[] = "It takes about 5 minutes. Your channels, favourites and "
+  "channel order stay.";
+static const char first_scan_note[] = "Connect an aerial first. A scan takes about 5 minutes.";
+static const char tv_power_note[] = "Uses HDMI-CEC. Some TVs need it turned on in the TV's "
+  "settings, for example Panasonic VIERA Link.";
+static const char tv_remote_note[] = "Use the arrows, OK, Back, numbers and colour buttons on the "
+  "TV's remote. Some TVs need this turned on in the TV's settings, for example Panasonic VIERA "
+  "Link.";
 static const char follow_tv_note[] = "Recordings continue in standby. Freetvbox turns back on "
   "when the TV turns on with the Freetvbox input chosen. Changing the TV's input does not count.";
 static const int standby_after_choices[STANDBY_AFTER_CHOICE_COUNT] = {0, 60, 120, 240};
@@ -368,6 +374,11 @@ static const char *const games_titles[2] = {
   "Show games in the menu", "Don't show games in the menu",
 };
 static const char *const menu_sounds_titles[2] = {"Play menu sounds", "Don't play menu sounds"};
+static const char *const pip_focus_border_titles[2] = {
+  "Show picture in picture focus border", "Don't show picture in picture focus border",
+};
+static const char pip_focus_border_note[] = "The teal border shows which picture has the sound. "
+  "When this is off, only the sound icon shows it.";
 static const char *const network_symbol_titles[2] = {
   "Always show network symbol", "Show it only when the connection changes",
 };
@@ -476,22 +487,26 @@ static lv_obj_t *clock_rows[2];
 static lv_obj_t *menu_title_rows[MENU_TITLE_PAGE_ROWS];
 static lv_obj_t *menu_title_fade_rows[2];
 static lv_obj_t *resolution_rows[UI_RESOLUTION_COUNT];
+static lv_obj_t *resolution_note;
 static lv_obj_t *surround_sound_rows[UI_SURROUND_COUNT];
 static lv_obj_t *tv_rows[2];
 static lv_obj_t *tv_remote_rows[2];
 static lv_obj_t *follow_tv_rows[2];
+static lv_obj_t *tv_control_notes[3];
 static lv_obj_t *make_room_rows[2];
 static lv_obj_t *auto_delete_rows[2];
 static lv_obj_t *channel_scan_rows[1];
+static lv_obj_t *channel_scan_list;
+static lv_obj_t *channel_scan_title;
 static lv_obj_t *channel_scan_text;
-static lv_obj_t *channel_scan_help;
-static lv_obj_t *channel_scan_spinner;
-static char channel_scan_status_text[2 * UI_LONG_TEXT];
+static lv_obj_t *channel_scan_panel;
+static char channel_scan_status_text[3 * UI_LONG_TEXT];
 static lv_obj_t *standby_after_rows[STANDBY_AFTER_CHOICE_COUNT];
 static lv_obj_t *sharing_rows[2];
 static lv_obj_t *games_rows[2];
 static lv_obj_t *menu_sounds_rows[2];
 static lv_obj_t *network_symbol_rows[2];
+static lv_obj_t *pip_focus_border_rows[2];
 static lv_obj_t *play_next_rows[2];
 static lv_obj_t *radio_move_rows[UI_RADIO_MOVE_COUNT];
 static lv_obj_t *radio_dim_rows[UI_RADIO_DIM_COUNT];
@@ -566,8 +581,10 @@ static lv_obj_t *app_login_rows[2];
 static lv_obj_t *computer_rows[UI_COMPUTERS_LIMIT];
 static lv_obj_t *computer_list;
 static lv_obj_t *computers_empty;
+static lv_obj_t *computers_note;
 static lv_obj_t *computer_remove_rows[2];
 static lv_obj_t *computer_remove_detail;
+static lv_obj_t *computer_remove_list;
 static lv_obj_t *sign_out_rows[2];
 static lv_obj_t *wifi_list;
 static lv_obj_t *wifi_note;
@@ -587,8 +604,10 @@ static uint32_t pairing_asked_at;
 static int pairing_waits_for_start;
 static lv_obj_t *forget_question;
 static lv_obj_t *forget_detail;
+static lv_obj_t *forget_list;
 static lv_obj_t *forget_rows[2];
 static lv_obj_t *restart_detail;
+static lv_obj_t *restart_list;
 static lv_obj_t *restart_rows[2];
 static lv_obj_t *guide_rows[1];
 static lv_obj_t *guide_status_text;
@@ -632,7 +651,8 @@ static char chosen_ssid[UI_TEXT];
 static char previous_ssid[UI_TEXT];
 static int clock_24_hour;
 static enum ui_resolution resolution = UI_RESOLUTION_COUNT;
-static char automatic_format[UI_TEXT];
+static char format_now[UI_TEXT];
+static char format_of_automatic[UI_TEXT];
 static char resolution_summary_text[UI_TEXT];
 static enum ui_surround_sound surround_sound;
 static int tv_control = 1;
@@ -648,6 +668,7 @@ static int games_menu;
 static int games_free_play = 1;
 static int menu_sounds;
 static int network_symbol_always = 1;
+static int pip_focus_border = 1;
 static int play_next_episode = 1;
 static struct ui_radio_timing radio_timing = {
   UI_RADIO_MOVE_EVERY_MINUTE, UI_RADIO_DIM_2_MINUTES, UI_RADIO_BLACK_15_MINUTES,
@@ -704,6 +725,7 @@ static const char *games_summary(void);
 static const char *game_pad_summary(void);
 static const char *menu_sounds_summary(void);
 static const char *network_symbol_summary(void);
+static const char *pip_focus_border_summary(void);
 static const char *play_next_summary(void);
 static const char *scroll_bars_summary(void);
 static const char *radio_move_summary(void);
@@ -888,6 +910,7 @@ static const struct setting_group groups[GROUP_COUNT] = {
     {"Resolution", LEVEL_RESOLUTION, resolution_summary},
     {"4:3 programmes", LEVEL_FOUR_THREE, ui_four_three_summary},
     {"Picture rate", LEVEL_PICTURE_RATE, ui_picture_rate_summary},
+    {"Show picture in picture focus border", LEVEL_PIP_FOCUS_BORDER, pip_focus_border_summary},
   }},
   {"Add channels", LEVEL_ADD_CHANNELS, NULL, NULL, {
     {"Scan for channels", LEVEL_CHANNEL_SCAN, channel_scan_summary},
@@ -916,7 +939,7 @@ static void build_top_page(lv_obj_t *panel);
 static void build_group_page(lv_obj_t *panel, int group);
 static void build_about_page(lv_obj_t *panel);
 static void build_web_app_page(lv_obj_t *panel);
-static int whole_rows_height(int room);
+static int height_above_hints(int y);
 static lv_obj_t *build_rows(lv_obj_t *page, int y);
 static lv_obj_t *build_row(lv_obj_t *parent, const char *title);
 static lv_obj_t *build_row_with_note(lv_obj_t *parent, const char *title, const char *note);
@@ -925,6 +948,7 @@ static int note_below_setting_y(int choice_count);
 static int icon_child_count(lv_obj_t *row);
 static lv_obj_t *build_button(lv_obj_t *page, int y, const char *title);
 static lv_obj_t *build_message(lv_obj_t *page, const lv_font_t *font, uint32_t colour, int y);
+static int row_y_below(lv_obj_t *text);
 static void build_lock(lv_obj_t *row);
 static void build_bars(lv_obj_t *row);
 static void build_dot(lv_obj_t *row);
@@ -982,19 +1006,27 @@ static void build_make_room_page(lv_obj_t *panel);
 static void build_auto_delete_page(lv_obj_t *panel);
 static void build_channel_scan_page(lv_obj_t *panel);
 static void refresh_channel_scan(void);
+static void show_scan_result(void);
+static void add_detail(struct ui_scan_result *result, const char *format, ...)
+  __attribute__((format(printf, 2, 3)));
+static void set_result(struct ui_scan_result *result, const char *title, const char *detail);
 static void ask_to_scan(void);
 static int handle_channel_scan_key(enum ui_key key);
 static void add_channel_scan_hints(void);
-static int channel_scan_running(void);
-static const char *describe_channel_scan(void);
-static const char *describe_finished_scan(const struct ui_channel_scan_status *scan);
-static void describe_signals(const struct ui_channel_scan_status *scan, char *out, size_t size);
+static void describe_step(char *out, size_t size, const char *step, int done, int total);
+static void describe_unfinished_scan(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan);
+static void describe_finished_scan(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan);
+static void describe_signals(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan);
 static void build_standby_after_page(lv_obj_t *panel);
 static int standby_after_row(void);
 static void build_sharing_page(lv_obj_t *panel);
 static void build_games_page(lv_obj_t *panel);
 static void build_menu_sounds_page(lv_obj_t *panel);
 static void build_network_symbol_page(lv_obj_t *panel);
+static void build_pip_focus_border_page(lv_obj_t *panel);
 static void build_play_next_page(lv_obj_t *panel);
 static void build_radio_pages(lv_obj_t *panel);
 static void build_choice_page(lv_obj_t *panel, enum level shown, const char *heading,
@@ -1119,6 +1151,8 @@ static void build_guide_page(lv_obj_t *panel);
 static void refresh_restart(void);
 static void refresh_guide(void);
 static const struct restart_block *restart_block(void);
+static void show_guide_age(void);
+static void place_guide_schedule(void);
 static int guide_updating(void);
 static void choose_update_row(int row);
 static void refresh_updates(void);
@@ -1150,6 +1184,8 @@ static void build_computer_pages(lv_obj_t *panel);
 static int handle_computers_key(enum ui_key key);
 static void choose_computer_remove_row(int row);
 static void refresh_computers(void);
+static void show_computer_focus(int row);
+static int computers_note_whole(void);
 static void add_computer_hints(void);
 static int focused_computer(void);
 static void find_asked_computer(const char *id);
@@ -1233,6 +1269,7 @@ static void refresh_wayfinding(void);
 static const char *back_title(void);
 static void refresh_groups(void);
 static void show_automatic_format(void);
+static void show_resolution_note(void);
 static void show_summary(lv_obj_t *row, summary_fn summary);
 static void refresh_clock_dots(void);
 static void refresh_scroll_bar_inset(void);
@@ -1240,6 +1277,7 @@ static void refresh_choice_dots(lv_obj_t *const *row_list, int count, int chosen
 static void refresh_choice_page(lv_obj_t *const *row_list, int count, int chosen,
   enum level shown);
 static void refresh_wifi_note(void);
+static void refresh_tv_control_notes(void);
 static void keep_focus_clamped_to_networks(void);
 static void add_wifi_hints(void);
 static void add_about_hints(void);
@@ -1256,6 +1294,10 @@ static int wifi_choice_count(void);
 static int scan_row_enabled(void);
 static int find_network(const struct ui_wifi_network *list, int count, const char *ssid);
 static int network_rank(const struct ui_wifi_network *network);
+
+lv_obj_t *ui_settings_panel(void) {
+  return lv_obj_get_parent(pages[LEVEL_TOP]);
+}
 
 lv_obj_t *ui_settings_create(lv_obj_t *screen) {
   lv_obj_t *panel = ui_panel(screen);
@@ -1296,6 +1338,7 @@ lv_obj_t *ui_settings_create(lv_obj_t *screen) {
   build_games_page(panel);
   build_menu_sounds_page(panel);
   build_network_symbol_page(panel);
+  build_pip_focus_border_page(panel);
   build_play_next_page(panel);
   build_radio_pages(panel);
   build_scroll_bars_page(panel);
@@ -1392,6 +1435,7 @@ int ui_settings_handle_key(enum ui_key key) {
   else if (level == LEVEL_GAMES) handled = handle_list_key(key, 2);
   else if (level == LEVEL_MENU_SOUNDS) handled = handle_list_key(key, 2);
   else if (level == LEVEL_NETWORK_SYMBOL) handled = handle_list_key(key, 2);
+  else if (level == LEVEL_PIP_FOCUS_BORDER) handled = handle_list_key(key, 2);
   else if (level == LEVEL_PLAY_NEXT) handled = handle_list_key(key, 2);
   else if (level == LEVEL_RADIO_MOVE) handled = handle_list_key(key, UI_RADIO_MOVE_COUNT);
   else if (level == LEVEL_RADIO_DIM) handled = handle_list_key(key, UI_RADIO_DIM_COUNT);
@@ -1490,6 +1534,10 @@ void ui_settings_open_place(enum ui_place place) {
 
 int ui_settings_page_needs_pin(void) {
   return level_needs_pin(level);
+}
+
+int ui_settings_scan_needs_pin(void) {
+  return level_needs_pin(LEVEL_CHANNEL_SCAN);
 }
 
 int ui_settings_place_needs_pin(enum ui_place place) {
@@ -1695,6 +1743,11 @@ void ui_settings_set_menu_sounds(int enabled) {
 
 void ui_settings_set_network_symbol_always(int always) {
   network_symbol_always = always != 0;
+  refresh();
+}
+
+void ui_settings_set_pip_focus_border(int shown) {
+  pip_focus_border = shown != 0;
   refresh();
 }
 
@@ -1926,9 +1979,11 @@ void ui_set_clock_24_hour(int enabled) {
   refresh();
 }
 
-void ui_set_resolution(enum ui_resolution setting, const char *format) {
+void ui_set_resolution(enum ui_resolution setting, const char *now, const char *of_automatic) {
   resolution = setting < UI_RESOLUTION_COUNT ? setting : UI_RESOLUTION_COUNT;
-  snprintf(automatic_format, sizeof automatic_format, "%s", format ? format : "");
+  snprintf(format_now, sizeof format_now, "%s", now);
+  snprintf(format_of_automatic, sizeof format_of_automatic, "%s", of_automatic);
+  show_resolution_note();
   refresh();
 }
 
@@ -1975,6 +2030,10 @@ static const char *menu_sounds_summary(void) {
 
 static const char *network_symbol_summary(void) {
   return on_off[network_symbol_always];
+}
+
+static const char *pip_focus_border_summary(void) {
+  return on_off[pip_focus_border];
 }
 
 static const char *play_next_summary(void) {
@@ -2043,7 +2102,7 @@ static const char *auto_delete_summary(void) {
 }
 
 static const char *channel_scan_summary(void) {
-  return channel_scan_running() ? "Scanning" : "";
+  return ui_settings_channel_scan_running() ? "Scanning" : "";
 }
 
 static const char *follow_tv_summary(void) {
@@ -2075,12 +2134,12 @@ static const char *clock_summary(void) {
 }
 
 static const char *resolution_summary(void) {
-  if (resolution == UI_RESOLUTION_COUNT) return automatic_format;
-  if (resolution != UI_RESOLUTION_AUTOMATIC || !automatic_format[0]) {
+  if (resolution == UI_RESOLUTION_COUNT) return format_now;
+  if (resolution != UI_RESOLUTION_AUTOMATIC || !format_now[0]) {
     return resolution_titles[resolution];
   }
   snprintf(resolution_summary_text, sizeof resolution_summary_text, "Automatic · %s",
-    automatic_format);
+    format_now);
   return resolution_summary_text;
 }
 
@@ -2151,7 +2210,7 @@ static const char *updates_summary(void) {
 static const char *updates_note_summary(void) {
   static const char *const problems[] = {
     [UI_UPDATE_NOTE_UNREACHABLE] = "Couldn't check", [UI_UPDATE_NOTE_REJECTED] = "Update failed",
-    [UI_UPDATE_NOTE_NO_KEY] = "Couldn't check", [UI_UPDATE_NOTE_NO_CLOCK] = "Couldn't check",
+    [UI_UPDATE_NOTE_NO_KEY] = "Not available", [UI_UPDATE_NOTE_NO_CLOCK] = "Couldn't check",
     [UI_UPDATE_NOTE_DISK] = "Update failed", [UI_UPDATE_NOTE_INSTALL_FAILED] = "Update failed",
   };
   if (problems[updates.note]) return problems[updates.note];
@@ -2264,7 +2323,6 @@ static int heading_y(void) {
 static void build_top_page(lv_obj_t *panel) {
   lv_obj_t *list = build_rows(build_page(panel, LEVEL_TOP, NULL), 0);
   lv_obj_set_height(list, CONTENT_HEIGHT);
-  lv_obj_set_style_pad_row(list, ROOT_ROW_GAP, 0);
   for (int i = 0; i < ROOT_GROUP_COUNT; i++) top_rows[i] = build_row(list, groups[i].title);
   system_state = ui_text(top_rows[SYSTEM_GROUP], ui_fonts.body, COLOUR_TEXT_3, "");
   lv_obj_add_flag(system_state, ROW_NOTE_FLAG);
@@ -2304,16 +2362,15 @@ static void build_web_app_page(lv_obj_t *panel) {
   ui_web_app_create(build_page(panel, LEVEL_WEB_APP, "Web app"), HEADED_ROWS_Y);
 }
 
-static int whole_rows_height(int room) {
-  const int pitch = ROW_HEIGHT + ROW_GAP;
-  return (room + ROW_GAP) / pitch * pitch - ROW_GAP;
+static int height_above_hints(int y) {
+  return LIST_ROWS_HEIGHT(LIST_SCREEN_ROWS - 1 - y / LIST_ROW_STEP);
 }
 
 static lv_obj_t *build_rows(lv_obj_t *page, int y) {
   lv_obj_t *list = lv_obj_create(page);
   lv_obj_remove_style_all(list);
   lv_obj_set_pos(list, 0, y);
-  lv_obj_set_size(list, CONTENT_WIDTH, whole_rows_height(CONTENT_HEIGHT - y));
+  lv_obj_set_size(list, CONTENT_WIDTH, height_above_hints(y));
   lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(list, ROW_GAP, 0);
   lv_obj_set_style_pad_all(list, ui_px(4), 0);
@@ -2413,11 +2470,16 @@ void ui_settings_row_dim(lv_obj_t *row, int row_focused) {
 }
 
 lv_obj_t *ui_settings_question_create(lv_obj_t *page) {
-  return build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
+  return build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADED_ROWS_Y);
 }
 
-lv_obj_t *ui_settings_question_list(lv_obj_t *page) {
-  return build_rows(page, QUESTION_ROWS_Y);
+lv_obj_t *ui_settings_question_list(lv_obj_t *page, lv_obj_t *question) {
+  return build_rows(page, row_y_below(question));
+}
+
+void ui_settings_question_ask(lv_obj_t *question, lv_obj_t *list, const char *text) {
+  ui_set_wrapped_text(question, text);
+  lv_obj_set_y(list, row_y_below(question));
 }
 
 lv_obj_t *ui_settings_note_create(lv_obj_t *page, int rows_above) {
@@ -2426,13 +2488,11 @@ lv_obj_t *ui_settings_note_create(lv_obj_t *page, int rows_above) {
 }
 
 static lv_obj_t *build_setting_below_choices(lv_obj_t *page, int choice_count, const char *title) {
-  const int y = HEADED_ROWS_Y + choice_count * (ROW_HEIGHT + ROW_GAP) + SETTING_BELOW_CHOICES_GAP;
-  return build_row(build_rows(page, y), title);
+  return build_row(build_rows(page, ui_settings_row_y(choice_count + 1)), title);
 }
 
 static int note_below_setting_y(int choice_count) {
-  return HEADED_ROWS_Y + (choice_count + 1) * (ROW_HEIGHT + ROW_GAP) + SETTING_BELOW_CHOICES_GAP +
-    ui_px(8);
+  return NOTE_BELOW_ROWS_Y(choice_count + 2);
 }
 
 static lv_obj_t *build_row_with_note(lv_obj_t *parent, const char *title, const char *note) {
@@ -2441,14 +2501,8 @@ static lv_obj_t *build_row_with_note(lv_obj_t *parent, const char *title, const 
   lv_obj_add_flag(label, ROW_NOTE_FLAG);
   lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
   lv_obj_set_size(label, ROW_NOTE_WIDTH, lv_font_get_line_height(ui_fonts.meta));
-  const int title_height = lv_font_get_line_height(ui_fonts.section);
-  const int note_height = lv_font_get_line_height(ui_fonts.meta);
-  const int extra = ROW_NOTE_GAP + note_height;
-  lv_obj_set_height(row, ROW_HEIGHT + extra);
-  lv_obj_t *name = lv_obj_get_child(row, 0);
-  const int title_top = (ROW_HEIGHT - title_height) / 2 + ROW_TEXT_Y;
-  lv_obj_align(name, LV_ALIGN_TOP_LEFT, 0, title_top);
-  lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, title_top + title_height + ROW_NOTE_GAP);
+  lv_obj_align(lv_obj_get_child(row, 0), LV_ALIGN_TOP_LEFT, 0, LIST_NAME_TOP);
+  lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, LIST_DETAIL_TOP);
   style_row(row, 0);
   return row;
 }
@@ -2469,6 +2523,12 @@ static lv_obj_t *build_message(lv_obj_t *page, const lv_font_t *font, uint32_t c
   lv_obj_set_width(label, MESSAGE_WIDTH);
   lv_obj_set_pos(label, ui_px(4), y);
   return label;
+}
+
+static int row_y_below(lv_obj_t *text) {
+  lv_obj_update_layout(text);
+  const int bottom = lv_obj_get_y(text) + lv_obj_get_height(text) + QUESTION_GAP;
+  return (bottom + LIST_ROW_STEP - 1) / LIST_ROW_STEP * LIST_ROW_STEP;
 }
 
 static void build_lock(lv_obj_t *row) {
@@ -2546,7 +2606,7 @@ static void build_password_page(lv_obj_t *panel) {
   password_heading = headings[LEVEL_PASSWORD];
   fit_one_line(password_heading);
   password_keyboard = ui_keyboard_create(page);
-  lv_obj_set_pos(password_keyboard, ROW_INSET, HEADING_HEIGHT);
+  lv_obj_set_pos(password_keyboard, ROW_INSET, HEADED_ROWS_Y);
 }
 
 static void build_join_page(lv_obj_t *panel) {
@@ -2555,7 +2615,7 @@ static void build_join_page(lv_obj_t *panel) {
   join_status = build_message(page, ui_fonts.section, COLOUR_TEXT_1, HEADING_HEIGHT + ui_px(8));
   fit_one_line(join_status);
   join_detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(44));
-  join_button = build_button(page, HEADING_HEIGHT + ui_px(124), "");
+  join_button = build_button(page, QUESTION_ROWS_Y, "");
 }
 
 static void build_tv_page(lv_obj_t *panel) {
@@ -2565,9 +2625,7 @@ static void build_tv_page(lv_obj_t *panel) {
     tv_rows[i] = build_row(list, tv_titles[i]);
     build_dot(tv_rows[i]);
   }
-  lv_obj_t *note = build_message(page, ui_fonts.body, COLOUR_TEXT_2, TV_NOTE_Y);
-  ui_set_wrapped_text(note, "Uses HDMI-CEC. Some TVs need it turned on in the TV's settings, "
-    "for example Panasonic VIERA Link.");
+  tv_control_notes[0] = build_message(page, ui_fonts.body, COLOUR_TEXT_2, TV_NOTE_Y);
 }
 
 static void build_tv_remote_page(lv_obj_t *panel) {
@@ -2577,9 +2635,7 @@ static void build_tv_remote_page(lv_obj_t *panel) {
     tv_remote_rows[i] = build_row(list, tv_remote_titles[i]);
     build_dot(tv_remote_rows[i]);
   }
-  lv_obj_t *note = build_message(page, ui_fonts.body, COLOUR_TEXT_2, TV_NOTE_Y);
-  ui_set_wrapped_text(note, "Use the arrows, OK, Back, numbers and colour buttons on the TV's "
-    "remote. Some TVs need this turned on in the TV's settings, for example Panasonic VIERA Link.");
+  tv_control_notes[1] = build_message(page, ui_fonts.body, COLOUR_TEXT_2, TV_NOTE_Y);
 }
 
 static void build_follow_tv_page(lv_obj_t *panel) {
@@ -2589,8 +2645,7 @@ static void build_follow_tv_page(lv_obj_t *panel) {
     follow_tv_rows[i] = build_row(list, follow_tv_titles[i]);
     build_dot(follow_tv_rows[i]);
   }
-  lv_obj_t *note = build_message(page, ui_fonts.body, COLOUR_TEXT_2, TV_NOTE_Y);
-  ui_set_wrapped_text(note, follow_tv_note);
+  tv_control_notes[2] = build_message(page, ui_fonts.body, COLOUR_TEXT_2, TV_NOTE_Y);
 }
 
 static void build_make_room_page(lv_obj_t *panel) {
@@ -2636,13 +2691,13 @@ static void build_auto_delete_page(lv_obj_t *panel) {
 static void build_channel_scan_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_CHANNEL_SCAN, "Scan for channels");
   lv_obj_t *list = build_rows(page, HEADED_ROWS_Y);
+  channel_scan_list = list;
   channel_scan_rows[0] = build_row(list, "Scan now");
   const int text_y = NOTE_BELOW_ROWS_Y(1);
+  channel_scan_title = build_message(page, ui_fonts.section, COLOUR_TEXT_1, text_y + SCAN_RESULT_TOP);
   channel_scan_text = build_message(page, ui_fonts.body, COLOUR_TEXT_2, text_y);
-  channel_scan_help = build_message(page, ui_fonts.body, COLOUR_TEXT_2, text_y);
-  ui_set_wrapped_text(channel_scan_help, channel_scan_note);
-  channel_scan_spinner = ui_spinner(page);
-  lv_obj_set_pos(channel_scan_spinner, ui_px(8), text_y);
+  channel_scan_panel = ui_channel_scan_panel(page, SCAN_PANEL_HEIGHT);
+  lv_obj_set_y(channel_scan_panel, HEADED_ROWS_Y);
 }
 
 static void build_standby_after_page(lv_obj_t *panel) {
@@ -2757,6 +2812,14 @@ static void build_network_symbol_page(lv_obj_t *panel) {
   lv_obj_t *note = build_message(pages[LEVEL_NETWORK_SYMBOL], ui_fonts.body, COLOUR_TEXT_2,
     TV_NOTE_Y);
   ui_set_wrapped_text(note, network_symbol_note);
+}
+
+static void build_pip_focus_border_page(lv_obj_t *panel) {
+  build_choice_page(panel, LEVEL_PIP_FOCUS_BORDER, pip_focus_border_titles[0],
+    pip_focus_border_titles, 2, pip_focus_border_rows);
+  lv_obj_t *note = build_message(pages[LEVEL_PIP_FOCUS_BORDER], ui_fonts.body, COLOUR_TEXT_2,
+    TV_NOTE_Y);
+  ui_set_wrapped_text(note, pip_focus_border_note);
 }
 
 static void build_play_next_page(lv_obj_t *panel) {
@@ -2886,9 +2949,9 @@ static void build_delete_game_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_DELETE_GAME, "");
   delete_game_question = headings[LEVEL_DELETE_GAME];
   fit_one_line(delete_game_question);
-  lv_obj_t *detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
+  lv_obj_t *detail = ui_settings_question_create(page);
   ui_set_wrapped_text(detail, "Its saved progress is deleted too.");
-  lv_obj_t *list = build_rows(page, QUESTION_ROWS_Y);
+  lv_obj_t *list = ui_settings_question_list(page, detail);
   for (int i = 0; i < 2; i++) delete_game_rows[i] = build_row(list, delete_game_titles[i]);
 }
 
@@ -2896,9 +2959,9 @@ static void build_start_over_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_START_OVER, "");
   start_over_question = headings[LEVEL_START_OVER];
   fit_one_line(start_over_question);
-  lv_obj_t *detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
+  lv_obj_t *detail = ui_settings_question_create(page);
   ui_set_wrapped_text(detail, "Deletes saved progress, including saves made in the game.");
-  lv_obj_t *list = build_rows(page, QUESTION_ROWS_Y);
+  lv_obj_t *list = ui_settings_question_list(page, detail);
   for (int i = 0; i < 2; i++) start_over_rows[i] = build_row(list, start_over_titles[i]);
 }
 
@@ -3060,11 +3123,12 @@ static void build_hidden_channels_page(lv_obj_t *panel) {
   lv_obj_align(hidden_tally, LV_ALIGN_TOP_RIGHT, -ROW_INSET,
     ui_top_on_baseline(ui_fonts.meta, ui_fonts.title, heading_y()));
   lv_obj_t *lead = ui_text(page, ui_fonts.meta, COLOUR_TEXT_2, hidden_lead);
-  lv_obj_set_pos(lead, ui_px(4), HEADED_ROWS_Y);
+  lv_obj_set_pos(lead, ui_px(4), LEAD_LINE_Y);
   hidden_list = build_rows(page, HIDDEN_ROWS_Y);
-  const int height = whole_rows_height(CONTENT_HEIGHT - HIDDEN_ROWS_Y - ui_px(52)) + ui_px(8);
+  const int height = height_above_hints(HIDDEN_ROWS_Y) + 2 * PADDED_LIST_PAD;
+  lv_obj_set_y(hidden_list, HIDDEN_ROWS_Y - PADDED_LIST_PAD);
   lv_obj_set_size(hidden_list, ROW_WIDTH + ui_px(8), height);
-  lv_obj_set_style_pad_ver(hidden_list, ui_px(4), 0);
+  lv_obj_set_style_pad_ver(hidden_list, PADDED_LIST_PAD, 0);
   lv_obj_add_flag(hidden_list, LV_OBJ_FLAG_SCROLLABLE);
 }
 
@@ -3135,7 +3199,7 @@ static void build_favourite_page(lv_obj_t *panel, int radio) {
   for (int i = 0; i < 2; i++) {
     shown->column_labels[i] = ui_text(page, ui_fonts.meta, COLOUR_TEXT_3, column_titles[i]);
     lv_obj_set_pos(shown->column_labels[i], ui_px(4) + i * (COLUMN_WIDTH + COLUMN_GAP),
-      HEADED_ROWS_Y);
+      LEAD_LINE_Y);
   }
   shown->note = ui_text(page, ui_fonts.body, COLOUR_TEXT_3, notes[radio]);
   lv_label_set_long_mode(shown->note, LV_LABEL_LONG_MODE_WRAP);
@@ -3186,10 +3250,10 @@ static void toggle_kind_favourite(int row) {
 
 static lv_obj_t *build_column_list(lv_obj_t *page, int x) {
   lv_obj_t *list = build_rows(page, COLUMN_ROWS_Y);
-  const int height = whole_rows_height(CONTENT_HEIGHT - COLUMN_ROWS_Y - ui_px(52)) + ui_px(8);
-  lv_obj_set_pos(list, x, COLUMN_ROWS_Y);
+  const int height = height_above_hints(COLUMN_ROWS_Y) + 2 * PADDED_LIST_PAD;
+  lv_obj_set_pos(list, x, COLUMN_ROWS_Y - PADDED_LIST_PAD);
   lv_obj_set_size(list, COLUMN_WIDTH + ui_px(8), height);
-  lv_obj_set_style_pad_ver(list, ui_px(4), 0);
+  lv_obj_set_style_pad_ver(list, PADDED_LIST_PAD, 0);
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   return list;
 }
@@ -3631,17 +3695,18 @@ static void build_resolution_page(lv_obj_t *panel) {
   }
   lv_obj_t *format = lv_obj_get_child(resolution_rows[UI_RESOLUTION_AUTOMATIC], 1);
   lv_obj_align(format, LV_ALIGN_RIGHT_MID, -CHOICE_DOT_CLEARANCE, ROW_TEXT_Y);
-  lv_obj_t *note = build_message(page, ui_fonts.body, COLOUR_TEXT_2, RESOLUTION_NOTE_Y);
-  ui_set_wrapped_text(note, "Automatic uses the sharpest picture the TV supports.");
+  resolution_note = build_message(page, ui_fonts.body, COLOUR_TEXT_2, RESOLUTION_NOTE_Y);
+  lv_obj_set_width(resolution_note, CONTENT_WIDTH - ui_px(8));
+  show_resolution_note();
 }
 
 static void build_remote_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_REMOTE, "Use another remote");
-  lv_obj_t *message = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
+  lv_obj_t *message = ui_settings_question_create(page);
   ui_set_wrapped_text(message, "The Fetch remote works without setup. To use another remote made "
     "for this box, press each of its buttons when the name appears. Exit cancels. "
     "To pair a Bluetooth remote, go back and choose Fetch Bluetooth remote.");
-  remote_button = build_button(page, HEADING_HEIGHT + ui_px(128), "Set up another remote");
+  remote_button = build_button(page, QUESTION_ROWS_Y, "Set up another remote");
 }
 
 static void build_remote_button_pages(lv_obj_t *panel) {
@@ -3749,9 +3814,9 @@ static void build_bluetooth_forget_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_BLUETOOTH_FORGET, "");
   forget_question = headings[LEVEL_BLUETOOTH_FORGET];
   fit_one_line(forget_question);
-  forget_detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
-  lv_obj_t *list = build_rows(page, QUESTION_ROWS_Y);
-  for (int i = 0; i < 2; i++) forget_rows[i] = build_row(list, forget_titles[i]);
+  forget_detail = ui_settings_question_create(page);
+  forget_list = ui_settings_question_list(page, forget_detail);
+  for (int i = 0; i < 2; i++) forget_rows[i] = build_row(forget_list, forget_titles[i]);
 }
 
 static int bluetooth_usable(void) {
@@ -3840,7 +3905,7 @@ static void refresh_bluetooth(void) {
   const char *name = known_remote_name();
   lv_label_set_text_fmt(forget_question, "Forget %s?", bluetooth.voice
     ? "the Fetch Bluetooth remote" : name[0] ? name : "the remote");
-  ui_set_wrapped_text(forget_detail, bluetooth.voice
+  ui_settings_question_ask(forget_detail, forget_list, bluetooth.voice
     ? "It still works when pointed at the box. Voice search stops until the remote is paired again."
     : "Its buttons stop working until you pair it again.");
   style_rows(forget_rows, 2,
@@ -3989,8 +4054,8 @@ static void build_game_pad_pages(lv_obj_t *panel) {
 
 static void build_game_pad_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_GAME_PAD, "Game pad");
-  game_pad_intro = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
-  game_pad_start_button = build_button(page, HEADING_HEIGHT + ui_px(128), "Pair a game pad");
+  game_pad_intro = ui_settings_question_create(page);
+  game_pad_start_button = build_button(page, QUESTION_ROWS_Y, "Pair a game pad");
   game_pad_row = build_row(build_rows(page, HEADED_ROWS_Y), "");
   game_pad_note = build_message(page, ui_fonts.body, COLOUR_TEXT_2,
     HEADED_ROWS_Y + ROW_HEIGHT + GROUP_NOTE_GAP);
@@ -4043,9 +4108,9 @@ static void build_game_pad_forget_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_GAME_PAD_FORGET, "");
   pad_forget_question = headings[LEVEL_GAME_PAD_FORGET];
   fit_one_line(pad_forget_question);
-  lv_obj_t *detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
+  lv_obj_t *detail = ui_settings_question_create(page);
   ui_set_wrapped_text(detail, "Its buttons stop working. To use it again, pair it again.");
-  lv_obj_t *list = build_rows(page, QUESTION_ROWS_Y);
+  lv_obj_t *list = ui_settings_question_list(page, detail);
   for (int i = 0; i < 2; i++) pad_forget_rows[i] = build_row(list, forget_titles[i]);
 }
 
@@ -4166,6 +4231,7 @@ static void refresh_game_pad(void) {
     ? "Pair a Bluetooth game pad to play games and move around the menus. "
       "The remote keeps working too."
     : "Bluetooth isn't available on this box.");
+  lv_obj_set_y(game_pad_start_button, row_y_below(game_pad_intro));
   style_row(game_pad_start_button, focused && level == LEVEL_GAME_PAD);
   lv_label_set_text(lv_obj_get_child(game_pad_row, 0), game_pad.name[0] ? game_pad.name
     : "Game pad");
@@ -4236,7 +4302,7 @@ static void refresh_game_pad_pair(void) {
     "Paired. Press a button on the game pad to try it.", "Done");
   lv_obj_set_pos(pad_message, PAIRED_TEXT_X, HEADING_HEIGHT + ui_px(4));
   lv_obj_set_pos(pad_message_note, PAIRED_TEXT_X, HEADING_HEIGHT + ui_px(40));
-  lv_obj_set_y(pad_button, HEADING_HEIGHT + ui_px(128));
+  lv_obj_set_y(pad_button, QUESTION_ROWS_Y);
 }
 
 static void show_pad_progress(const char *text) {
@@ -4291,9 +4357,9 @@ static void build_updates_page(lv_obj_t *panel) {
 static void build_restart_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_RESTART, "");
   fit_one_line(headings[LEVEL_RESTART]);
-  restart_detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
-  lv_obj_t *list = build_rows(page, QUESTION_ROWS_Y);
-  for (int i = 0; i < 2; i++) restart_rows[i] = build_row(list, restart_titles[i]);
+  restart_detail = ui_settings_question_create(page);
+  restart_list = ui_settings_question_list(page, restart_detail);
+  for (int i = 0; i < 2; i++) restart_rows[i] = build_row(restart_list, restart_titles[i]);
 }
 
 static void build_guide_page(lv_obj_t *panel) {
@@ -4409,11 +4475,12 @@ static void build_parental_pages(lv_obj_t *panel) {
   lv_obj_align(blocked_tally, LV_ALIGN_TOP_RIGHT, -ROW_INSET,
     ui_top_on_baseline(ui_fonts.meta, ui_fonts.title, heading_y()));
   lv_obj_t *lead = ui_text(blocked_page, ui_fonts.meta, COLOUR_TEXT_2, blocked_lead);
-  lv_obj_set_pos(lead, ui_px(4), HEADED_ROWS_Y);
+  lv_obj_set_pos(lead, ui_px(4), LEAD_LINE_Y);
   blocked_list = build_rows(blocked_page, BLOCKED_ROWS_Y);
-  const int height = whole_rows_height(CONTENT_HEIGHT - BLOCKED_ROWS_Y - ui_px(52)) + ui_px(8);
+  const int height = height_above_hints(BLOCKED_ROWS_Y) + 2 * PADDED_LIST_PAD;
+  lv_obj_set_y(blocked_list, BLOCKED_ROWS_Y - PADDED_LIST_PAD);
   lv_obj_set_size(blocked_list, ROW_WIDTH + ui_px(8), height);
-  lv_obj_set_style_pad_ver(blocked_list, ui_px(4), 0);
+  lv_obj_set_style_pad_ver(blocked_list, PADDED_LIST_PAD, 0);
   lv_obj_add_flag(blocked_list, LV_OBJ_FLAG_SCROLLABLE);
 }
 
@@ -4696,11 +4763,10 @@ static void build_away_pages(lv_obj_t *panel) {
   lv_obj_t *sign_in = build_page(panel, LEVEL_AWAY_SIGN_IN, "Sign in to Tailscale");
   ui_away_create(page, TV_NOTE_Y, sign_in, HEADED_ROWS_Y);
   lv_obj_t *sign_out = build_page(panel, LEVEL_AWAY_SIGN_OUT, "Sign out of Tailscale?");
-  lv_obj_t *detail = build_message(sign_out, ui_fonts.body, COLOUR_TEXT_2,
-    HEADING_HEIGHT + ui_px(8));
+  lv_obj_t *detail = ui_settings_question_create(sign_out);
   ui_set_wrapped_text(detail, "Phones can no longer open Freetvbox away from home. "
     "To use it again, choose On and sign in.");
-  lv_obj_t *rows_list = build_rows(sign_out, QUESTION_ROWS_Y);
+  lv_obj_t *rows_list = ui_settings_question_list(sign_out, detail);
   for (int i = 0; i < 2; i++) sign_out_rows[i] = build_row(rows_list, sign_out_titles[i]);
 }
 
@@ -4844,21 +4910,23 @@ static int app_login_resettable(void) {
 
 static void build_computer_pages(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_COMPUTERS, "Paired computers");
-  lv_obj_t *intro = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
-  ui_set_wrapped_text(intro, "Each computer has full control of the box over the home "
-    "network, for installs and updates.");
-  computer_list = build_rows(page, QUESTION_ROWS_Y);
+  computer_list = build_rows(page, HEADED_ROWS_Y);
+  lv_obj_add_flag(computer_list, LV_OBJ_FLAG_SCROLLABLE);
+  computers_empty = build_message(computer_list, ui_fonts.body, COLOUR_TEXT_3, 0);
+  ui_set_wrapped_text(computers_empty, "No paired computers");
   for (int i = 0; i < UI_COMPUTERS_LIMIT; i++) {
     computer_rows[i] = build_row_with_note(computer_list, "", "");
   }
-  computers_empty = build_message(page, ui_fonts.body, COLOUR_TEXT_3, QUESTION_ROWS_Y);
-  ui_set_wrapped_text(computers_empty, "No paired computers");
+  computers_note = build_message(computer_list, ui_fonts.body, COLOUR_TEXT_2, 0);
+  lv_obj_set_style_margin_top(computers_note, GROUP_NOTE_GAP - ROW_GAP, 0);
+  ui_set_wrapped_text(computers_note, "Paired computers can update, repair and uninstall "
+    "Freetvbox. To add one, open the Freetvbox installer on it, choose this box, then Update or "
+    "Repair. Type the code from the TV, then press OK on the remote.");
   lv_obj_t *remove = build_page(panel, LEVEL_COMPUTER_REMOVE, "Remove this computer?");
-  computer_remove_detail = build_message(remove, ui_fonts.body, COLOUR_TEXT_2,
-    HEADING_HEIGHT + ui_px(8));
-  lv_obj_t *list = build_rows(remove, QUESTION_ROWS_Y);
+  computer_remove_detail = ui_settings_question_create(remove);
+  computer_remove_list = ui_settings_question_list(remove, computer_remove_detail);
   for (int i = 0; i < 2; i++) {
-    computer_remove_rows[i] = build_row(list, computer_remove_titles[i]);
+    computer_remove_rows[i] = build_row(computer_remove_list, computer_remove_titles[i]);
   }
 }
 
@@ -4867,7 +4935,7 @@ static int handle_computers_key(enum ui_key key) {
     char text[UI_TEXT * 2];
     snprintf(text, sizeof text, "%s can no longer control the box. Pair it again with a "
       "code from the TV.", computers[focused_computer()].name);
-    ui_set_wrapped_text(computer_remove_detail, text);
+    ui_settings_question_ask(computer_remove_detail, computer_remove_list, text);
     open_level(LEVEL_COMPUTER_REMOVE);
     return 1;
   }
@@ -4896,12 +4964,26 @@ static void refresh_computers(void) {
   else lv_obj_remove_flag(computers_empty, LV_OBJ_FLAG_HIDDEN);
   const int shown = level == LEVEL_COMPUTERS ? rows[LEVEL_COMPUTERS] : -1;
   style_rows(computer_rows, computer_count, shown);
-  if (shown >= 0 && computer_count) {
-    ui_scroll_row_into_view(computer_list, computer_rows[shown]);
-  }
+  end_on_whole_row(computer_list, computers_note);
+  if (shown >= 0) show_computer_focus(shown);
   style_rows(computer_remove_rows, 2,
     level == LEVEL_COMPUTER_REMOVE ? rows[LEVEL_COMPUTER_REMOVE] : -1);
   mark_destructive(computer_remove_rows, LEVEL_COMPUTER_REMOVE);
+}
+
+static void show_computer_focus(int row) {
+  if (!computer_count) ui_scroll_to_y(computer_list, 0);
+  else if (row == computer_count - 1) ui_scroll_row_into_view(computer_list, computers_note);
+  else ui_scroll_row_into_view(computer_list, computer_rows[row]);
+  lv_obj_set_style_opa(computers_note, computers_note_whole() ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+}
+
+static int computers_note_whole(void) {
+  lv_point_t scrolled;
+  lv_obj_get_scroll_end(computer_list, &scrolled);
+  const int bottom = lv_obj_get_y(computers_note) + lv_obj_get_height(computers_note) -
+    lv_obj_get_style_pad_bottom(computers_note, 0);
+  return bottom <= scrolled.y + lv_obj_get_height(computer_list);
 }
 
 static void add_computer_hints(void) {
@@ -4915,10 +4997,10 @@ static int focused_computer(void) {
 
 static void build_developer_confirm_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_SSH_CONFIRM, "Remove all developer keys?");
-  lv_obj_t *detail = build_message(page, ui_fonts.body, COLOUR_TEXT_2, HEADING_HEIGHT + ui_px(8));
+  lv_obj_t *detail = ui_settings_question_create(page);
   ui_set_wrapped_text(detail, "Computers using these keys can no longer sign in. "
     "The key Freetvbox was installed with keeps working.");
-  lv_obj_t *list = build_rows(page, QUESTION_ROWS_Y);
+  lv_obj_t *list = ui_settings_question_list(page, detail);
   for (int i = 0; i < 2; i++) confirm_rows[i] = build_row(list, confirm_titles[i]);
 }
 
@@ -5143,6 +5225,7 @@ static lv_obj_t *paged_list(void) {
   const int group = group_of_level(level);
   if (group >= 0) return group_lists[group];
   if (level == LEVEL_WIFI) return wifi_list;
+  if (level == LEVEL_COMPUTERS) return computer_list;
   if (level == LEVEL_BLOCKED_CHANNELS) return blocked_list;
   if (kids_level(level)) return ui_kids_settings_list(kids_page(level));
   if (level == LEVEL_HIDDEN_CHANNELS) return hidden_list;
@@ -5287,6 +5370,7 @@ static void open_level(enum level next) {
   if (level == LEVEL_GAMES) rows[LEVEL_GAMES] = tv_row(games_menu);
   if (level == LEVEL_MENU_SOUNDS) rows[LEVEL_MENU_SOUNDS] = tv_row(menu_sounds);
   if (level == LEVEL_NETWORK_SYMBOL) rows[LEVEL_NETWORK_SYMBOL] = tv_row(network_symbol_always);
+  if (level == LEVEL_PIP_FOCUS_BORDER) rows[LEVEL_PIP_FOCUS_BORDER] = tv_row(pip_focus_border);
   if (level == LEVEL_PLAY_NEXT) rows[LEVEL_PLAY_NEXT] = tv_row(play_next_episode);
   if (level == LEVEL_RADIO_MOVE) rows[LEVEL_RADIO_MOVE] = radio_timing.move;
   if (level == LEVEL_RADIO_DIM) rows[LEVEL_RADIO_DIM] = radio_timing.dim;
@@ -5440,6 +5524,7 @@ static enum level level_of_place(enum ui_place place) {
     [UI_PLACE_KIDS_SETTINGS] = LEVEL_KIDS_MENU,
     [UI_PLACE_NETWORK_SYMBOL] = LEVEL_NETWORK_SYMBOL,
     [UI_PLACE_IP_ADDRESS] = LEVEL_IP_ADDRESS,
+    [UI_PLACE_PIP_FOCUS_BORDER] = LEVEL_PIP_FOCUS_BORDER,
   };
   return place > UI_PLACE_NONE && place < UI_PLACE_COUNT ? levels[place] : LEVEL_TOP;
 }
@@ -5528,7 +5613,7 @@ static void activate(void) {
     if (!guide_updating()) ui_status_update_guide();
   }
   else if (level == LEVEL_CHANNEL_SCAN) {
-    if (!channel_scan_running()) ask_to_scan();
+    if (!ui_settings_channel_scan_running()) ask_to_scan();
   }
   else if (level == LEVEL_SUBTITLE_STYLE) cycle_style_row(row);
   else if (level == LEVEL_SCREENSAVER) choose_screensaver_row(row);
@@ -5672,6 +5757,10 @@ static void activate(void) {
     if (handlers.set_network_symbol_always) {
       handlers.set_network_symbol_always(network_symbol_always);
     }
+    close_page();
+  } else if (level == LEVEL_PIP_FOCUS_BORDER) {
+    ui_set_pip_focus_border(tv_row(row));
+    if (handlers.set_pip_focus_border) handlers.set_pip_focus_border(pip_focus_border);
     close_page();
   } else if (level == LEVEL_PLAY_NEXT) {
     play_next_episode = tv_row(row);
@@ -5895,6 +5984,7 @@ static void refresh(void) {
   refresh_groups();
   refresh_clock_dots();
   refresh_wifi_note();
+  refresh_tv_control_notes();
   style_rows(clock_rows, 2, level == LEVEL_CLOCK ? rows[LEVEL_CLOCK] : -1);
   refresh_menu_title_rows();
   refresh_choice_dots(resolution_rows, UI_RESOLUTION_COUNT, resolution);
@@ -5938,6 +6028,7 @@ static void refresh(void) {
   style_rows(menu_sounds_rows, 2, level == LEVEL_MENU_SOUNDS ? rows[LEVEL_MENU_SOUNDS] : -1);
   refresh_choice_page(network_symbol_rows, 2, tv_row(network_symbol_always),
     LEVEL_NETWORK_SYMBOL);
+  refresh_choice_page(pip_focus_border_rows, 2, tv_row(pip_focus_border), LEVEL_PIP_FOCUS_BORDER);
   refresh_choice_dots(play_next_rows, 2, tv_row(play_next_episode));
   style_rows(play_next_rows, 2, level == LEVEL_PLAY_NEXT ? rows[LEVEL_PLAY_NEXT] : -1);
   refresh_choice_page(radio_move_rows, UI_RADIO_MOVE_COUNT, radio_timing.move, LEVEL_RADIO_MOVE);
@@ -6012,13 +6103,14 @@ static void refresh_updates(void) {
   }
   const int text_y = HEADED_ROWS_Y + update_row_count() * (ROW_HEIGHT + ROW_GAP) + UPDATES_TEXT_TOP;
   lv_obj_set_y(update_version_text, text_y);
-  lv_obj_set_y(update_note_text,
-    text_y + lv_font_get_line_height(ui_fonts.body) + UPDATES_TEXT_GAP);
   char checked[UI_TEXT];
   describe_last_check(checked, sizeof checked);
   char version[UI_LONG_TEXT];
-  snprintf(version, sizeof version, "Version %s · %s", updates.current, checked);
+  snprintf(version, sizeof version, updates.source[0] ? "Version %s · %s · Updates from %s"
+    : "Version %s · %s", updates.current, checked, updates.source);
   ui_set_wrapped_text(update_version_text, version);
+  lv_obj_update_layout(update_version_text);
+  lv_obj_set_y(update_note_text, text_y + lv_obj_get_height(update_version_text) + UPDATES_TEXT_GAP);
   char note[UI_LONG_TEXT];
   ui_set_wrapped_text(update_note_text, update_note(note, sizeof note));
 }
@@ -6026,7 +6118,8 @@ static void refresh_updates(void) {
 static void refresh_restart(void) {
   const struct restart_block *block = restart_block();
   lv_label_set_text(headings[LEVEL_RESTART], block ? block->title : "Restart Freetvbox?");
-  ui_set_wrapped_text(restart_detail, block ? block->detail : "Recordings in progress stop.");
+  ui_settings_question_ask(restart_detail, restart_list,
+    block ? block->detail : "Recordings in progress stop.");
   lv_label_set_text(lv_obj_get_child(restart_rows[0], 0), block ? "Back" : restart_titles[0]);
   if (block) lv_obj_add_flag(restart_rows[1], LV_OBJ_FLAG_HIDDEN);
   else lv_obj_remove_flag(restart_rows[1], LV_OBJ_FLAG_HIDDEN);
@@ -6037,9 +6130,26 @@ static void refresh_guide(void) {
   const int updating = guide_updating();
   lv_label_set_text(lv_obj_get_child(guide_rows[0], 1), updating ? "Updating" : "");
   style_rows(guide_rows, 1, level == LEVEL_GUIDE ? 0 : -1);
-  ui_set_wrapped_text(guide_status_text, updating ? "Updating guide" : guide_age());
+  if (updating) ui_set_wrapped_text(guide_status_text, "Updating guide");
+  else show_guide_age();
   lv_obj_set_x(guide_status_text, updating ? GUIDE_SPINNER_INDENT : ui_px(4));
+  place_guide_schedule();
   ui_spinner_show(guide_spinner, updating);
+}
+
+static void show_guide_age(void) {
+  char gaps[UI_LONG_TEXT];
+  char text[UI_TEXT + UI_LONG_TEXT];
+  const int has_gaps = ui_health_describe_guide_gaps(&ui_status_latest()->guide.gaps, gaps,
+    sizeof gaps);
+  snprintf(text, sizeof text, "%s%s%s", guide_age(), has_gaps ? ". " : "", has_gaps ? gaps : "");
+  ui_set_wrapped_text(guide_status_text, text);
+}
+
+static void place_guide_schedule(void) {
+  lv_obj_update_layout(guide_status_text);
+  lv_obj_set_y(guide_schedule_text, NOTE_BELOW_ROWS_Y(1) + lv_obj_get_height(guide_status_text) +
+    UPDATES_TEXT_GAP);
 }
 
 static const struct restart_block *restart_block(void) {
@@ -6051,112 +6161,181 @@ static const struct restart_block *restart_block(void) {
     "Restart when the recording ends."};
   const struct ui_status *status = ui_status_latest();
   if (status->recordings_in_progress > 0) return &recording;
-  if (channel_scan_running()) return &scan;
+  if (ui_settings_channel_scan_running()) return &scan;
   return status->recording_due ? &due : NULL;
 }
 
 static void refresh_channel_scan(void) {
-  const int running = channel_scan_running();
-  lv_label_set_text(lv_obj_get_child(channel_scan_rows[0], 1), running ? "Scanning" : "");
+  const int running = ui_settings_channel_scan_running();
   style_rows(channel_scan_rows, 1, level == LEVEL_CHANNEL_SCAN ? 0 : -1);
-  const char *scan_result = describe_channel_scan();
-  ui_set_wrapped_text(channel_scan_text, scan_result);
-  lv_obj_update_layout(channel_scan_text);
-  lv_obj_set_y(channel_scan_help, NOTE_BELOW_ROWS_Y(1) +
-    (scan_result[0] ? lv_obj_get_height(channel_scan_text) + UPDATES_TEXT_GAP : 0));
-  lv_obj_set_x(channel_scan_text, running ? GUIDE_SPINNER_INDENT : ui_px(4));
-  ui_spinner_show(channel_scan_spinner, running);
+  lv_obj_set_flag(channel_scan_list, LV_OBJ_FLAG_HIDDEN, running);
+  lv_obj_set_flag(channel_scan_text, LV_OBJ_FLAG_HIDDEN, running);
+  if (running) {
+    lv_obj_add_flag(channel_scan_title, LV_OBJ_FLAG_HIDDEN);
+    ui_channel_scan_panel_show(channel_scan_panel);
+    return;
+  }
+  ui_channel_scan_panel_hide(channel_scan_panel);
+  show_scan_result();
+}
+
+static void show_scan_result(void) {
+  struct ui_scan_result result;
+  ui_settings_scan_result(&result);
+  const int has_result = result.title[0] != 0;
+  lv_obj_set_flag(channel_scan_title, LV_OBJ_FLAG_HIDDEN, !has_result);
+  ui_set_wrapped_text(channel_scan_title, result.title);
+  lv_obj_update_layout(channel_scan_title);
+  lv_obj_set_y(channel_scan_text, NOTE_BELOW_ROWS_Y(1) + (has_result
+    ? SCAN_RESULT_TOP + lv_obj_get_height(channel_scan_title) + UPDATES_TEXT_GAP : 0));
+  const char *note = ui_status_latest()->no_tv_channels ? first_scan_note : channel_scan_note;
+  ui_set_wrapped_text(channel_scan_text, has_result ? result.detail : note);
 }
 
 static int handle_channel_scan_key(enum ui_key key) {
+  if (key == UI_KEY_RED && ui_channel_scan_stoppable()) {
+    ui_channel_scan_ask_to_stop();
+    return 1;
+  }
   if (key != UI_KEY_YELLOW) return handle_list_key(key, 1);
-  if (!channel_scan_running() && ui_weak_channels_count()) open_level(LEVEL_WEAK_CHANNELS);
+  if (!ui_settings_channel_scan_running() && ui_weak_channels_count()) open_level(LEVEL_WEAK_CHANNELS);
   return 1;
 }
 
 static void add_channel_scan_hints(void) {
   if (level == LEVEL_WEAK_CHANNELS) ui_weak_channels_hints(wayfinding_bar);
-  if (level != LEVEL_CHANNEL_SCAN || channel_scan_running() || !ui_weak_channels_count()) return;
+  if (level == LEVEL_CHANNEL_SCAN && ui_channel_scan_stoppable()) {
+    ui_colour_hint(wayfinding_bar, COLOUR_RECORD, "Stop scanning");
+  }
+  if (level != LEVEL_CHANNEL_SCAN || ui_settings_channel_scan_running() || !ui_weak_channels_count()) return;
   ui_colour_hint(wayfinding_bar, COLOUR_KEY_YELLOW, "Weak channels");
 }
 
 static void ask_to_scan(void) {
+  if (ui_status_latest()->no_tv_channels) {
+    ui_channel_scan_start();
+    return;
+  }
   struct ui_notice notice = {.kind = UI_NOTICE_CHANNEL_SCAN};
   snprintf(notice.title, sizeof notice.title, "Scan for channels?");
-  snprintf(notice.detail, sizeof notice.detail, "%s", channel_scan_note);
+  snprintf(notice.detail, sizeof notice.detail, "%s", scan_question_text);
   snprintf(notice.accept, sizeof notice.accept, "Scan");
   snprintf(notice.dismiss, sizeof notice.dismiss, "Cancel");
   ui_show_notice(&notice);
 }
 
-static int channel_scan_running(void) {
+int ui_settings_channel_scan_running(void) {
   const enum ui_channel_scan_stage stage = ui_status_latest()->channel_scan.stage;
   return stage != UI_CHANNEL_SCAN_IDLE && stage != UI_CHANNEL_SCAN_DONE &&
     stage != UI_CHANNEL_SCAN_FAILED;
 }
 
-static const char *describe_channel_scan(void) {
+const char *ui_settings_channel_scan_words(void) {
   const struct ui_channel_scan_status *scan = &ui_status_latest()->channel_scan;
   char *out = channel_scan_status_text;
   const size_t size = sizeof channel_scan_status_text;
+  if (scan->stopping) return "Stopping the scan";
   if (scan->stage == UI_CHANNEL_SCAN_CHECKING_FREQUENCIES) {
-    snprintf(out, size, "Checking frequencies: %d of %d", scan->frequencies_checked,
+    describe_step(out, size, scan->muxes_total ? "Comparing signals" : "Checking frequencies", scan->frequencies_checked,
       scan->frequencies_total);
   } else if (scan->stage == UI_CHANNEL_SCAN_SCANNING) {
-    snprintf(out, size, "Scanning frequencies: %d of %d", scan->muxes_scanned, scan->muxes_total);
+    describe_step(out, size, "Reading channels", scan->muxes_scanned, scan->muxes_total);
   } else if (scan->stage == UI_CHANNEL_SCAN_ADDING_CHANNELS) {
     snprintf(out, size, "Adding channels");
-  } else {
-    return describe_finished_scan(scan);
-  }
+  } else out[0] = 0;
   return out;
 }
 
-static const char *describe_finished_scan(const struct ui_channel_scan_status *scan) {
-  char *out = channel_scan_status_text;
-  const size_t size = sizeof channel_scan_status_text;
-  const int added = scan->channels_after - scan->channels_before;
-  if (scan->stage == UI_CHANNEL_SCAN_IDLE) return "";
+static void describe_step(char *out, size_t size, const char *step, int done, int total) {
+  if (total) snprintf(out, size, "%s: %d of %d", step, done, total);
+  else snprintf(out, size, "%s", step);
+}
+
+void ui_settings_scan_result(struct ui_scan_result *result) {
+  const struct ui_status *status = ui_status_latest();
+  const struct ui_channel_scan_status *scan = &status->channel_scan;
+  set_result(result, "", "");
+  if (scan->stage == UI_CHANNEL_SCAN_IDLE && scan->stopped) {
+    set_result(result, "Scan stopped", "No channels were added or changed.");
+  } else if (scan->stage == UI_CHANNEL_SCAN_FAILED) {
+    describe_unfinished_scan(result, scan);
+  } else if (scan->stage == UI_CHANNEL_SCAN_DONE && scan->no_signal) {
+    set_result(result, "No TV signal found", scan->channels_after > 0
+      ? "Your channels stay in the list. Check the aerial cable, then scan again."
+      : "Check the aerial cable, then scan again.");
+  } else if (scan->stage == UI_CHANNEL_SCAN_DONE) {
+    describe_finished_scan(result, scan);
+    if (status->recordings_wait) add_detail(result, "%s", UI_RECORDINGS_WAIT);
+  }
+}
+
+static void describe_unfinished_scan(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan) {
   if (scan->refusal == UI_CHANNEL_SCAN_RECORDING_NOW) {
-    return "A recording is in progress. Scan again after it finishes.";
-  }
-  if (scan->refusal == UI_CHANNEL_SCAN_RECORDING_SOON) {
-    return "A recording starts before a scan could finish. Scan again after it.";
-  }
-  if (scan->stage == UI_CHANNEL_SCAN_FAILED) return "The scan did not finish. Try again.";
-  char found[UI_TEXT] = " No new channels.";
-  if (scan->channels_moved) found[0] = 0;
-  if (added > 0) snprintf(found, sizeof found, " %d new channel%s.", added, added == 1 ? "" : "s");
-  const int moved = scan->channels_moved;
-  char switched[UI_TEXT] = "";
-  if (moved) {
-    snprintf(switched, sizeof switched, " %d channel%s switched to a stronger signal.", moved,
-      moved == 1 ? "" : "s");
-  }
-  const int weak = scan->weak_count;
-  char skipped[UI_TEXT] = "";
-  if (weak) {
-    snprintf(skipped, sizeof skipped, " %d weak channel group%s skipped.", weak,
-      weak == 1 ? " was" : "s were");
-  }
-  char signals[2 * UI_LONG_TEXT];
-  describe_signals(scan, signals, sizeof signals);
-  snprintf(out, size, "Scan finished.%s%s%s%s", found, switched, signals, skipped);
-  return out;
+    set_result(result, "A recording is in progress", "Scan again after it finishes.");
+  } else if (scan->refusal == UI_CHANNEL_SCAN_RECORDING_SOON) {
+    set_result(result, "A recording starts soon",
+      "It starts before a scan could finish. Scan again after it.");
+  } else set_result(result, "The scan did not finish", "Try again.");
 }
 
-static void describe_signals(const struct ui_channel_scan_status *scan, char *out, size_t size) {
+static void describe_finished_scan(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan) {
+  const int added = LV_MAX(scan->channels_after - scan->channels_before, 0);
+  const char *ending = added == 1 ? "" : "s";
+  if (!added) {
+    set_result(result, scan->channels_moved ? "Scan finished"
+      : scan->channels_after ? "No new channels" : "No TV channels found", "");
+  }
+  else if (scan->channels_before) {
+    snprintf(result->title, sizeof result->title, "%d new channel%s", added, ending);
+  } else snprintf(result->title, sizeof result->title, "%d channel%s found", added, ending);
+  const int faint = scan->faint_added;
+  if (faint) {
+    add_detail(result, "%d new channel group%s a weak signal and may break up.", faint,
+      faint == 1 ? " has" : "s have");
+  }
+  const int moved = scan->channels_moved;
+  if (moved) {
+    add_detail(result, "%d channel%s switched to a stronger signal.", moved, moved == 1 ? "" : "s");
+  }
+  describe_signals(result, scan);
+  const int weak = scan->weak_count;
+  if (weak) {
+    add_detail(result, "%d weak channel group%s skipped.", weak, weak == 1 ? " was" : "s were");
+  }
+  if (weak && !scan->channels_after) add_detail(result, "Check the aerial, then scan again.");
+}
+
+static void describe_signals(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan) {
   const char *names = scan->still_break_up;
   if (scan->not_compared && names[0]) {
-    snprintf(out, size, " Not all signals were compared. Scan again to look for a stronger signal "
+    add_detail(result, "Not all signals were compared. Scan again to look for a stronger signal "
       "for %s.", names);
   } else if (scan->not_compared) {
-    snprintf(out, size, " Not all signals were compared. Scan again.");
+    add_detail(result, "Not all signals were compared. Scan again.");
   } else if (names[0]) {
-    snprintf(out, size, " No stronger signal found for %s. Check the aerial.", names);
-  } else {
-    out[0] = 0;
+    add_detail(result, "No stronger signal found for %s. Check the aerial.", names);
   }
+}
+
+static void set_result(struct ui_scan_result *result, const char *title, const char *detail) {
+  snprintf(result->title, sizeof result->title, "%s", title);
+  snprintf(result->detail, sizeof result->detail, "%s", detail);
+}
+
+static void add_detail(struct ui_scan_result *result, const char *format, ...) {
+  size_t used = strlen(result->detail);
+  if (used && used + 1 < sizeof result->detail) result->detail[used++] = ' ';
+  va_list values;
+  va_start(values, format);
+  vsnprintf(result->detail + used, sizeof result->detail - used, format, values);
+  va_end(values);
+}
+
+int ui_settings_on_scan_page(void) {
+  return focused && level == LEVEL_CHANNEL_SCAN;
 }
 
 static int guide_updating(void) {
@@ -6212,6 +6391,11 @@ static const char *update_note(char *out, size_t size) {
     snprintf(out, size, "Installing %s", updates.available);
     return out;
   }
+  if (updates.state == UI_UPDATE_READY && updates.own_version) {
+    snprintf(out, size, "Freetvbox %s is ready. Install now replaces this version, %s. "
+      "Recordings and settings stay.", updates.available, updates.current);
+    return out;
+  }
   if (updates.state == UI_UPDATE_READY) {
     snprintf(out, size, updates.automatic
       ? "%s is ready. It installs when the TV is off or overnight." : "%s is ready.", updates.available);
@@ -6227,7 +6411,7 @@ static const char *update_note(char *out, size_t size) {
 static const char *update_problem(void) {
   static const char *const notes[] = {
     "", "Up to date", "Couldn't reach the update server.", "The update didn't pass its checks.",
-    "Updates need a reinstall of Freetvbox.", "Clock not set yet. Try again soon.",
+    "This version has no automatic updates.", "Clock not set yet. Try again soon.",
     "Check the recordings disk, then try again.", "Couldn't install the update.",
   };
   return notes[updates.note];
@@ -6312,7 +6496,22 @@ static void show_developer_text(const char *intro, const char *command, const ch
 
 static void show_automatic_format(void) {
   lv_obj_t *format = lv_obj_get_child(resolution_rows[UI_RESOLUTION_AUTOMATIC], 1);
-  lv_label_set_text(format, resolution == UI_RESOLUTION_AUTOMATIC ? automatic_format : "");
+  lv_label_set_text(format, format_of_automatic);
+}
+
+static void show_resolution_note(void) {
+  char text[UI_LONG_TEXT];
+  const int sharper_waits = resolution == UI_RESOLUTION_COUNT && format_now[0] &&
+    strcmp(format_now, format_of_automatic);
+  if (sharper_waits) {
+    snprintf(text, sizeof text, "The picture is %s now. Your TV lists %s too. To try it, choose "
+      "Automatic.", format_now, format_of_automatic);
+  }
+  else {
+    snprintf(text, sizeof text, "%s%s%sAutomatic uses the sharpest picture that your TV lists.",
+      format_now[0] ? "The picture is " : "", format_now, format_now[0] ? " now. " : "");
+  }
+  ui_set_wrapped_text(resolution_note, text);
 }
 
 static void refresh_groups(void) {
@@ -6405,6 +6604,19 @@ static void refresh_clock_dots(void) {
   }
 }
 
+static void refresh_tv_control_notes(void) {
+  static const char *const usual[] = {tv_power_note, tv_remote_note, follow_tv_note};
+  static char shown[UI_TEXT] = "not shown yet";
+  char down[UI_TEXT] = {0};
+  ui_health_describe_tv_control_down(&ui_status_latest()->sensors, down, sizeof down);
+  if (!strcmp(down, shown)) return;
+  snprintf(shown, sizeof shown, "%s", down);
+  char text[UI_LONG_TEXT];
+  snprintf(text, sizeof text, "HDMI control has not worked for %s. Freetvbox connects again on "
+    "its own. If this stays, restart the box.", down);
+  for (int i = 0; i < 3; i++) ui_set_wrapped_text(tv_control_notes[i], down[0] ? text : usual[i]);
+}
+
 static void refresh_wifi_note(void) {
   const char *note = scanned_count || current_ssid[0] ? "" : "No networks found";
   lv_label_set_text(wifi_note, scanning ? "Scanning for networks" : note);
@@ -6430,6 +6642,7 @@ static int paged_row_count(void) {
   if (level == LEVEL_TOP) return root_rows();
   if (group >= 0) return group_row_count(group) + group_note_scrolls(group);
   if (level == LEVEL_WIFI) return wifi_choice_count();
+  if (level == LEVEL_COMPUTERS) return computer_count;
   if (level == LEVEL_WEAK_CHANNELS) return ui_weak_channels_count();
   if (level == LEVEL_BLOCKED_CHANNELS) return ui_channel_total();
   if (kids_level(level)) return ui_kids_settings_rows(kids_page(level));

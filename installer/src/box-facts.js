@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import {connectToBox} from './install.js'
 import {boxAdminPassword} from './admin-login.js'
-import {planFetchImport} from './fetch-import.js'
+import {NO_CHANNELS, planFetchImport} from './fetch-import.js'
 import {laterSources, laterSummary} from './install-choices.js'
 import {readInstallerComputer} from './computer-name.js'
 import {listKeptSets} from './kept.js'
@@ -15,7 +15,7 @@ import {parseSummary, UNINSTALL_SCRIPT} from './uninstall.js'
 
 const FACTS_MS = 30000
 const NOTHING_KNOWN = {signedIn: false, recordings: null, kept: null, sources: null, summary: null,
-  fetchFiles: null, canFinish: false, installedFrom: null}
+  fetchFiles: null, canFinish: false, installedFrom: null, needsScan: false}
 
 export const readBoxFacts = async ({host, mac, ui, connect = connectToBox, hasLogin = loginSaved,
   readPlan = fetchPlanOf, readSets = listKeptSets, loadState = loadBoxState,
@@ -32,7 +32,10 @@ export const readBoxFacts = async ({host, mac, ui, connect = connectToBox, hasLo
     const sets = await readSets({shell, mac}).catch(() => null)
     Object.assign(facts, await recordingsOn({shell}).catch(() => null))
     if (sets && facts.kept) facts.kept.hasSettings = sets.some(({onBox, summary}) => onBox && summary)
-    const plan = await readPlan({shell, host, mac}).catch(() => null)
+    const plan = await readPlan({shell, host, mac}).catch((error) => {
+      facts.needsScan = error.code === NO_CHANNELS
+      return null
+    })
     if (!plan || !sets) return
     facts.sources = laterSources({sets, plan})
     facts.summary = hasSourceToOffer(facts.sources) ? laterSummary(facts.sources) : null

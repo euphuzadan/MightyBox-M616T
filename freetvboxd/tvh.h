@@ -58,6 +58,7 @@ double tvh_number(const cJSON *object, const char *name);
 
 struct tvh_live_service {
   uint32_t frequency_hz;
+  uint32_t bandwidth_mhz;
   uint16_t pcr_pid;
   uint16_t video_pid;
   uint16_t audio_pid;

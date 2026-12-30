@@ -67,7 +67,7 @@ export const findHiddenFromTerminal = async ({ui, ...pretend}) => {
 const FAR_SERVICE_ADDRESS = '10.204.236.90'
 const INTERNET_ADDRESS = '203.0.113.1'
 const OWN_WAY_MS = 6000
-const FINAL_FAILURES = new Set(['no-lease', 'not-moved', 'other-network', 'auth'])
+const FINAL_FAILURES = new Set(['no-lease', 'not-fetch', 'not-moved', 'other-network', 'auth'])
 
 const isUsable = ({present, near}) => present.isConnected && coversAllOfTen(present) &&
   near.some(({name}) => name === present.name)

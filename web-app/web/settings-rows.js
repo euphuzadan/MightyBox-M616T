@@ -67,6 +67,9 @@ export const SETTING_SECTIONS = [
         ['stretch', 'Stretch']]},
     {name: 'picture_rate', label: 'Picture rate', tvOnly: true,
       choices: [[50, '50 Hz'], [60, '60 Hz']]},
+    {name: 'pip_focus_border', label: 'Show picture in picture focus border',
+      note: 'The teal border shows which picture has the sound. When this is off, only the ' +
+        'sound icon shows it.'},
   ]},
   {group: 'picture-and-sound', title: 'Sound', rows: [
     {name: 'surround_sound', label: 'Surround sound',

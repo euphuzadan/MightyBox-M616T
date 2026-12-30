@@ -151,3 +151,10 @@ test('the address of a half-uninstalled box with its stock name finds the uninst
     ...network({state: stoppedState})})
   assert.equal(target.uninstall, 'stopped')
 })
+
+test('a device that is probably not a Fetch box gets no second login', async () => {
+  const other = {...ROUTER, isOther: true}
+  const [found] = await labelBoxes({boxes: [other], readBoxes: async () => [],
+    open: async () => assert.fail('a login was sent')})
+  assert.equal(found.unread, true)
+})

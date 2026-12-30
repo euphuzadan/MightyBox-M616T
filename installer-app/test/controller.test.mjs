@@ -124,6 +124,12 @@ test('a box whose TV program is down can be listed, typed and updated', async ()
   assert.equal(result.address, silent.host)
 })
 
+test('the list of the app keeps the mark of a device that is probably not a Fetch box', async () => {
+  const router = {host: '192.168.1.1', kind: 'service-mode', banner: 'router login:', isOther: true}
+  assert.equal(boxView({found: router, appVersion: '1.0.0'}).isOther, true)
+  assert.equal('isOther' in boxView({found: {...router, isOther: undefined}, appVersion: '1.0.0'}), false)
+})
+
 test('the app finds boxes whose TV program is down in the search and at a typed address', async () => {
   const {realCore} = await import('../src/core.js')
   const {findEveryBox, probeEveryBox} = await import('../../installer/src/silent-box.js')
@@ -399,7 +405,7 @@ test('an install against the fake box runs all 8 parts and returns the Done deta
   const {result} = await installWith({controller, answers: {source: 'fresh', 'import-recordings': true}})
   assert.deepEqual(result, {address: '192.0.2.40', wifiAddress: '192.0.2.41',
     webApp: 'http://192.0.2.41/', remoteLearnt: true, welcomeWaits: true, channels: 34,
-    weakNotice: '', packagesNotice: '',
+    weakNotice: '', packagesNotice: '', isWithoutTv: false, withoutTv: [],
     mac: '02:00:00:00:00:40', autoPicks: [], across: {isBack: false,
       cameBack: ['34 TV channels and 32 Fetch recordings.'], missing: [], setAgain: [],
       onDrive: ['Your Fetch settings. Freetvbox isn’t using them.'], onComputer: [],
@@ -993,6 +999,14 @@ test('a box with a newer Freetvbox is not uninstalled', async () => {
   assert.deepEqual(calls.uninstall, [])
 })
 
+test('a version above the newest release is another version, and it can be uninstalled', async () => {
+  const other = {...BOX, kind: 'installed', version: '2.0.0'}
+  const {controller, calls} = makeUninstaller({probe: async () => other,
+    env: {FREETVBOX_FAKE_NEWEST: '0.109.0'}})
+  await controller.run({...BOX, action: 'uninstall', keep: true})
+  assert.equal(calls.uninstall.length, 1)
+})
+
 test('Stop waiting ends the wait and keeps the login', async () => {
   const {controller, calls} = makeUninstaller({env: {FREETVBOX_FAKE_OUTCOMES: 'endless'}})
   const running = controller.run({...BOX, action: 'uninstall', keep: true})
@@ -1047,6 +1061,20 @@ test('an installed box reads Update, Repair, or newer by version', () => {
     appVersion: '0.108.0'}).action
   assert.deepEqual(['0.104.0', '0.108.0', '0.109.0', undefined].map(action),
     ['update', 'repair', 'newer', 'update'])
+})
+
+test('a box with another version of Freetvbox gets the install, not the newest installer', () => {
+  const view = (version, newest) => {
+    const {action, isAnotherVersion = false} = boxView({appVersion: '0.108.0', newest,
+      found: {host: 'h', kind: 'installed', version}})
+    return [action, isAnotherVersion]
+  }
+  assert.deepEqual(view('0.108.0-custom'), ['update', true])
+  assert.deepEqual(view('2.0.0-custom'), ['update', true])
+  assert.deepEqual(view('2.0.0', '0.109.0'), ['update', true])
+  assert.deepEqual(view('0.109.0', '0.109.0'), ['newer', false])
+  assert.deepEqual(view('0.109.0', null), ['newer', false])
+  assert.deepEqual(view('0.104.0', '0.109.0'), ['update', false])
 })
 
 const waitFor = async (check) => {

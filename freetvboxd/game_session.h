@@ -37,6 +37,7 @@ int game_session_board_frame(struct game_board_frame *frame, uint32_t wanted_ref
   int (*keep_waiting)(void));
 void game_session_board_frame_done(void);
 int game_session_board_state(void *out, size_t size);
+void game_session_board_timing(int *refreshes, int *keys_waiting);
 uint32_t game_session_board_events_written(void);
 int game_session_board_events(uint32_t *seen, uint32_t *events);
 int game_session_board_drawn(void);
@@ -48,9 +49,12 @@ void game_session_next_stage(void);
 enum game_place game_session_stop(void);
 enum game_place game_session_place(void);
 void game_session_press(uint32_t button);
+int game_session_hold_until(uint32_t button, int64_t until_ms);
+void game_session_lift(uint32_t button);
 void game_session_hold(uint32_t buttons);
 void game_session_release_due(void);
 int game_session_frame(struct game_frame *frame);
+int game_session_drawn(void);
 int game_session_failed(void);
 
 #endif

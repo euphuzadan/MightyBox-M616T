@@ -38,6 +38,8 @@ enum update_self_check {
   UPDATE_SELF_CHECK_FAILED,
 };
 
+#define UPDATE_SOURCE_TEXT 96
+
 struct update_status {
   unsigned generation;
   int automatic;
@@ -53,6 +55,7 @@ struct update_status {
   char available[UPDATE_VERSION_TEXT];
   char failed[UPDATE_VERSION_TEXT];
   char previous[UPDATE_VERSION_TEXT];
+  char source[UPDATE_SOURCE_TEXT];
   int64_t last_check;
   int64_t ready_since;
   int64_t snooze_until;
@@ -79,7 +82,7 @@ void updates_snooze_prompt(void);
 void updates_share_name_servers(void);
 int updates_fetch_release_file(const char *chroot_directory, const char *tag, const char *name,
   long limit);
-int updates_read_public_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]);
+int updates_read_kit_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]);
 int updates_clock_synced(void);
 
 #endif

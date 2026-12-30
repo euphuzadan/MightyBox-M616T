@@ -70,6 +70,7 @@ const struct sprite_image *racer_objects_glow(float side);
 void racer_objects_put(const struct sprite_frame *frame, const struct sprite_image *image,
   struct sprite_area area, int opacity);
 const struct sprite_image *racer_objects_player(int lean, int light);
+const struct sprite_image *racer_objects_charged_player(int lean, int light);
 const struct sprite_image *racer_objects_flame(struct racer_flame flame);
 const struct racer_exhausts *racer_objects_player_exhausts(void);
 const struct sprite_image *racer_objects_crash(enum racer_crash_look look, int frame, int light);

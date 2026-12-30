@@ -33,7 +33,7 @@ run_part() {
 
 asan_tests() {
   step "Unit tests with AddressSanitizer and UndefinedBehaviorSanitizer"
-  TEST_CFLAGS="$sanitizers" TEST_OUT=$directory/build sh freetvboxd/tests/run.sh \
+  TEST_CFLAGS="$sanitizers" TEST_OUT=$directory/build sh freetvboxd/tests/run.sh native \
     > $directory/asan-tests.log 2>&1 || fail_with $directory/asan-tests.log
 }
 
@@ -46,7 +46,7 @@ asan_walk() {
 leak_tests() {
   local test
   step "Leak check of the unit tests (leaks --atExit)"
-  TEST_CFLAGS="-g" TEST_OUT=$directory/build sh freetvboxd/tests/run.sh > $directory/tests.log 2>&1 \
+  TEST_CFLAGS="-g" TEST_OUT=$directory/build sh freetvboxd/tests/run.sh native > $directory/tests.log 2>&1 \
     || fail_with $directory/tests.log
   for test in $directory/build/*_test; do
     wait_for_free_slot
@@ -64,7 +64,8 @@ wait_for_all() {
   for pid in $(jobs -p); do
     wait "$pid" || failures=$((failures + 1))
   done
-  [ $failures = 0 ] || { echo "HOST SANITIZE FAILED: $failures checks failed" >&2; exit 1; }
+  [ ! -s "$directory/failures" ] || failures=$(wc -l < "$directory/failures" | tr -d ' ')
+  [ "$failures" = 0 ] || { echo "HOST SANITIZE FAILED: $failures checks failed" >&2; exit 1; }
 }
 
 leak_walk() {
@@ -164,6 +165,7 @@ step() {
 }
 
 fail_with() {
+  echo "$1" >> "$directory/failures"
   tail -n 40 "$1" >&2
   echo "HOST SANITIZE FAILED: see $1" >&2
   exit 1

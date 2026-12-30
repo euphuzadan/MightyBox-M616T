@@ -185,6 +185,8 @@ static const struct field change_settings_fields[] = {
   {"menu_sounds", SWITCH, 0, 0, 0, NULL, NULL, "Play menu sounds."},
   {"four_three", CHOICE, 0, 0, 0, "bars|fill|stretch", NULL,
     "How a 4:3 programme fills the screen."},
+  {"pip_focus_border", SWITCH, 0, 0, 0, NULL, NULL,
+    "Show a teal border on the picture with the sound."},
   {"radio_menu", SWITCH, 0, 0, 0, NULL, NULL, "Show radio in the menu."},
   {"games_menu", SWITCH, 0, 0, 0, NULL, NULL, "Show games in the menu."},
 };

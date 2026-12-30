@@ -73,7 +73,7 @@ export const reachFromTerminal = async ({host, ui, ...pretend}) => {
 }
 
 export const hasUnreachedBox = async ({boxes, cards = networkCards, macsNear = nearCard}) => {
-  if (boxes.some(({kind}) => kind === 'service-mode')) return false
+  if (boxes.some(({kind, isOther}) => kind === 'service-mode' && !isOther)) return false
   const known = new Set(boxes.map(({mac}) => mac?.toLowerCase()).filter(Boolean))
   const near = await Promise.all((await cards()).map((card) => macsNear(card)))
   return near.flat().some((mac) => !known.has(mac))

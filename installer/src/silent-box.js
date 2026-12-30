@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {DATA_DIR} from './box.js'
+import {markOtherDevices} from './mark-other-devices.js'
+import {othersLast} from './other-device.js'
 import {neighbourMac} from './box-login.js'
 import {arpTable, findBoxes, groupByMac, portState, PORT, probeHost} from './discover.js'
 import {sameMac} from './same-box.js'
@@ -9,12 +11,18 @@ import {boxDirectory, isMac, knownBoxes} from './state.js'
 import {hostOf, normalMac} from './wifi-proof.js'
 
 export const findEveryBox = async ({find = findBoxes, ...access} = {}) => {
-  const answering = await find()
-  return [...answering, ...await findSilentBoxes({answering, ...access}).catch(() => [])]
+  const answering = await markOtherDevices({boxes: await find(), ...access})
+  return othersLast([...answering,
+    ...await findSilentBoxes({answering, ...access}).catch(() => [])])
 }
 
 export const probeEveryBox = async ({host, timeoutMs, probe = probeHost, ...access}) =>
-  await probe({host, timeoutMs}) ?? silentBoxAt({host, ...access})
+  await probeMarked({host, timeoutMs, probe, ...access}) ?? silentBoxAt({host, ...access})
+
+const probeMarked = async ({host, timeoutMs, probe, ...access}) => {
+  const found = await probe({host, timeoutMs})
+  return found && (await markOtherDevices({boxes: [found], ...access}))[0]
+}
 
 export const findSilentBoxes = async ({answering, readBoxes = knownBoxes, readArp = arpTable,
   ...access}) => {

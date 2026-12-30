@@ -43,6 +43,7 @@
 #define FILM_SUBTITLE_INSIDE_KEY "film_subtitle_inside"
 #define AUDIO_DESCRIPTION_KEY "prefer_audio_description"
 #define RESOLUTION_KEY "resolution"
+#define RESOLUTION_OFFERED_KEY "resolution_offered"
 #define PICTURE_RATE_KEY "picture_rate"
 #define FOUR_THREE_KEY "four_three"
 #define SCREENSAVER_KEY "screensaver"
@@ -55,6 +56,7 @@
 #define GAME_BACKDROP_KEY "game_background_effects"
 #define MENU_SOUNDS_KEY "menu_sounds"
 #define NETWORK_SYMBOL_ALWAYS_KEY "network_symbol_always"
+#define PIP_FOCUS_BORDER_KEY "pip_focus_border"
 #define HIDE_SCROLL_BARS_KEY "hide_scroll_bars"
 #define RADIO_MOVE_KEY "radio_move"
 #define PIP_CORNER_KEY "pip_corner"
@@ -114,6 +116,7 @@ static int favourites_ordered;
 static int channel_logos = 1;
 static int programme_pictures = 1;
 static enum ui_resolution resolution = UI_RESOLUTION_COUNT;
+static int resolution_offered;
 static enum ui_picture_rate picture_rate = UI_PICTURE_RATE_COUNT;
 static volatile int four_three = UI_FOUR_THREE_BARS;
 static int screensaver = 1;
@@ -131,6 +134,7 @@ static int playing_game;
 static int game_tips_seen;
 static int menu_sounds;
 static int network_symbol_always = 1;
+static int pip_focus_border = 1;
 static int hide_scroll_bars;
 static enum ui_radio_move radio_move = UI_RADIO_MOVE_EVERY_MINUTE;
 static int pip_corner = UI_PIP_DEFAULT_CORNER;
@@ -246,6 +250,7 @@ static void load_value(const char *key, int value) {
   if (!strcmp(key, PROGRAMME_PICTURES_KEY)) programme_pictures = value != 0;
   if (!strcmp(key, AUTO_UPDATE_KEY)) auto_update = value != 0;
   if (!strcmp(key, RESOLUTION_KEY)) resolution = valid_resolution(value);
+  if (!strcmp(key, RESOLUTION_OFFERED_KEY)) resolution_offered = value != 0;
   if (!strcmp(key, PICTURE_RATE_KEY)) picture_rate = valid_picture_rate(value);
   if (!strcmp(key, FOUR_THREE_KEY)) four_three = valid_four_three(value);
   if (!strcmp(key, SCREENSAVER_KEY)) screensaver = value != 0;
@@ -259,6 +264,7 @@ static void load_value(const char *key, int value) {
   if (!strcmp(key, GAME_TIPS_SEEN_KEY)) game_tips_seen = value;
   if (!strcmp(key, MENU_SOUNDS_KEY)) menu_sounds = value != 0;
   if (!strcmp(key, NETWORK_SYMBOL_ALWAYS_KEY)) network_symbol_always = value != 0;
+  if (!strcmp(key, PIP_FOCUS_BORDER_KEY)) pip_focus_border = value != 0;
   if (!strcmp(key, HIDE_SCROLL_BARS_KEY)) hide_scroll_bars = value != 0;
   if (!strcmp(key, RADIO_MOVE_KEY)) radio_move = ui_radio_move_checked(value);
   if (!strcmp(key, PIP_CORNER_KEY)) pip_corner = ui_pip_corner_checked(value);
@@ -529,6 +535,17 @@ void settings_set_resolution(enum ui_resolution value) {
   pthread_mutex_unlock(&settings_lock);
 }
 
+int settings_resolution_offered(void) {
+  return resolution_offered;
+}
+
+void settings_set_resolution_offered(void) {
+  pthread_mutex_lock(&settings_lock);
+  resolution_offered = 1;
+  write_file();
+  pthread_mutex_unlock(&settings_lock);
+}
+
 enum ui_picture_rate settings_picture_rate(void) {
   return picture_rate;
 }
@@ -613,6 +630,17 @@ int settings_network_symbol_always(void) {
 void settings_set_network_symbol_always(int always) {
   pthread_mutex_lock(&settings_lock);
   network_symbol_always = always != 0;
+  write_file();
+  pthread_mutex_unlock(&settings_lock);
+}
+
+int settings_pip_focus_border(void) {
+  return pip_focus_border;
+}
+
+void settings_set_pip_focus_border(int shown) {
+  pthread_mutex_lock(&settings_lock);
+  pip_focus_border = shown != 0;
   write_file();
   pthread_mutex_unlock(&settings_lock);
 }
@@ -1080,6 +1108,7 @@ static void fill_settings(FILE *file) {
   fprintf(file, "%s=%d\n", HIDE_SCROLL_BARS_KEY, hide_scroll_bars);
   fprintf(file, "%s=%d\n", RADIO_MOVE_KEY, (int)radio_move);
   fprintf(file, "%s=%d\n", PIP_CORNER_KEY, pip_corner);
+  fprintf(file, "%s=%d\n", PIP_FOCUS_BORDER_KEY, pip_focus_border);
   fprintf(file, "%s=%d\n", RADIO_DIM_KEY, (int)radio_dim);
   fprintf(file, "%s=%d\n", RADIO_BLACK_KEY, (int)radio_black);
   fprintf(file, "%s=%d\n", RADIO_MENU_KEY, radio_menu);
@@ -1105,6 +1134,7 @@ static void fill_settings(FILE *file) {
   fprintf(file, "%s=%d\n", PLAY_NEXT_EPISODE_KEY, play_next_episode);
   fprintf(file, "%s=%d\n", WATCH_CHANNELS_KEY, watch_channels);
   if (resolution != UI_RESOLUTION_COUNT) fprintf(file, "%s=%d\n", RESOLUTION_KEY, (int)resolution);
+  if (resolution_offered) fprintf(file, "%s=1\n", RESOLUTION_OFFERED_KEY);
   if (picture_rate != UI_PICTURE_RATE_COUNT) {
     fprintf(file, "%s=%d\n", PICTURE_RATE_KEY, picture_rate == UI_PICTURE_RATE_60 ? 60 : 50);
   }

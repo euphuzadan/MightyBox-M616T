@@ -11,6 +11,7 @@
 #include "remux.h"
 #include "sound_converter.h"
 #include "sound_groups.h"
+#include "stream_clock.h"
 #include "text_lines.h"
 
 #define OUTPUT_BUFFER_BYTES (188 * 174)
@@ -45,6 +46,8 @@ struct remux {
   struct key_search search;
   int64_t last_dts[2];
   char title[TEXT_TITLE_LIMIT];
+  int follows_clock;
+  struct stream_clock clock;
 };
 
 static int choose_streams(struct remux *remux, const struct remux_choice *choice);
@@ -57,6 +60,7 @@ static void search_place(struct remux *remux);
 static int known_key_missed(struct remux *remux, int64_t us);
 static int look_before_end(struct remux *remux);
 static int went_back(struct remux *remux, const AVPacket *packet);
+static void follow_clock(struct remux *remux, AVPacket *packet);
 static int take_packet(struct remux *remux, AVPacket *packet);
 static int take_video(struct remux *remux, AVPacket *packet);
 static int key_before_place(const struct remux *remux, const AVPacket *packet);
@@ -76,7 +80,8 @@ int remux_run(AVFormatContext *input, const struct remux_choice *choice, int str
   int lines_file) {
   struct remux remux = {.input = input, .stream_file = stream_file, .lines_file = lines_file,
     .origin = media_tracks_origin(input), .lead = REMUX_LEAD_MS * 1000LL,
-    .last_dts = {AV_NOPTS_VALUE, AV_NOPTS_VALUE}};
+    .last_dts = {AV_NOPTS_VALUE, AV_NOPTS_VALUE},
+    .follows_clock = choice->names_kind};
   if (choice->after_ms > 0) remux.after_us = remux.origin + (choice->after_ms + 1) * 1000;
   int result = choose_streams(&remux, choice);
   if (!result && choice->names_kind) media_lines_kind(lines_file, remux.video_in >= 0);
@@ -87,6 +92,7 @@ int remux_run(AVFormatContext *input, const struct remux_choice *choice, int str
   while (packet && result >= 0) {
     alarm(REMUX_STUCK_SECONDS);
     result = av_read_frame(input, packet);
+    if (result >= 0 && remux.follows_clock) follow_clock(&remux, packet);
     if (result >= 0) result = take_packet(&remux, packet);
     else if (result == AVERROR_EOF && look_before_end(&remux)) result = 0;
     av_packet_unref(packet);
@@ -247,6 +253,19 @@ static int went_back(struct remux *remux, const AVPacket *packet) {
     avformat_seek_file(remux->input, -1, after, after, INT64_MAX, 0) >= 0;
   if (!remux->went_forward) search_place(remux);
   return 1;
+}
+
+static void follow_clock(struct remux *remux, AVPacket *packet) {
+  const int video = packet->stream_index == remux->video_in;
+  if (!video && packet->stream_index != remux->audio_in) return;
+  const AVRational base = remux->input->streams[packet->stream_index]->time_base;
+  const int64_t stamp = packet->dts == AV_NOPTS_VALUE ? packet->pts : packet->dts;
+  if (stamp == AV_NOPTS_VALUE) return;
+  const int64_t moved_us = stream_clock_move(&remux->clock, !video,
+    av_rescale_q(stamp, base, AV_TIME_BASE_Q), av_rescale_q(packet->duration, base, AV_TIME_BASE_Q));
+  const int64_t moved = av_rescale_q(moved_us, AV_TIME_BASE_Q, base);
+  if (packet->pts != AV_NOPTS_VALUE) packet->pts += moved;
+  if (packet->dts != AV_NOPTS_VALUE) packet->dts += moved;
 }
 
 static int take_packet(struct remux *remux, AVPacket *packet) {

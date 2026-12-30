@@ -9,7 +9,8 @@
 #define PAGE_X ui_px(4)
 #define PAGE_WIDTH (CONTENT_WIDTH - 2 * PAGE_X)
 #define LEAD_GAP ui_px(24)
-#define CODE_SIZE ui_px(232)
+#define CODE_SIZE ui_px(248)
+#define QUIET_MODULES 3
 #define COLUMN_GAP ui_px(40)
 #define COLUMN_WIDTH (PAGE_WIDTH - CODE_SIZE - COLUMN_GAP)
 #define COLUMN_LINE_GAP ui_px(4)
@@ -21,6 +22,7 @@
 
 static lv_obj_t *silent_layer;
 static lv_obj_t *silent_name;
+static lv_obj_t *silent_check;
 static lv_obj_t *silent_lines;
 static lv_obj_t *silent_hints;
 static lv_obj_t *code;
@@ -61,14 +63,14 @@ void ui_stream_silent_build(lv_obj_t *screen) {
   lv_label_set_long_mode(silent_name, LV_LABEL_LONG_MODE_DOTS);
   lv_obj_set_style_max_width(silent_name, SILENT_TEXT_WIDTH, 0);
   ui_text(lines, ui_fonts.body, COLOUR_TEXT_2, UI_CHANNEL_SILENT_TEXT);
-  ui_text(lines, ui_fonts.meta, COLOUR_TEXT_3, UI_STREAM_CHECK_TEXT);
+  silent_check = ui_text(lines, ui_fonts.meta, COLOUR_TEXT_3, UI_STREAM_CHECK_TEXT);
   silent_hints = ui_hint_bar(silent_layer, SCREEN_WIDTH - 2 * SCREEN_PAD, 0);
   lv_obj_align(silent_hints, LV_ALIGN_BOTTOM_LEFT, SCREEN_PAD, -SILENT_HINT_BOTTOM);
   ui_channel_change_hint(silent_hints);
   lv_obj_add_flag(silent_layer, LV_OBJ_FLAG_HIDDEN);
 }
 
-void ui_stream_silent_show(const char *name, int details) {
+void ui_stream_silent_show(const char *name, const char *check, int details) {
   if (!name) {
     set_hidden(silent_layer, 1);
     return;
@@ -76,6 +78,7 @@ void ui_stream_silent_show(const char *name, int details) {
   char fitted[UI_LONG_TEXT * 2];
   ui_text_fit(fitted, sizeof fitted, silent_name, name, SILENT_TEXT_WIDTH, 1);
   if (strcmp(lv_label_get_text(silent_name), fitted)) lv_label_set_text(silent_name, fitted);
+  if (strcmp(lv_label_get_text(silent_check), check)) lv_label_set_text(silent_check, check);
   lv_obj_move_background(silent_layer);
   set_hidden(silent_lines, !details);
   set_hidden(silent_hints, !details);
@@ -92,10 +95,8 @@ void ui_own_streams_create(lv_obj_t *page, int top) {
   lv_obj_set_pos(lead, PAGE_X, top);
   lv_obj_update_layout(lead);
   const int code_y = top + lv_obj_get_height(lead) + LEAD_GAP;
-  code = lv_qrcode_create(page);
-  lv_qrcode_set_size(code, CODE_SIZE);
-  lv_qrcode_set_dark_color(code, lv_color_hex(COLOUR_TEXT_1));
-  lv_qrcode_set_light_color(code, lv_color_hex(COLOUR_BG));
+  code = ui_qr_create(page);
+  lv_obj_set_size(code, CODE_SIZE, CODE_SIZE);
   lv_obj_set_pos(code, PAGE_X, code_y);
   column = lv_obj_create(page);
   lv_obj_remove_style_all(column);
@@ -157,9 +158,8 @@ static void show_link(void) {
   if (connected) {
     char link[LINK_TEXT];
     snprintf(link, sizeof link, "http://%s" LINK_ENDING, shown_address);
-    const int modules = ui_qr_modules(strlen(link));
-    lv_qrcode_set_size(code, modules * (CODE_SIZE / modules));
-    lv_qrcode_update(code, link, (uint32_t)strlen(link));
+    const struct ui_qr_size size = {CODE_SIZE, QUIET_MODULES};
+    lv_obj_set_x(code, PAGE_X - ui_qr_set(code, link, &size));
     ui_set_wrapped_text(prompt, "Scan the code, or type this address in a browser:");
     ui_set_wrapped_text(steps, "Then open Settings › Channels › Your streams.");
   } else {

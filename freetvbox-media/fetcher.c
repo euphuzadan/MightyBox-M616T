@@ -13,6 +13,7 @@
 #include "confine.h"
 #include "fetcher.h"
 #include "guarded_connect.h"
+#include "open_pace.h"
 #include "random_source.h"
 #include "server_search.h"
 #include "web_address.h"
@@ -24,6 +25,7 @@
 #define HOST_TEXT 64
 #define AGENT "Freetvbox"
 #define CERTIFICATES "/etc/ca.pem"
+#define DASH_ENDING ".mpd"
 #define ASK_FOR_CAPTIONS "getCaptionInfo.sec: 1\r\n"
 
 struct source {
@@ -31,7 +33,13 @@ struct source {
   int64_t position;
   char *title;
   uint32_t titles;
+  int ended;
 };
+
+struct URLContext;
+struct URLContext *ffio_geturlcontext(AVIOContext *io);
+int ff_http_do_new_request2(struct URLContext *connection, const char *address,
+  AVDictionary **options);
 
 static struct address_limits limits;
 static int public_wait_ms;
@@ -40,20 +48,31 @@ static int reader_channel;
 static int64_t give_up_at;
 static char same_host[HOST_TEXT];
 static struct source sources[FETCH_SOURCES];
+static AVIOContext *idle[FETCH_IDLE_CONNECTIONS];
+static int oldest_idle;
 
 static void serve(int channel);
 static int answer(int channel, const struct fetch_request *request);
 static int answer_open(int channel, const struct fetch_request *request);
+static AVDictionary *part_options(const struct fetch_request *request);
 static int answer_question(int channel, const struct fetch_request *request);
 static int answer_search(int channel);
 static int answer_read(int channel, const struct fetch_request *request);
 static int answer_note(int channel, const struct fetch_request *request);
 static int open_source(struct source *source, char *address, AVDictionary *options);
+static int open_again(struct source *source, const char *address, const AVDictionary *options);
+static AVIOContext *take_idle(const char *address);
+static void keep_idle(AVIOContext *io);
+static int is_answer(int result);
 static int open_same_host(struct source *source, char *address, AVDictionary *options);
 static void close_source(struct source *source);
-static int is_web_page(const struct source *source);
+static uint32_t kind_refusal(const struct source *source, const char *address);
+static int is_web_page(const char *type);
+static int is_dash(const char *type, const char *address);
+static uint8_t *place_of(const AVIOContext *io);
 static void note_title(struct source *source);
 static uint32_t refusal_of(int result);
+static uint32_t site_refusal(int result);
 static int read_source(struct source *source, int64_t offset, uint8_t *out, int size);
 static void wait_at_most(int ms);
 static int must_stop(void *unused);
@@ -99,12 +118,13 @@ static void serve(int channel) {
 }
 
 static int answer(int channel, const struct fetch_request *request) {
-  if (request->action == FETCH_OPEN || request->action == FETCH_OPEN_SAME_HOST) {
+  if (request->action == FETCH_OPEN || request->action == FETCH_OPEN_SAME_HOST ||
+    request->action == FETCH_OPEN_KEY) {
     return answer_open(channel, request);
   }
-  if (request->action == FETCH_TITLE || request->action == FETCH_STATION) {
-    return answer_note(channel, request);
-  }
+  const int asks_note = request->action == FETCH_TITLE || request->action == FETCH_STATION ||
+    request->action == FETCH_PLACE;
+  if (asks_note) return answer_note(channel, request);
   const int asks_home = request->action == FETCH_ASK || request->action == FETCH_SEARCH;
   if (asks_home && limits.public_only) return -1;
   if (request->action == FETCH_ASK) return answer_question(channel, request);
@@ -124,15 +144,27 @@ static int answer_open(int channel, const struct fetch_request *request) {
   address[request->size] = 0;
   struct source *source = &sources[request->source];
   close_source(source);
-  int result = request->action == FETCH_OPEN
-    ? open_source(source, address, NULL)
-    : open_same_host(source, address, NULL);
-  if (result >= 0 && request->action == FETCH_OPEN && is_web_page(source)) {
+  AVDictionary *options = part_options(request);
+  int result = request->action == FETCH_OPEN_SAME_HOST
+    ? open_same_host(source, address, options)
+    : open_source(source, address, options);
+  source->position = request->offset;
+  const uint32_t refusal = result >= 0 && request->action == FETCH_OPEN
+    ? kind_refusal(source, address)
+    : FETCH_REFUSAL_NONE;
+  if (refusal != FETCH_REFUSAL_NONE) {
     close_source(source);
     return send_reply(channel, (struct fetch_reply){.result = AVERROR_INVALIDDATA,
-      .refusal = FETCH_REFUSAL_WEB_PAGE, .length = -1});
+      .refusal = refusal, .length = -1});
   }
   return send_opened(channel, source, result);
+}
+
+static AVDictionary *part_options(const struct fetch_request *request) {
+  AVDictionary *options = NULL;
+  av_dict_set_int(&options, "offset", request->offset, 0);
+  av_dict_set_int(&options, "end_offset", request->end, 0);
+  return options;
 }
 
 static int answer_question(int channel, const struct fetch_request *request) {
@@ -182,16 +214,17 @@ static int answer_read(int channel, const struct fetch_request *request) {
 
 static int answer_note(int channel, const struct fetch_request *request) {
   const struct source *source = &sources[request->source];
-  uint8_t *headers = NULL;
+  uint8_t *told = NULL;
   if (request->action == FETCH_STATION && source->io) {
-    av_opt_get(source->io, "icy_metadata_headers", AV_OPT_SEARCH_CHILDREN, &headers);
+    av_opt_get(source->io, "icy_metadata_headers", AV_OPT_SEARCH_CHILDREN, &told);
   }
-  const char *note = request->action == FETCH_TITLE ? source->title : (const char *)headers;
+  if (request->action == FETCH_PLACE && source->io) told = place_of(source->io);
+  const char *note = request->action == FETCH_TITLE ? source->title : (const char *)told;
   const size_t whole = note ? strlen(note) : 0;
   const size_t size = whole < request->size ? whole : request->size;
   const int failed = send_reply(channel, (struct fetch_reply){.result = (int32_t)size}) ||
     (size && channel_write(channel, note, size));
-  av_free(headers);
+  av_free(told);
   return failed ? -1 : 0;
 }
 
@@ -215,6 +248,14 @@ static int open_source(struct source *source, char *address, AVDictionary *optio
     av_dict_free(&options);
     return AVERROR(EPROTONOSUPPORT);
   }
+  source->position = 0;
+  source->ended = 0;
+  wait_at_most(public_wait_ms);
+  const int again = open_again(source, address, options);
+  if (again >= 0 || is_answer(again)) {
+    av_dict_free(&options);
+    return again;
+  }
   av_dict_set(&options, "protocol_whitelist", "http,https,tcp,tls", 0);
   if (!limits.public_only) {
     av_dict_set(&options, "rw_timeout", NETWORK_WAIT_US, AV_DICT_DONT_OVERWRITE);
@@ -223,27 +264,91 @@ static int open_source(struct source *source, char *address, AVDictionary *optio
   av_dict_set(&options, "user_agent", AGENT, 0);
   av_dict_set(&options, "tls_verify", "1", 0);
   av_dict_set(&options, "ca_file", CERTIFICATES, 0);
-  source->position = 0;
-  wait_at_most(public_wait_ms);
+  if (limits.public_only) av_dict_set(&options, "multiple_requests", "1", 0);
   const AVIOInterruptCB stop = {must_stop, NULL};
   const int result = avio_open2(&source->io, address, AVIO_FLAG_READ, &stop, &options);
   av_dict_free(&options);
   return network_result(result);
 }
 
+static int open_again(struct source *source, const char *address, const AVDictionary *options) {
+  AVIOContext *io = take_idle(address);
+  if (!io) return AVERROR(EAGAIN);
+  open_pace_hold();
+  AVDictionary *part = NULL;
+  av_dict_copy(&part, options, 0);
+  io->buf_ptr = io->buf_end = io->buffer;
+  io->pos = 0;
+  io->eof_reached = 0;
+  io->error = 0;
+  const int result = ff_http_do_new_request2(ffio_geturlcontext(io), address, &part);
+  av_dict_free(&part);
+  if (result < 0) avio_closep(&io);
+  else source->io = io;
+  return network_result(result < 0 ? result : 0);
+}
+
+static AVIOContext *take_idle(const char *address) {
+  for (int i = 0; i < FETCH_IDLE_CONNECTIONS; i++) {
+    uint8_t *place = idle[i] ? place_of(idle[i]) : NULL;
+    const int same = place && web_address_same_site((const char *)place, address);
+    av_free(place);
+    if (!same) continue;
+    AVIOContext *io = idle[i];
+    idle[i] = NULL;
+    return io;
+  }
+  return NULL;
+}
+
+static void keep_idle(AVIOContext *io) {
+  avio_closep(&idle[oldest_idle]);
+  idle[oldest_idle] = io;
+  oldest_idle = (oldest_idle + 1) % FETCH_IDLE_CONNECTIONS;
+}
+
+static int is_answer(int result) {
+  return result == AVERROR(ETIMEDOUT) || result == AVERROR(EPROTONOSUPPORT) || guard_refused() ||
+    site_refusal(result) != FETCH_REFUSAL_NONE;
+}
+
 static void close_source(struct source *source) {
-  avio_closep(&source->io);
+  if (source->io && source->ended && limits.public_only) keep_idle(source->io);
+  else avio_closep(&source->io);
+  source->io = NULL;
+  source->ended = 0;
   av_freep(&source->title);
   source->titles = 0;
 }
 
-static int is_web_page(const struct source *source) {
+static uint32_t kind_refusal(const struct source *source, const char *address) {
   uint8_t *type = NULL;
   av_opt_get(source->io, "mime_type", AV_OPT_SEARCH_CHILDREN, &type);
-  const int page = type && (av_stristart((const char *)type, "text/html", NULL) ||
-    av_stristart((const char *)type, "application/xhtml", NULL));
+  uint8_t *place = place_of(source->io);
+  const char *known = type ? (const char *)type : "";
+  const uint32_t refusal = is_web_page(known) ? FETCH_REFUSAL_WEB_PAGE
+    : is_dash(known, place ? (const char *)place : address) ? FETCH_REFUSAL_KIND
+    : FETCH_REFUSAL_NONE;
   av_free(type);
-  return page;
+  av_free(place);
+  return refusal;
+}
+
+static int is_web_page(const char *type) {
+  return av_stristart(type, "text/html", NULL) || av_stristart(type, "application/xhtml", NULL);
+}
+
+static int is_dash(const char *type, const char *address) {
+  const size_t length = strcspn(address, "?#");
+  const size_t ending = strlen(DASH_ENDING);
+  return av_stristart(type, "application/dash+xml", NULL) ||
+    (length > ending && !av_strncasecmp(address + length - ending, DASH_ENDING, ending));
+}
+
+static uint8_t *place_of(const AVIOContext *io) {
+  uint8_t *place = NULL;
+  av_opt_get((void *)io, "location", AV_OPT_SEARCH_CHILDREN, &place);
+  return place;
 }
 
 static void note_title(struct source *source) {
@@ -262,9 +367,33 @@ static void note_title(struct source *source) {
 static uint32_t refusal_of(int result) {
   if (result >= 0 || result == AVERROR_EOF) return FETCH_REFUSAL_NONE;
   if (random_source_failed()) return FETCH_REFUSAL_NO_RANDOM;
-  return guard_refused() || result == AVERROR(EPROTONOSUPPORT)
-    ? FETCH_REFUSAL_ADDRESS
-    : FETCH_REFUSAL_NO_RESPONSE;
+  const uint32_t refusal = site_refusal(result);
+  if (refusal != FETCH_REFUSAL_NONE) return refusal;
+  if (guard_refused() || result == AVERROR(EPROTONOSUPPORT)) return FETCH_REFUSAL_ADDRESS;
+  return result == AVERROR(ETIMEDOUT) ? FETCH_REFUSAL_TIMEOUT : FETCH_REFUSAL_NO_RESPONSE;
+}
+
+static uint32_t site_refusal(int result) {
+  static const struct {
+    int result;
+    uint32_t refusal;
+  } known[] = {
+    {AVERROR_HTTP_NOT_FOUND, FETCH_REFUSAL_NOT_FOUND},
+    {AVERROR_HTTP_BAD_REQUEST, FETCH_REFUSAL_BY_SITE},
+    {AVERROR_HTTP_UNAUTHORIZED, FETCH_REFUSAL_BY_SITE},
+    {AVERROR_HTTP_FORBIDDEN, FETCH_REFUSAL_BY_SITE},
+    {AVERROR_HTTP_TOO_MANY_REQUESTS, FETCH_REFUSAL_BY_SITE},
+    {AVERROR_HTTP_OTHER_4XX, FETCH_REFUSAL_BY_SITE},
+    {AVERROR(ESTALE), FETCH_REFUSAL_EXPIRED},
+    {AVERROR_HTTP_SERVER_ERROR, FETCH_REFUSAL_SITE_ERROR},
+    {AVERROR(ELOOP), FETCH_REFUSAL_REDIRECTS},
+    {AVERROR(EKEYREJECTED), FETCH_REFUSAL_CERTIFICATE},
+    {AVERROR(ENAMETOOLONG), FETCH_REFUSAL_LONG_ADDRESS},
+  };
+  for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) {
+    if (known[i].result == result) return known[i].refusal;
+  }
+  return FETCH_REFUSAL_NONE;
 }
 
 static int read_source(struct source *source, int64_t offset, uint8_t *out, int size) {
@@ -275,6 +404,7 @@ static int read_source(struct source *source, int64_t offset, uint8_t *out, int 
   }
   const int got = avio_read_partial(source->io, out, size);
   if (got > 0) source->position += got;
+  source->ended = !got || got == AVERROR_EOF;
   return got ? network_result(got) : AVERROR_EOF;
 }
 

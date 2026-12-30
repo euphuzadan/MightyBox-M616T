@@ -1,3 +1,4 @@
+import {isAnotherVersion, newestRelease} from './another-version.js'
 import {pairComputer} from './computer-pairing.js'
 import {connectToBox} from './install.js'
 import {installerComputerWords, readInstallerComputer} from './computer-name.js'
@@ -13,7 +14,7 @@ const STOP_SIGNALS = {SIGHUP: 129, SIGINT: 130, SIGTERM: 143}
 
 export const runUninstall = async ({ui, address, values = {}, choose = chooseUninstallTarget,
   lookAt = uninstallTargetAt, readPayload = loadPayload, remove = uninstall,
-  connect = connectToBox, pair = pairComputer, logins = rememberLogins(), env = process.env,
+  connect = connectToBox, readNewest = newestRelease, pair = pairComputer, logins = rememberLogins(), env = process.env,
   processEvents = process}) => {
   const run = {pairedMac: null, started: false, installedFrom: null, level: null}
   const deleteNewLogin = () => { if (run.pairedMac) logins.deleteNew(run.pairedMac) }
@@ -29,7 +30,7 @@ export const runUninstall = async ({ui, address, values = {}, choose = chooseUni
     if (!address) requireAddressWithoutQuestions({ui, options})
     const payload = await readPayload()
     const target = address ? await lookAt({host: address}) : await choose({ui})
-    requireCurrentCommand({target, version: payload.manifest?.version, env})
+    await requireCurrentCommand({target, version: payload.manifest?.version, env, readNewest})
     const result = await remove({host: target.host, ui, options,
       readPayload: async () => payload, onStart: () => { run.started = true },
       onLevel: (level) => { run.level = level },
@@ -61,8 +62,9 @@ const optionsOf = ({values, address}) => ({dryRun: values['dry-run'],
   deleteRecordings: values['delete-recordings'], finish: values.finish,
   askToFinish: values.finish && !address, cancel: values.cancel})
 
-const requireCurrentCommand = ({target, version, env}) => {
+const requireCurrentCommand = async ({target, version, env, readNewest}) => {
   if (!isNewerVersion(target.version, version)) return
+  if (isAnotherVersion({version: target.version, newest: await readNewest()})) return
   throw withAdvice(new Error(`The box has Freetvbox ${target.version}, which is newer than this ` +
     `command (${version}). Nothing was changed.`), env.FREETVBOX_RUN_ONCE
     ? 'Run the newest uninstall command from furey.github.io/freetvbox/uninstall.'

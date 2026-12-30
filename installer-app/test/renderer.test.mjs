@@ -20,6 +20,8 @@ const HEADINGS = {
   'service-mode-numbers': 'Don’t press the number keys on this screen.',
   'service-mode-123': 'Don’t press the number keys on this screen.',
   'find-the-box': 'Find the box',
+  'find-another-device': 'Probably not a Fetch box',
+  'find-only-another-device': 'Another device',
   'find-unfinished': 'Finish the uninstall',
   'no-box': 'No reply from 192.168.1.44.',
   confirm: 'Install Freetvbox on this box?',
@@ -66,6 +68,8 @@ const HEADINGS = {
   'clear-fetch-progress': 'Deleting the old Fetch recordings',
   'clear-fetch-failed': 'Your Freetvbox recordings are safe. Some of the old Fetch recordings may be deleted already.',
   'clear-fetch-done': 'Other files of the Fetch software take up 189 GB. They stay on the hard drive.',
+  'installed-another-version': 'This box has another version of Freetvbox',
+  'progress-another-version': 'Installing Freetvbox',
   'installed-newer': 'Get the newest installer',
   'installed-newer-uninstall': 'This box has a newer Freetvbox.',
   'installed-report': 'Copy a report',
@@ -126,6 +130,13 @@ Object.assign(HEADINGS, {
   'confirm-no-return': 'To go back to Fetch, finish the install first, then choose Uninstall.',
   'confirm-going-back': 'Going back to Fetch…',
   'progress-stopped-check': 'Nothing was changed on the box, and your recordings are safe.',
+  'no-signal': 'Check that the aerial cable is in the RF IN socket',
+  'no-signal-trial': 'TV isn’t tested',
+  'no-signal-repair': 'Your channels, recordings and settings stay as they are.',
+  'no-signal-steps': 'Skipped',
+  'done-without-tv': 'Freetvbox is ready, without TV channels',
+  'done-without-tv-trial': 'TV hasn’t been tested on this version of the box.',
+  'installed-needs-scan': 'The box has no TV channels yet.',
   'ssh-stop-blocked': 'so the install isn’t finished. TV and recording worked.',
   'ssh-stop-not-running': 'The SSH program on the box didn’t start.',
   'ssh-remove': 'This deletes Freetvbox and everything it recorded.',
@@ -967,4 +978,15 @@ test('the delete button works only after the word', () => {
     .exec(renderParts({...fixtures['clear-fetch'], typed}).actions)[1]
   assert.deepEqual(['', 'del', 'erase', ' Delete '].map(button),
     [' disabled', ' disabled', ' disabled', undefined])
+})
+
+test('a device that is probably not a Fetch box is never ready to install, and has a warning once chosen', () => {
+  const {view} = renderParts(fixtures['find-another-device'])
+  assert.equal(view.split('Ready to install').length, 2)
+  assert.match(view, /This is probably not a Fetch box\./)
+  assert.match(view, /changes nothing on another device/)
+  assert.doesNotMatch(renderParts(fixtures['find-the-box']).view, /another device/i)
+  const only = renderParts(fixtures['find-only-another-device'])
+  assert.match(only.view, /id="address"/)
+  assert.match(only.actions, /disabled>/)
 })

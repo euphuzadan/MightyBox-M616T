@@ -1,3 +1,4 @@
+import {isFetchShell} from './mark-other-devices.js'
 import {reachFailure} from './reach-words.js'
 import {isMac} from './state.js'
 
@@ -12,6 +13,7 @@ echo "FREETVBOX_LEASE $ip/\${mask:-24}"
 
 export const giveHomeAddress = (access) => withShell({...access,
   work: async (shell) => {
+    if (!await isFetchShell(shell)) throw reachFailure({reason: 'not-fetch', host: access.host})
     await shell.upload({data: Buffer.from(LEASE_SCRIPT), path: LEASE_SCRIPT_PATH, mode: '755'})
     const {output} = await shell.run(
       `udhcpc -i eth0 -n -q -t 5 -T 2 -s ${LEASE_SCRIPT_PATH} 2>&1; rm -f ${LEASE_SCRIPT_PATH}`,

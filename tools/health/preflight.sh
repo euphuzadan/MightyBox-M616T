@@ -64,12 +64,22 @@ quick_checks() {
   start_in_order games-build freetvboxd-build web-app-build
   start host-preview ./ui/host/build-host.sh
   start host-plain-look sh tools/health/host-plain-look.sh
+  start host-game-boards sh tools/health/host-game-boards.sh
   start games-host-build ./freetvbox-games/build-host.sh
-  start unit-tests env FREETVBOX_NEEDS_MAKER_LIBRARY=1 sh freetvboxd/tests/run.sh
+  start unit-tests env FREETVBOX_NEEDS_MAKER_LIBRARY=1 sh freetvboxd/tests/run.sh native
+  start arm-tests sh freetvboxd/tests/run.sh arm
+  start_shell_tests
   start web-app-tests sh tools/health/web-tests.sh
   start release-tests sh -c 'node --test tools/release.test.mjs'
   start installer-tests sh -c 'cd installer && npm test'
   start powershell-tests sh tools/test-powershell.sh
+}
+
+start_shell_tests() {
+  local place
+  for place in $(sh tools/shell-tests.sh places); do
+    start "shell-$place" sh tools/shell-tests.sh "$place"
+  done
 }
 
 place_name() {

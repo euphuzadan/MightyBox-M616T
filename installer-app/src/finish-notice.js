@@ -1,3 +1,5 @@
+import {NO_SIGNAL} from '../../installer/src/no-signal-words.js'
+
 export const finishNotice = ({action, reply}) => {
   const words = WORDS[action]
   if (!words || reply?.cancelled) return null
@@ -8,7 +10,7 @@ export const finishNotice = ({action, reply}) => {
     : {title: `The ${name} needs you`, body: 'Open the installer to see what to do.'}
 }
 
-export const stopNotice = (event) => event.type === 'prompt' && event.kind === 'ssh-stop'
+export const stopNotice = (event) => event.type === 'prompt' && ['ssh-stop', NO_SIGNAL].includes(event.kind)
   ? {title: event.page.title, body: 'Open the installer to see what to do.'} : null
 
 const DONE_OUTCOMES = ['fetch', 'service-mode']

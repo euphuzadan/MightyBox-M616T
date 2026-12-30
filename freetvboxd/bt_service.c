@@ -101,6 +101,12 @@ struct candidate {
   char name[BT_NAME_BYTES];
 };
 
+struct pressed_keys {
+  struct bt_key_change changes[BT_CHANGE_LIMIT];
+  int count;
+  enum ui_key repeating;
+};
+
 struct service {
   pthread_mutex_t lock;
   int available;
@@ -231,7 +237,8 @@ static int send_ui(const char *message);
 static void change_key(enum ui_key key, int pressed, int from_pad);
 static void send_pad_key(const char *name, int pressed);
 static int send_pad_buttons(uint32_t buttons);
-static enum ui_key take_held(int from_pad);
+static struct pressed_keys take_pressed_keys(void);
+static void release_keys(const struct pressed_keys *pressed);
 static void send_key(enum ui_key key, int pressed, int from_pad);
 static void send_key_over_http(enum ui_key key);
 static void manager_event(int event, void *message);
@@ -806,9 +813,8 @@ static int cancel_pairing(const char *result) {
   const int opened = bt.phase == PAIR_READING;
   uint8_t address[BT_ADDRESS_BYTES];
   memcpy(address, bt.pending.address, sizeof address);
-  const enum ui_key held = opened ? take_held(0) : UI_KEY_NONE;
+  const struct pressed_keys pressed = opened ? take_pressed_keys() : (struct pressed_keys){0};
   if (opened) {
-    memset(&bt.keys, 0, sizeof bt.keys);
     bt.connected = bt.old_connected;
     bt.handle = bt.old_connected ? bt.old_handle : bt.handle;
     bt.old_connected = 0;
@@ -827,7 +833,7 @@ static int cancel_pairing(const char *result) {
     BSA_DiscAbortInit(&request);
     BSA_DiscAbort(&request);
   }
-  if (held != UI_KEY_NONE) send_key(held, 0, 0);
+  release_keys(&pressed);
   if (opened) drop_unwanted_device(address);
   if (restore) add_bonded_device(&kept);
   say("PAIRING_ENDED result=%s", result);
@@ -844,8 +850,7 @@ static void forget_remote(void) {
   pthread_mutex_lock(&bt.lock);
   bt.forget_wanted = 0;
   bt.cure_at = 0;
-  const enum ui_key held = take_held(0);
-  memset(&bt.keys, 0, sizeof bt.keys);
+  const struct pressed_keys pressed = take_pressed_keys();
   const int paired = bt.paired;
   uint8_t address[BT_ADDRESS_BYTES];
   memcpy(address, bt.bond.address, sizeof address);
@@ -855,7 +860,7 @@ static void forget_remote(void) {
   memset(&bt.bond, 0, sizeof bt.bond);
   const int available = bt.available;
   pthread_mutex_unlock(&bt.lock);
-  if (held != UI_KEY_NONE) send_key(held, 0, 0);
+  release_keys(&pressed);
   char path[PATH_BYTES];
   data_path(path, BOND_FILE);
   unlink(path);
@@ -1036,9 +1041,9 @@ static int may_restart_stack(void) {
 static void restart_stack(const char *after) {
   pthread_mutex_lock(&bt.lock);
   bt.stack_restarted = 1;
-  const enum ui_key held = take_held(0);
+  const struct pressed_keys pressed = take_pressed_keys();
   pthread_mutex_unlock(&bt.lock);
-  if (held != UI_KEY_NONE) send_key(held, 0, 0);
+  release_keys(&pressed);
   say("STACK_RESTART after=%s", after);
   for (int fd = 3; fd < OPEN_FILES_LIMIT; fd++) fcntl(fd, F_SETFD, FD_CLOEXEC);
   setenv(AFTER_RESTART_VARIABLE, after, 1);
@@ -1207,10 +1212,23 @@ static int send_pad_buttons(uint32_t buttons) {
   return send_ui(message);
 }
 
-static enum ui_key take_held(int from_pad) {
-  const enum ui_key held = bt.held_from_pad == from_pad ? bt.held : UI_KEY_NONE;
-  if (held != UI_KEY_NONE) bt.held = UI_KEY_NONE;
-  return held;
+static struct pressed_keys take_pressed_keys(void) {
+  struct pressed_keys pressed;
+  pressed.count = bt_keymap_release_all(&bt.keys, pressed.changes, BT_CHANGE_LIMIT);
+  pressed.repeating = bt.held_from_pad ? UI_KEY_NONE : bt.held;
+  if (pressed.repeating != UI_KEY_NONE) bt.held = UI_KEY_NONE;
+  return pressed;
+}
+
+static void release_keys(const struct pressed_keys *pressed) {
+  int repeating_sent = 0;
+  for (int i = 0; i < pressed->count; i++) {
+    const enum ui_key key = bt_keymap_key(pressed->changes[i].page, pressed->changes[i].usage);
+    if (key == UI_KEY_NONE) continue;
+    repeating_sent |= key == pressed->repeating;
+    send_key(key, 0, 0);
+  }
+  if (pressed->repeating != UI_KEY_NONE && !repeating_sent) send_key(pressed->repeating, 0, 0);
 }
 
 static void send_key(enum ui_key key, int pressed, int from_pad) {
@@ -1404,14 +1422,13 @@ static void hid_event(int event, void *message) {
     pthread_mutex_lock(&bt.lock);
     if (hid->close.handle == bt.old_handle) bt.old_connected = 0;
     const int ours = bt.connected && hid->close.handle == bt.handle;
-    const enum ui_key held = ours ? take_held(0) : UI_KEY_NONE;
+    const struct pressed_keys pressed = ours ? take_pressed_keys() : (struct pressed_keys){0};
     if (ours) {
       bt.connected = 0;
-      memset(&bt.keys, 0, sizeof bt.keys);
       bt.changed = 1;
     }
     pthread_mutex_unlock(&bt.lock);
-    if (held != UI_KEY_NONE) send_key(held, 0, 0);
+    release_keys(&pressed);
     if (ours) check_connect_scan("hid_close");
   }
 }
@@ -1502,10 +1519,9 @@ static void note_link_up(const struct bsa_sec_link_up *link) {
   bt.first_report_pending = 1;
   bt.cache_loading = 0;
   bt.cache_served = 0;
-  const enum ui_key held = take_held(0);
-  memset(&bt.keys, 0, sizeof bt.keys);
+  const struct pressed_keys pressed = take_pressed_keys();
   pthread_mutex_unlock(&bt.lock);
-  if (held != UI_KEY_NONE) send_key(held, 0, 0);
+  release_keys(&pressed);
   say("LINK_UP %s type=%u", address, link->link_type);
 }
 

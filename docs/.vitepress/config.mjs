@@ -63,6 +63,7 @@ const sidebar = [
       { text: 'FAQ', link: '/faq' },
       { text: 'Updates', link: '/updates' },
       { text: 'Back up and restore', link: '/backup' },
+      { text: 'Forks', link: '/forks' },
       { text: 'Reset settings', link: '/reset-settings' },
       { text: 'Failed hard drive', link: '/hard-drive' },
       { text: 'Uninstall', link: '/uninstall' },

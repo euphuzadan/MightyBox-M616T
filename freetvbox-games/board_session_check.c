@@ -1,4 +1,5 @@
 #include <fcntl.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@
 #define TENNIS_STEPS 50
 #define TENNIS_HOLD_REFRESHES 15
 #define GOLF_STEPS 50
+#define GOLF_HELD_STEPS 50
 #define SNAKE_WIDTH 960
 #define SNAKE_HEIGHT 520
 #define TURN_REFRESHES 60
@@ -54,6 +56,7 @@ static void check_tennis_swing(void);
 static void check_tennis_next_stage(void);
 static struct tennis_board_state tennis_state(void);
 static void check_golf(const char *program, const char *path);
+static void check_golf_timing(void);
 static void check_golf_keys(void);
 static struct golf_game golf_state(void);
 static void check_snake(const char *program, const char *path);
@@ -356,9 +359,30 @@ static void check_golf(const char *program, const char *path) {
   for (int i = 0; i < GOLF_STEPS; i++) refresh = refresh_once(refresh, NULL);
   expect(shared->board.frames - frames == GOLF_STEPS, test,
     "the Mini golf child publishes one frame for each refresh");
+  check_golf_timing();
   check_golf_keys();
   send(GAME_COMMAND_QUIT);
   expect(!wait_for_exit(QUIT_WAIT_MS), test, "the Mini golf child ends cleanly on quit");
+}
+
+static float golf_turned(float from) {
+  return fmodf(golf_state().aim_degrees - from + 360, 360);
+}
+
+static void check_golf_timing(void) {
+  const char *test = "golf timing";
+  const uint32_t first = refresh_once(shared->board.refresh, NULL);
+  const int power_ms = golf_state().power_ms;
+  expect(shared->board.state_refresh == first, test, "the state names its refresh");
+  const uint32_t last = refresh_once(refresh_once(first, NULL), NULL);
+  const int moved = (golf_state().power_ms - power_ms + GOLF_POWER_MS) % GOLF_POWER_MS;
+  expect(shared->board.state_refresh == last && moved == (int)(last - first) * GOLF_FRAME_MS, test,
+    "the power moves one notch for each refresh");
+  send_key(GAME_BOARD_KEY_UP);
+  expect(shared->board.state_keys != shared->board.keys_written, test, "a new key waits");
+  refresh_once(last, NULL);
+  expect(shared->board.state_keys == shared->board.keys_written, test,
+    "the next state has read the key");
 }
 
 static void check_golf_keys(void) {
@@ -368,12 +392,22 @@ static void check_golf_keys(void) {
     "the round starts aiming at hole 1");
   send_key(GAME_BOARD_KEY_RIGHT);
   refresh_once(shared->board.refresh, NULL);
-  expect(golf_state().aim_degrees == (before.aim_degrees + GOLF_AIM_STEP) % 360, test,
+  expect(golf_turned(before.aim_degrees) == GOLF_AIM_STEP, test,
     "Right turns the aim one step");
   send_key(GAME_BOARD_KEY_RIGHT | GAME_BOARD_KEY_RELEASED);
   refresh_once(shared->board.refresh, NULL);
-  expect(golf_state().aim_degrees == (before.aim_degrees + GOLF_AIM_STEP) % 360, test,
+  expect(golf_turned(before.aim_degrees) == GOLF_AIM_STEP, test,
     "a release leaves the aim");
+  send_key(GAME_BOARD_KEY_RIGHT);
+  send_key(GAME_BOARD_KEY_RIGHT | GAME_BOARD_KEY_HELD);
+  for (int i = 0; i < GOLF_HELD_STEPS; i++) refresh_once(shared->board.refresh, NULL);
+  const float held = golf_turned(before.aim_degrees);
+  expect(held > 2 * GOLF_AIM_STEP + 10 && held < 2 * GOLF_AIM_STEP + 60, test,
+    "a held Right goes on turning the aim");
+  send_key(GAME_BOARD_KEY_RIGHT | GAME_BOARD_KEY_RELEASED);
+  for (int i = 0; i < GOLF_HELD_STEPS; i++) refresh_once(shared->board.refresh, NULL);
+  expect(golf_turned(before.aim_degrees) == held, test,
+    "the aim stops on the release");
   const uint32_t events_before = shared->board.events_written;
   send_key(GAME_BOARD_KEY_OK);
   refresh_once(shared->board.refresh, NULL);

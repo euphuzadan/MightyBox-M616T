@@ -7,7 +7,7 @@
 #include "ui_kids_settings.h"
 #include "ui_settings_rows.h"
 
-#define LIST_DROP ui_px(34)
+#define LEAD_RISE ui_px(34)
 #define LIST_PAD ui_px(4)
 #define LEAD_WIDTH ui_px(880)
 #define TICK_SIZE ui_px(26)
@@ -138,7 +138,7 @@ void ui_kids_settings_create(lv_obj_t *const *pages, const char *const *limit_ti
   build_pick_page(pages[UI_KIDS_PAGE_RECORDINGS], UI_KIDS_PAGE_RECORDINGS, recordings_lead);
   no_recordings = ui_empty_text_create(pages[UI_KIDS_PAGE_RECORDINGS]);
   ui_empty_text_set(no_recordings, "No recordings yet", "");
-  lv_obj_set_pos(no_recordings, 0, ui_settings_row_y(0) + LIST_DROP);
+  lv_obj_set_pos(no_recordings, 0, ui_settings_row_y(1));
   build_pick_page(pages[UI_KIDS_PAGE_GAMES], UI_KIDS_PAGE_GAMES, games_lead);
   lv_obj_t *limit = ui_settings_list(pages[UI_KIDS_PAGE_LIMIT], UI_LIMIT_COUNT);
   for (int i = 0; i < UI_LIMIT_COUNT; i++) {
@@ -316,10 +316,10 @@ static void build_pick_page(lv_obj_t *page, enum ui_kids_page which, const char 
   lv_obj_t *text = ui_text(page, ui_fonts.meta, COLOUR_TEXT_2, "");
   ui_set_wrapped_text(text, lead);
   lv_obj_set_style_max_width(text, LEAD_WIDTH, 0);
-  lv_obj_set_pos(text, ui_px(4), ui_settings_row_y(0));
+  lv_obj_set_pos(text, ui_px(4), ui_settings_row_y(1) - LEAD_RISE);
   leads[which] = text;
   lists[which] = ui_settings_list(page, UI_KIDS_LIST_PAGE_ROWS);
-  lv_obj_set_y(lists[which], ui_settings_row_y(0) + LIST_DROP);
+  lv_obj_set_y(lists[which], ui_settings_row_y(1) - LIST_PAD);
   lv_obj_set_height(lists[which], lv_obj_get_style_height(lists[which], 0) + 2 * LIST_PAD);
   lv_obj_set_style_pad_ver(lists[which], LIST_PAD, 0);
 }

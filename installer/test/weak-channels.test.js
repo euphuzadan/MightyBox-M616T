@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {findSignals, readSignal, isWeakReading, weakChannelsNotice} from '../src/weak-channels.js'
+import {findSignals, readSignal, isWeakReading, faintChannelsNotice,
+  weakChannelsNotice} from '../src/weak-channels.js'
 
 const NEXT_STEP = 'After you fix the aerial, choose Settings › Channels › Add channels › Scan for ' +
   'channels on the TV.'
@@ -50,6 +51,26 @@ test('one burst of errors does not skip a group, and two weak readings do', asyn
   assert.equal((await signalFrom([locked(38, 6), locked(39, 9)])).weak, true)
 })
 
+test('three clean samples let a weak group in, and it keeps its mark', async () => {
+  const clean = await signalFrom([locked(42, 0), locked(41, 0), locked(43, 0)])
+  assert.deepEqual([clean.weak, clean.faint, clean.strength], [false, true, 43])
+  assert.equal(clean.asked.length, 3)
+  const late = await signalFrom([locked(42, 0), locked(41, 0), locked(42, 3)])
+  assert.deepEqual([late.weak, late.faint, late.errors], [true, false, 3])
+  const early = await signalFrom([locked(42, 3), locked(41, 0)])
+  assert.deepEqual([early.weak, early.asked.length], [true, 2])
+  const lost = await signalFrom([locked(42, 0), locked(41, 0), {locked: false}])
+  assert.deepEqual([lost.locked, lost.weak], [true, true])
+  const taken = await signalFrom([locked(42, 0), locked(41, 0), ...Array(15).fill('busy')])
+  assert.equal(taken.busy, true)
+})
+
+test('the search lists the clean weak groups apart from the weak ones', async () => {
+  const found = await searchWith({177.5: [{locked: true, weak: false}],
+    184.5: [{locked: true, weak: false, faint: true}], 191.5: [{locked: true, weak: true}]})
+  assert.deepEqual([found.weakFrequencies, found.faintFrequencies], [[191500000], [184500000]])
+})
+
 test('a busy box is asked again', async () => {
   assert.equal((await signalFrom(['busy', 'busy', locked(94, 0)])).locked, true)
 })
@@ -84,8 +105,8 @@ const BUSY_SIGNAL = {locked: false, weak: false, busy: true}
 test('a frequency that was busy is checked again after the others', async () => {
   const found = await searchWith({177.5: [BUSY_SIGNAL, {locked: true, weak: false}],
     184.5: [{locked: false, weak: false}], 191.5: [{locked: true, weak: true}]})
-  assert.deepEqual(found, {frequencies: [177500000, 191500000], weakFrequencies: [191500000],
-    unchecked: [], tunersFailed: false})
+  assert.deepEqual(found, {tunings: [plan[0], plan[2]], frequencies: [177500000, 191500000], weakFrequencies: [191500000],
+    faintFrequencies: [],     unchecked: [], tunersFailed: false})
 })
 
 test('a frequency that is busy twice is reported, not dropped', async () => {
@@ -103,6 +124,16 @@ test('the notice counts the skipped channels', () => {
     `C44 has a weak signal, so it was skipped. ${NEXT_STEP}`)
   assert.equal(weakChannelsNotice([{name: 'SBS', channels: 4}, {name: 'C44', channels: 1}]),
     `SBS and C44 have a weak signal, so their 5 channels were skipped. ${NEXT_STEP}`)
+})
+
+test('the notice for a clean weak group says that the picture may break up', () => {
+  assert.equal(faintChannelsNotice([]), '')
+  assert.equal(faintChannelsNotice([{name: 'SBS', channels: 4}]),
+    'SBS has a weak signal, so the picture may break up.')
+  assert.equal(faintChannelsNotice([{name: 'SBS', channels: 4}, {name: 'C44', channels: 1}]),
+    'SBS and C44 have a weak signal, so the picture may break up.')
+  assert.equal(faintChannelsNotice([{frequency: 536500000, channels: 0}]),
+    'The channels on 536.5 MHz have a weak signal, so the picture may break up.')
 })
 
 test('the notice names the frequency when a group has no channel names', () => {

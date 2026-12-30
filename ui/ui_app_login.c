@@ -7,7 +7,7 @@
 #define LINE_GAP ui_px(10)
 #define DETAILS_GAP ui_px(16)
 #define TILE_SIZE ui_px(176)
-#define TILE_RADIUS ui_px(16)
+#define QUIET_MODULES 2
 #define COLUMN_GAP ui_px(40)
 #define COLUMN_WIDTH (CONTENT_WIDTH - TEXT_X - TILE_SIZE - COLUMN_GAP)
 #define LABEL_WIDTH ui_px(150)
@@ -24,7 +24,7 @@ static const char *const detail_titles[DETAIL_COUNT] = {"Address", "Username", "
 static lv_obj_t *note;
 static lv_obj_t *details;
 static lv_obj_t *tile;
-static lv_obj_t *code;
+static lv_obj_t *column;
 static lv_obj_t *values[DETAIL_COUNT];
 static char shown_address[UI_TEXT];
 
@@ -71,17 +71,8 @@ static void build_details(lv_obj_t *page) {
   lv_obj_remove_style_all(details);
   lv_obj_set_size(details, CONTENT_WIDTH - 2 * TEXT_X, TILE_SIZE);
   lv_obj_remove_flag(details, LV_OBJ_FLAG_SCROLLABLE);
-  tile = lv_obj_create(details);
-  lv_obj_remove_style_all(tile);
-  lv_obj_set_size(tile, TILE_SIZE, TILE_SIZE);
-  lv_obj_set_style_radius(tile, TILE_RADIUS, 0);
-  lv_obj_set_style_bg_color(tile, lv_color_hex(COLOUR_BG), 0);
-  lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-  lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-  code = lv_qrcode_create(tile);
-  lv_qrcode_set_dark_color(code, lv_color_hex(COLOUR_TEXT_1));
-  lv_qrcode_set_light_color(code, lv_color_hex(COLOUR_BG));
-  lv_obj_t *column = lv_obj_create(details);
+  tile = ui_qr_create(details);
+  column = lv_obj_create(details);
   lv_obj_remove_style_all(column);
   lv_obj_set_size(column, COLUMN_WIDTH, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
@@ -129,10 +120,9 @@ static void show_details(const struct ui_app_login *login) {
 static void show_code(const char *address) {
   if (!address[0] || !strcmp(shown_address, address)) return;
   snprintf(shown_address, sizeof shown_address, "%s", address);
-  const int modules = ui_qr_modules(strlen(address));
-  lv_qrcode_set_size(code, modules * (TILE_SIZE / modules));
-  lv_obj_center(code);
-  lv_qrcode_update(code, address, (uint32_t)strlen(address));
+  const struct ui_qr_size size = {TILE_SIZE, QUIET_MODULES};
+  lv_obj_set_x(tile, -ui_qr_set(tile, address, &size));
+  lv_obj_align_to(column, tile, LV_ALIGN_OUT_RIGHT_MID, COLUMN_GAP, 0);
 }
 
 static int has_login(const struct ui_app_login *login) {

@@ -17,6 +17,7 @@
 #define GAME_BOARD_KEY_CODE 0xffU
 #define GAME_BOARD_KEY_RELEASED 0x100U
 #define GAME_BOARD_KEY_SENDS_RELEASE 0x200U
+#define GAME_BOARD_KEY_HELD 0x400U
 #define GAME_BOARD_HINT_SHIFT 0x1U
 #define GAME_BOARD_ANNOUNCER 0x2U
 #define GAME_BOARD_NOT_READING 0xffffffffU
@@ -65,6 +66,8 @@ struct game_board {
   volatile uint32_t frame_refresh;
   volatile uint32_t render_us;
   volatile uint32_t state_serial;
+  volatile uint32_t state_refresh;
+  volatile uint32_t state_keys;
   volatile uint32_t events_written;
   uint32_t events[GAME_BOARD_EVENTS];
   uint32_t keys[GAME_BOARD_KEYS];

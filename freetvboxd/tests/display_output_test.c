@@ -8,6 +8,7 @@
 
 #define REFUSES_NOTHING -1
 
+#define NO_CHOICE UI_RESOLUTION_COUNT, UI_PICTURE_RATE_COUNT
 #define LISTS(system) (1u << (system))
 #define HD_READY (LISTS(TV_SYSTEM_720P_50) | LISTS(TV_SYSTEM_720P_60) | LISTS(TV_SYSTEM_1080I_50))
 
@@ -20,6 +21,9 @@ static int connected = 1;
 static const char *tv_model = "FULL HD";
 static unsigned tv_listed = ~0u;
 static int format_changes;
+static int copy_settled;
+static int copy_measured;
+static int changes_during_a_copy;
 static int sound_changes;
 static int saved_rate = -1;
 static int saved_resolution = -1;
@@ -27,6 +31,13 @@ static int question_showing;
 static int question_seconds;
 static enum ui_picture_rate shown_rate;
 static char message[80];
+static int offered;
+static int menus_sharp = 1;
+static enum ui_resolution shown_setting;
+static char shown_now[32];
+static char shown_automatic[32];
+static char asked_about[32];
+static char asked_previous[32];
 
 static void test_kept(void);
 static void test_timeout(void);
@@ -48,6 +59,27 @@ static void test_late_tv_in_standby(void);
 static void test_other_tv_in_standby(void);
 static void test_other_tv_just_before_the_wake(void);
 static void test_other_tv_during_a_game(void);
+static void test_4k_trial(void);
+static void test_4k_trial_ends_early(void);
+static void test_4k_refusals(void);
+static void test_4k_failures(void);
+static void test_offer_waits_for_the_answer(void);
+static void test_offer_accepted_and_kept(void);
+static void test_offer_without_an_answer(void);
+static void test_offer_after_a_power_cut(void);
+static void test_offer_declined(void);
+static void test_offer_after_a_try_in_settings(void);
+static void test_no_offer(void);
+static void test_offer_waits_for_quiet(void);
+static void test_offer_waits_for_the_4k_trial(void);
+static void test_question_names_both(void);
+static void test_question_after_sixty_hertz(void);
+static void test_automatic_before_it_is_chosen(void);
+static void test_automatic_with_a_late_tv(void);
+static void test_menus_wait_for_a_restart(void);
+static int offers_with(unsigned listed, int system, enum ui_resolution resolution,
+  enum ui_picture_rate rate);
+static void test_no_change_during_a_screen_copy(void);
 static int status_has(const char *text);
 static void start(enum ui_resolution resolution, enum ui_picture_rate rate);
 static void wait_ms(int64_t duration_ms);
@@ -61,6 +93,13 @@ int main(void) {
     test_late_tv_on_automatic, test_late_tv_with_a_slow_list, test_same_tv_again, test_other_tv,
     test_other_tv_without_a_gap, test_other_tv_during_a_question, test_late_tv_in_standby,
     test_other_tv_in_standby, test_other_tv_just_before_the_wake, test_other_tv_during_a_game,
+    test_4k_trial, test_4k_trial_ends_early, test_4k_refusals, test_4k_failures,
+    test_offer_waits_for_the_answer, test_offer_accepted_and_kept, test_offer_without_an_answer,
+    test_offer_after_a_power_cut, test_offer_declined, test_no_offer, test_offer_waits_for_quiet,
+    test_offer_after_a_try_in_settings, test_offer_waits_for_the_4k_trial,
+    test_question_names_both, test_question_after_sixty_hertz,
+    test_automatic_before_it_is_chosen, test_automatic_with_a_late_tv,
+    test_menus_wait_for_a_restart, test_no_change_during_a_screen_copy,
   };
   int failed = 0;
   for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
@@ -347,6 +386,290 @@ static void test_other_tv_during_a_game(void) {
   expect(hd_system == TV_SYSTEM_1080I_50, test, "the old format does not come back");
 }
 
+static void test_4k_trial(void) {
+  const char *test = "4K trial";
+  start(UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_50);
+  expect(display_output_request_4k_trial(25, 31), test, "31 seconds is too long");
+  expect(display_output_request_4k_trial(26, 10), test, "26 Hz is no format");
+  expect(!display_output_request_4k_trial(25, 10), test, "a good request");
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "the display thread makes the change");
+  wait_ms(5000);
+  expect(hd_system == TV_SYSTEM_2160P_25, test, "2160p25 shows");
+  tv_model = "4K AGAIN";
+  display_output_note_hotplug();
+  wait_ms(4000);
+  expect(hd_system == TV_SYSTEM_2160P_25, test, "a hotplug of the change does not end it");
+  wait_ms(1200);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "the format from before comes back");
+  wait_ms(30000);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "and stays");
+  expect(saved_resolution == -1 && saved_rate == -1, test, "nothing is saved");
+}
+
+static void test_4k_trial_ends_early(void) {
+  const char *test = "4K trial, early end";
+  start(UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_50);
+  display_output_request_4k_trial(30, 30);
+  wait_ms(200);
+  display_output_cancel_trial();
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "a cancel ends it");
+  display_output_request_4k_trial(30, 30);
+  wait_ms(200);
+  display_output_rest(1);
+  expect(hd_system == TV_SYSTEM_720P_50, test, "standby ends it");
+  display_output_rest(0);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "the wake does not bring 4K back");
+  display_output_request_4k_trial(30, 30);
+  wait_ms(200);
+  display_output_set_game_rate(1);
+  expect(hd_system == TV_SYSTEM_1080P_60, test, "a game ends it");
+  display_output_set_game_rate(0);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "50 Hz after the game");
+}
+
+static void test_4k_refusals(void) {
+  const char *test = "4K refusal";
+  tv_listed = HD_READY;
+  start(UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_50);
+  format_changes = 0;
+  display_output_request_4k_trial(25, 10);
+  wait_ms(1000);
+  expect(!format_changes, test, "a TV that does not list 4K gets no 4K");
+  tv_listed = ~0u;
+  display_output_set_game_rate(1);
+  format_changes = 0;
+  display_output_request_4k_trial(25, 10);
+  wait_ms(1000);
+  expect(!format_changes, test, "no 4K during a game");
+}
+
+static void test_4k_failures(void) {
+  const char *test = "4K failure";
+  start(UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_50);
+  refused_system = TV_SYSTEM_2160P_50;
+  display_output_request_4k_trial(50, 10);
+  wait_ms(500);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "a refused format leaves the old one");
+  refused_system = REFUSES_NOTHING;
+  display_output_request_4k_trial(50, 10);
+  wait_ms(500);
+  refused_system = TV_SYSTEM_1080P_50;
+  wait_ms(12000);
+  expect(hd_system == TV_SYSTEM_2160P_50, test, "the way back can fail");
+  refused_system = REFUSES_NOTHING;
+  wait_ms(30000);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "and is tried again until it works");
+}
+
+static void test_offer_waits_for_the_answer(void) {
+  const char *test = "offer";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  wait_ms(2500);
+  expect(!display_output_offer_due(), test, "no offer until the TV list has settled");
+  wait_ms(60000);
+  expect(display_output_offer_due(), test, "a sharper format is offered");
+  expect(!format_changes && saved_resolution == -1, test, "nothing changes without an answer");
+  struct ui_notice notice;
+  display_output_describe_offer(&notice);
+  expect(strstr(notice.detail, "The picture is 720p now, and your TV lists 1080p.") != NULL, test,
+    "the offer names both formats");
+  expect(strstr(notice.detail, "720p comes back after 15 seconds") != NULL, test,
+    "the offer says what to do with a black screen");
+}
+
+static void test_offer_accepted_and_kept(void) {
+  const char *test = "offer kept";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  wait_ms(20000);
+  display_output_answer_offer(1);
+  expect(hd_system == TV_SYSTEM_1080P_50 && question_showing, test, "1080p shows on trial");
+  expect(saved_resolution == -1, test, "nothing is saved before Keep");
+  display_output_answer(1);
+  expect(saved_resolution == UI_RESOLUTION_AUTOMATIC, test, "Keep saves Automatic");
+  wait_ms(60000);
+  expect(!display_output_offer_due(), test, "no second offer");
+}
+
+static void test_offer_without_an_answer(void) {
+  const char *test = "offer, black screen";
+  hd_system = TV_SYSTEM_1080I_50;
+  start(NO_CHOICE);
+  wait_ms(20000);
+  display_output_answer_offer(1);
+  wait_ms(15200);
+  expect(hd_system == TV_SYSTEM_1080I_50 && !question_showing, test, "the old format comes back");
+  expect(saved_resolution == -1 && shown_setting == UI_RESOLUTION_COUNT, test,
+    "the box stays without a choice");
+  wait_ms(60000);
+  expect(!display_output_offer_due(), test, "no second offer");
+}
+
+static void test_offer_after_a_power_cut(void) {
+  const char *test = "offer, power cut";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  wait_ms(20000);
+  display_output_answer_offer(1);
+  expect(offered, test, "the offer counts as made while the question still shows");
+  hd_system = TV_SYSTEM_720P_50;
+  format_changes = 0;
+  display_output_choose(NO_CHOICE);
+  expect(hd_system == TV_SYSTEM_720P_50 && !format_changes, test, "the next start keeps 720p");
+}
+
+static void test_offer_declined(void) {
+  const char *test = "offer declined";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  wait_ms(20000);
+  display_output_answer_offer(0);
+  expect(!format_changes && offered, test, "nothing changes");
+  expect(!display_output_offer_due(), test, "no second offer");
+}
+
+static void test_offer_after_a_try_in_settings(void) {
+  const char *test = "offer after a try";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  display_output_try(UI_RESOLUTION_1080P);
+  wait_ms(60000);
+  expect(hd_system == TV_SYSTEM_720P_50, test, "720p comes back");
+  expect(!display_output_offer_due(), test, "a format that went back is not offered");
+}
+
+static void test_no_offer(void) {
+  const char *test = "no offer";
+  const unsigned all = ~0u;
+  expect(offers_with(all, TV_SYSTEM_720P_50, NO_CHOICE), test, "720p with a sharper TV has one");
+  expect(offers_with(all, TV_SYSTEM_720P_50, UI_RESOLUTION_COUNT, UI_PICTURE_RATE_50), test,
+    "a saved 50 Hz has one");
+  expect(!offers_with(all, TV_SYSTEM_720P_50, UI_RESOLUTION_720P, UI_PICTURE_RATE_COUNT), test,
+    "a chosen 720p stays");
+  expect(!offers_with(all, TV_SYSTEM_720P_50, UI_RESOLUTION_COUNT, UI_PICTURE_RATE_60), test,
+    "a chosen 60 Hz stays");
+  expect(!offers_with(all, TV_SYSTEM_720P_60, NO_CHOICE), test, "60 Hz from Fetch stays");
+  expect(!offers_with(all, TV_SYSTEM_1080P_50, NO_CHOICE), test, "1080p is the sharpest");
+  expect(!offers_with(HD_READY, TV_SYSTEM_720P_50, NO_CHOICE), test, "a TV without 1080p50");
+  expect(!offers_with(0, TV_SYSTEM_720P_50, NO_CHOICE), test, "a TV with an empty list");
+}
+
+static void test_offer_waits_for_quiet(void) {
+  const char *test = "offer, busy";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  wait_ms(20000);
+  display_output_rest(1);
+  expect(!display_output_offer_due(), test, "none in standby");
+  display_output_rest(0);
+  expect(display_output_offer_due(), test, "one after standby");
+  display_output_set_game_rate(1);
+  expect(!display_output_offer_due(), test, "none in a game");
+  display_output_set_game_rate(0);
+  display_output_try_rate(UI_PICTURE_RATE_60);
+  expect(!display_output_offer_due(), test, "none during another question");
+  display_output_answer(0);
+  expect(!offered && display_output_offer_due(), test, "a tried rate does not use up the offer");
+  connected = 0;
+  wait_ms(1200);
+  expect(!display_output_offer_due(), test, "none without a TV");
+}
+
+static void test_offer_waits_for_the_4k_trial(void) {
+  const char *test = "offer, 4K trial";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  wait_ms(20000);
+  display_output_request_4k_trial(25, 10);
+  wait_ms(500);
+  expect(hd_system == TV_SYSTEM_2160P_25 && !display_output_offer_due(), test, "none in the trial");
+  wait_ms(12000);
+  expect(hd_system == TV_SYSTEM_720P_50 && display_output_offer_due(), test, "one after it");
+}
+
+static void test_question_names_both(void) {
+  const char *test = "question";
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  display_output_try(UI_RESOLUTION_AUTOMATIC);
+  expect(!strcmp(asked_about, "1080p") && !strcmp(asked_previous, "720p"), test,
+    "the new and the old resolution");
+}
+
+static void test_question_after_sixty_hertz(void) {
+  const char *test = "question, rate";
+  hd_system = TV_SYSTEM_1080P_60;
+  start(NO_CHOICE);
+  display_output_try(UI_RESOLUTION_AUTOMATIC);
+  expect(!strcmp(asked_about, "1080p at 50 Hz") && !strcmp(asked_previous, "1080p at 60 Hz"),
+    test, "the rate too when only that differs");
+}
+
+static void test_automatic_before_it_is_chosen(void) {
+  const char *test = "Automatic row";
+  start(UI_RESOLUTION_720P, UI_PICTURE_RATE_50);
+  expect(!strcmp(shown_now, "720p") && !strcmp(shown_automatic, "1080p"), test,
+    "Automatic shows what it gives while 720p is chosen");
+  display_output_set_game_rate(1);
+  display_output_note_hotplug();
+  tv_model = "HD READY";
+  tv_listed = HD_READY;
+  wait_ms(200);
+  expect(!strcmp(shown_automatic, "1080i"), test, "Automatic follows another TV");
+}
+
+static void test_automatic_with_a_late_tv(void) {
+  const char *test = "Automatic row, late TV";
+  hd_system = TV_SYSTEM_720P_50;
+  connected = 0;
+  start(NO_CHOICE);
+  expect(!strcmp(shown_automatic, "720p"), test, "the current format without a TV");
+  connected = 1;
+  wait_ms(1200);
+  expect(!strcmp(shown_now, "720p") && !strcmp(shown_automatic, "1080p"), test,
+    "the sharpest format once the TV answers");
+}
+
+static void test_menus_wait_for_a_restart(void) {
+  const char *test = "menu size";
+  menus_sharp = 0;
+  hd_system = TV_SYSTEM_720P_50;
+  start(NO_CHOICE);
+  display_output_try(UI_RESOLUTION_1080P);
+  expect(!display_output_sharp_menus_due(), test, "no restart before Keep");
+  display_output_answer(1);
+  expect(display_output_sharp_menus_due(), test, "a restart makes the menus sharper after Keep");
+  display_output_sharp_menus_told();
+  expect(!display_output_sharp_menus_due(), test, "one question only");
+  display_output_try(UI_RESOLUTION_720P);
+  display_output_answer(1);
+  expect(!display_output_sharp_menus_due(), test, "nothing to gain at 720p");
+  menus_sharp = 1;
+  display_output_try(UI_RESOLUTION_1080P);
+  display_output_answer(1);
+  expect(!display_output_sharp_menus_due(), test, "nothing to gain with sharp menus");
+}
+
+static void test_no_change_during_a_screen_copy(void) {
+  const char *test = "screen copy";
+  start(UI_RESOLUTION_720P, UI_PICTURE_RATE_50);
+  copy_measured = 0;
+  display_output_try(UI_RESOLUTION_1080P);
+  display_output_answer(0);
+  expect(copy_measured == 2, test, "each change measures the copy again");
+  expect(!changes_during_a_copy, test, "no change starts during a copy");
+}
+
+static int offers_with(unsigned listed, int system, enum ui_resolution resolution,
+  enum ui_picture_rate rate) {
+  tv_listed = listed;
+  hd_system = system;
+  start(resolution, rate);
+  wait_ms(20000);
+  return display_output_offer_due();
+}
+
 static int status_has(const char *text) {
   char status[1024];
   display_output_describe_json(status, sizeof status);
@@ -398,8 +721,18 @@ int yhw_vout_getTVSystem(int *hd, int *sd) {
   return 0;
 }
 
+void screen_copy_settle(void) {
+  copy_settled = 1;
+}
+
+void screen_copy_measure_again(void) {
+  copy_measured++;
+}
+
 int yhw_vout_setTVSystem(int hd, int sd) {
   (void)sd;
+  changes_during_a_copy += !copy_settled;
+  copy_settled = 0;
   if (hd == refused_system) return -1;
   format_changes += hd != hd_system;
   hd_system = hd;
@@ -441,17 +774,27 @@ void settings_set_picture_rate(enum ui_picture_rate rate) {
   saved_rate = rate;
 }
 
-void ui_set_resolution(enum ui_resolution setting, const char *format) {
-  (void)setting;
-  (void)format;
+int settings_resolution_offered(void) {
+  return offered;
+}
+
+void settings_set_resolution_offered(void) {
+  offered = 1;
+}
+
+void ui_set_resolution(enum ui_resolution setting, const char *now, const char *of_automatic) {
+  shown_setting = setting;
+  snprintf(shown_now, sizeof shown_now, "%s", now);
+  snprintf(shown_automatic, sizeof shown_automatic, "%s", of_automatic);
 }
 
 void ui_set_picture_rate(enum ui_picture_rate rate) {
   shown_rate = rate;
 }
 
-void ui_resolution_confirm_show(const char *previous, int seconds) {
-  (void)previous;
+void ui_resolution_confirm_show(const char *tried, const char *previous, int seconds) {
+  snprintf(asked_about, sizeof asked_about, "%s", tried);
+  snprintf(asked_previous, sizeof asked_previous, "%s", previous);
   question_showing = 1;
   question_seconds = seconds;
 }
@@ -471,7 +814,7 @@ void ui_show_message(const char *text) {
 }
 
 int ui_sharp(void) {
-  return 1;
+  return menus_sharp;
 }
 
 static void expect(int condition, const char *test, const char *what) {

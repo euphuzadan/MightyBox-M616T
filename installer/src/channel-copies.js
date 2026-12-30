@@ -18,7 +18,8 @@ export const hasServices = (mux) => mux.num_svc > 0 && (mux.scan_result === 1 ||
 
 export const bestCopy = (copies) => {
   const sound = copies.filter((copy) => !isMostlyBad(copy))
-  const candidates = sound.length ? sound : copies
+  const strong = sound.filter(isStrong)
+  const candidates = [strong, sound, copies].find(({length}) => length)
   const strongest = Math.max(...candidates.map(strengthOf))
   return candidates
     .filter((copy) => strengthOf(copy) >= strongest - SAME_STRENGTH_POINTS)
@@ -27,7 +28,7 @@ export const bestCopy = (copies) => {
 }
 
 export const isPoorCopy = (copy) => isMostlyBad(copy) ||
-  Boolean(copy.quality) && strengthOf(copy) < STRONG_PERCENT
+  Boolean(copy.quality) && strengthOf(copy) < STRONG_PERCENT && !isClean(copy.quality)
 
 export const measureCopies = async ({tunings, tuners, readAll}) => {
   const samples = new Map(tunings.map(({frequency}) => [frequency, []]))
@@ -77,6 +78,10 @@ const qualityOf = (replies) => {
       : 0,
   }
 }
+
+const isClean = ({rounds, badRounds}) => rounds >= ROUNDS && !badRounds
+
+const isStrong = ({quality, isFaint}) => quality ? quality.strength >= STRONG_PERCENT : !isFaint
 
 const isMostlyBad = ({quality, isWeak}) => quality
   ? quality.badRounds * 2 > quality.rounds

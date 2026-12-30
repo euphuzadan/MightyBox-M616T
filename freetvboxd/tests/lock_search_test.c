@@ -9,6 +9,8 @@ struct pretend_tuner {
   int locks_at_poll;
   int locks_for_polls;
   int stops_at_poll;
+  int half_looks;
+  int asked_half;
   int tunes;
   int polls;
   int waited_ms;
@@ -50,6 +52,11 @@ static int locked(void *argument) {
   return poll >= tuner->locks_at_poll && poll < tuner->locks_at_poll + tuner->locks_for_polls;
 }
 
+static int half_locked(void *argument) {
+  struct pretend_tuner *tuner = argument;
+  return ++tuner->asked_half <= tuner->half_looks;
+}
+
 static int stopped(void *argument) {
   const struct pretend_tuner *tuner = argument;
   return tuner->stops_at_poll && tuner->polls >= tuner->stops_at_poll;
@@ -59,7 +66,8 @@ static void pause_for(int ms) {
   current->waited_ms += ms;
 }
 
-static const struct lock_search_hooks hooks = {tune, locked, stopped, pause_for};
+static const struct lock_search_hooks hooks = {tune, locked, half_locked, stopped,
+  pause_for};
 
 static void test_a_strong_signal_ends_the_wait_at_once(void) {
   struct pretend_tuner tuner = {.locks_at_poll = 5, .locks_for_polls = 1000};
@@ -81,6 +89,16 @@ static void test_no_signal_waits_the_whole_nine_seconds(void) {
   expect(tuner.tunes == 1, "with one tune");
 }
 
+static void test_a_half_lock_shows_that_something_is_there(void) {
+  struct pretend_tuner half = {.half_looks = 5};
+  expect(lock_search_run(&hooks, &half) == LOCK_SEARCH_HALF_LOCK, "five half locks of nine count");
+  expect(half.asked_half == 9 && half.waited_ms == 9000, "and add no time");
+  struct pretend_tuner flicker = {.half_looks = 4};
+  expect(lock_search_run(&hooks, &flicker) == LOCK_SEARCH_NOTHING, "four do not");
+  struct pretend_tuner whole = {.half_looks = 9, .locks_at_poll = 85, .locks_for_polls = 1};
+  expect(lock_search_run(&hooks, &whole) == LOCK_SEARCH_LOCKED, "a lock is a lock");
+}
+
 static void test_a_failed_tune_and_a_stop_end_the_search(void) {
   struct pretend_tuner broken = {.tune_fails = 1, .locks_at_poll = 1, .locks_for_polls = 9};
   expect(!lock_search_run(&hooks, &broken) && !broken.polls, "a failed tune is no lock");
@@ -89,7 +107,7 @@ static void test_a_failed_tune_and_a_stop_end_the_search(void) {
 }
 
 static void *search(void *argument) {
-  return lock_search_run(&hooks, argument) ? argument : NULL;
+  return lock_search_run(&hooks, argument) == LOCK_SEARCH_LOCKED ? argument : NULL;
 }
 
 static void test_four_tuners_wait_at_the_same_time(void) {
@@ -109,6 +127,7 @@ int main(void) {
   test_a_strong_signal_ends_the_wait_at_once();
   test_a_late_or_short_lock_counts();
   test_no_signal_waits_the_whole_nine_seconds();
+  test_a_half_lock_shows_that_something_is_there();
   test_a_failed_tune_and_a_stop_end_the_search();
   test_four_tuners_wait_at_the_same_time();
   if (!failures) printf("LOCK SEARCH PASS\n");

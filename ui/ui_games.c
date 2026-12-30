@@ -42,7 +42,7 @@
 #define DETAIL_TOP ui_px(36)
 #define HEADING_Y ui_px(6)
 #define TABBED_LIST_Y (TAB_BAR_TOP + TAB_HEIGHT + ui_px(16))
-#define HOSTED_TABBED_LIST_Y ui_px(60)
+#define HOSTED_TAB_BAR_Y ((LIST_ROW_HEIGHT - TAB_HEIGHT) / 2)
 #define NOTE_GAP ui_px(20)
 #define HINT_SPACE (ui_px(26) + ROW_GAP)
 #define FRAME_MS 20
@@ -100,7 +100,11 @@
 #define OK_HINT_DELAY_MS 1000
 #define OK_HINT_FADE_MS 250
 #define CARD_HINT_GAP ui_px(12)
-#define COVER_WAIT_MS 2000
+#define COVER_WAIT_MS 4000
+#define CHIPS_AFTER_MS 250
+#define FILE_WAIT_MS 5000
+#define PRELOAD_REST_MS 400
+#define PRELOAD_KEEP_MS 60000
 #define STAND_WAIT_LIMIT_MS 3000
 #define RUNNER_END_MS 1000
 #define RUNNER_FAR_SLOTS 6
@@ -208,6 +212,7 @@ enum built_in {
 };
 enum choice { CHOICE_RESUME, CHOICE_OPTIONS, CHOICE_RESTART, CHOICE_QUIT, CHOICE_COUNT };
 enum mode { MODE_NONE, MODE_BUILT_IN, MODE_FILE };
+enum cover_state { COVER_NONE, COVER_WAITS, COVER_READY, COVER_PLAIN };
 
 static const char *const built_in_names[BUILT_IN_COUNT] = {"Snake", "Tennis", "Bricks", "Runner",
   "Mini golf", "Racer"};
@@ -317,7 +322,17 @@ static int tennis_painted;
 static int tennis_backdrop_court;
 static lv_image_dsc_t golf_field_image;
 static int intro_open;
-static lv_timer_t *cover_wait;
+static enum cover_state cover_state;
+static uint32_t cover_asked_at;
+static struct ui_game_cover cover_art;
+static int game_prepared;
+static int file_asked;
+static uint32_t file_asked_at;
+static int (*file_ready)(void);
+static void (*preload_cover)(const struct ui_game_art_request *request);
+static lv_timer_t *preload_timer;
+static int preload_row = -1;
+static void (*note_stage)(const char *game, const char *stage);
 static int tip_over_intro;
 static int (*load_thumbs)(int game, struct ui_game_thumbs *out);
 static int best_in_reach(int game, int best);
@@ -381,7 +396,7 @@ static lv_timer_t *frame_timer;
 static enum mode mode;
 static enum built_in playing;
 static int (*game_gate)(const char *game);
-static int playing_file;
+static struct ui_game_file playing_file;
 static int paused;
 static int finished;
 static int best_before;
@@ -433,6 +448,7 @@ static int rival_blink_ms;
 
 static struct hold paddle_hold;
 static int press_sends_release;
+static int press_held;
 static struct tennis_game tennis;
 static lv_obj_t *tennis_player;
 static lv_obj_t *tennis_computer;
@@ -481,6 +497,7 @@ static uint32_t load_cover_at;
 static lv_image_dsc_t board_still;
 static lv_image_dsc_t bezel_image;
 static struct ui_board_handlers board_handlers;
+static void (*board_timing)(struct ui_board_timing *timing);
 static lv_obj_t *runner_far[RUNNER_FAR_SLOTS];
 static lv_obj_t *runner_ground[RUNNER_GROUND_SLOTS];
 static lv_obj_t *runner_stacks[RUNNER_STACK_SLOTS];
@@ -686,9 +703,8 @@ static lv_obj_t *golf_power_fill;
 static lv_obj_t *golf_power_mark;
 static lv_obj_t *golf_course;
 static lv_obj_t *golf_ball;
-static lv_obj_t *golf_trail[GOLF_TRAIL_DOTS];
 static lv_obj_t *golf_aim_dots[GOLF_AIM_DOTS];
-static lv_obj_t *golf_rings[GOLF_RINGS];
+static lv_obj_t *golf_splash;
 static lv_obj_t *golf_blockers[GOLF_BLOCKERS];
 static lv_obj_t *golf_windmill[GOLF_WINDMILL_BARS];
 static lv_obj_t *golf_tunnel_dot;
@@ -696,16 +712,15 @@ static lv_obj_t *golf_burst[GOLF_BURST_CHIPS];
 static lv_point_precise_t golf_points[GOLF_LINES][2];
 static int golf_lines_used;
 static int golf_lines_overflowed;
-static struct golf_ghosts golf_ghost_spots;
 static struct golf_roll golf_roll;
-static int golf_next_ring;
-static int golf_ring_ms[GOLF_RINGS];
+static int golf_splash_ms;
 static lv_obj_t *golf_halo;
 static lv_obj_t *golf_coin;
-static int golf_shown_aim;
+static float golf_shown_aim;
 static int golf_aim_visible;
 static struct golf_spot golf_aim_from;
-static int golf_shown_notch;
+static int golf_shown_power_ms;
+static int golf_hit_sent;
 static int golf_fill_height;
 static int golf_burst_ms;
 static int golf_hole_age_ms;
@@ -728,6 +743,7 @@ static void build_sort_label(void);
 static void build_rows(void);
 static void render(void);
 static void render_tabs(void);
+static void size_rows(void);
 static void render_rows(void);
 static void render_note(void);
 static int row_count(enum tab tab);
@@ -760,8 +776,20 @@ static void show_stage(const char *title);
 static void hide_stage(void);
 static void start_built_in(enum built_in game);
 static int handle_intro_key(enum ui_key key);
-static void give_up_cover(lv_timer_t *timer);
-static void end_cover_wait(void);
+static int cover_settled(void);
+static void reveal_cover(void);
+static void prepare_game(void);
+static void note_black(void);
+static void note_chips(void);
+static void show_art_cover(void);
+static void plan_preload(void);
+static int preload_wanted_row(void);
+static void preload_step(lv_timer_t *timer);
+static void end_preload(void);
+static struct ui_game_art_request art_request(enum built_in game);
+static void play_waiting_file(void);
+static int file_load_done(void);
+static void begin_loaded_file(void);
 static int load_art(enum built_in game);
 static void close_intro(void);
 static void open_intro(enum built_in game);
@@ -1263,18 +1291,18 @@ static void clear_golf_marks(void);
 static void draw_golf(int elapsed_ms);
 static void draw_golf_movers(void);
 static void draw_golf_tunnel(void);
-static void draw_golf_trail(int elapsed_ms);
-static void hide_golf_trail(void);
-static void style_golf_trail(void);
+static void turn_golf_ball(int elapsed_ms);
 static void draw_golf_dimples(lv_event_t *event);
-static void fade_golf_rings(int elapsed_ms);
+static void age_golf_splash(int elapsed_ms);
 static void draw_golf_aim(void);
+static float golf_step_of(enum ui_key key);
 static void draw_golf_power(void);
+static int golf_power_ms_now(void);
 static void show_golf_art_fill(const lv_image_dsc_t *fill, int height);
 static void draw_golf_burst(int elapsed_ms);
 static void place_golf_confetti(float flight, float fall);
 static void fade_golf_confetti(lv_opa_t opa);
-static void show_golf_ring(uint32_t colour);
+static void show_golf_splash(void);
 static void burst_golf_cup(void);
 static void show_golf_card(void);
 static void add_golf_card_stars(lv_obj_t *card, int stars);
@@ -1320,6 +1348,7 @@ void ui_games_host_in(lv_obj_t *host, enum ui_games_view shown) {
   hosted_view = hosted ? shown : UI_GAMES_ALL;
   if (add_open) show_add_page(0);
   lv_obj_set_parent(view, hosted ? host : panel);
+  size_rows();
   page_focused = hosted;
   tabs_focused = 0;
   if (hosted_view == UI_GAMES_YOURS) active_tab = TAB_YOURS;
@@ -1385,18 +1414,46 @@ void ui_games_create_stage(lv_obj_t *screen) {
 }
 
 void ui_games_cover_ready(const struct ui_game_cover *cover) {
-  if (!cover_wait) return;
-  end_cover_wait();
-  ui_prepare_for_game();
-  if (ui_game_intro_open((int)playing, cover)) {
-    open_plain_cover();
-    return;
-  }
-  start_music();
+  if (cover_state != COVER_WAITS) return;
+  cover_art = *cover;
+  cover_state = COVER_READY;
+  ui_game_load_end_if_blank();
 }
 
 void ui_games_cover_failed(void) {
-  if (cover_wait) open_plain_cover();
+  if (cover_state != COVER_WAITS) return;
+  cover_state = COVER_PLAIN;
+  ui_game_load_end_if_blank();
+}
+
+void ui_game_cover_size(int *width, int *height) {
+  *width = SCREEN_WIDTH;
+  *height = SCREEN_HEIGHT;
+}
+
+int ui_game_cover_holds_decode(void) {
+  return intro_open && (cover_state != COVER_NONE || ui_game_intro_entering());
+}
+
+int ui_games_refresh(uint32_t *count) {
+  return game_refresh && game_refresh(count);
+}
+
+void ui_games_note_stage(const char *stage) {
+  if (note_stage) note_stage(ui_game_log_name(), stage);
+}
+
+void ui_set_game_stage_note(void (*note)(const char *game, const char *stage)) {
+  note_stage = note;
+}
+
+void ui_set_game_file_ready(int (*ready)(void)) {
+  file_ready = ready;
+}
+
+void ui_set_game_cover_preloader(void (*preload)(const struct ui_game_art_request *request)) {
+  if (preload_cover) end_preload();
+  preload_cover = preload;
 }
 
 void ui_games_sprites_ready(const struct ui_game_cover *sprites) {
@@ -1678,12 +1735,15 @@ int ui_game_playing(void) {
 }
 
 int ui_game_file_showing(void) {
-  return mode == MODE_FILE && !paused;
+  return mode == MODE_FILE && !paused && !ui_game_load_showing();
 }
 
 int ui_game_board_showing(void) {
-  return mode == MODE_BUILT_IN && board_in_child && !intro_open && !paused && !finished &&
-    !ui_game_load_showing();
+  return board_in_child && ui_game_built_in_showing();
+}
+
+int ui_game_built_in_showing(void) {
+  return mode == MODE_BUILT_IN && !intro_open && !paused && !finished && !ui_game_load_showing();
 }
 
 void ui_games_board_frame_ready(void) {
@@ -1730,14 +1790,17 @@ int ui_games_golf_line_overflow(void) {
 
 int ui_games_golf_marks_shown(void) {
   int shown = golf_mark_shown(golf_halo);
-  for (int i = 0; i < GOLF_TRAIL_DOTS; i++) shown += golf_mark_shown(golf_trail[i]);
-  for (int i = 0; i < GOLF_RINGS; i++) shown += golf_mark_shown(golf_rings[i]);
+  shown += golf_mark_shown(golf_splash);
   for (int i = 0; i < GOLF_BURST_CHIPS; i++) shown += golf_mark_shown(golf_burst[i]);
   return shown;
 }
 
 void ui_set_board_handlers(const struct ui_board_handlers *fresh) {
   board_handlers = *fresh;
+}
+
+void ui_set_board_timing(void (*read)(struct ui_board_timing *timing)) {
+  board_timing = read;
 }
 
 void ui_set_game_refresh(ui_refresh_fn refresh) {
@@ -1847,21 +1910,31 @@ int ui_games_handle_key(enum ui_key key) {
   return kept;
 }
 
-void ui_games_note_press_source(int sends_release) {
+void ui_games_note_press_source(int sends_release, int held) {
   press_sends_release = sends_release;
+  press_held = held;
 }
 
 void ui_games_handle_play_release(enum ui_key key) {
   const int direction = paddle_direction(key);
   if (direction) hold_release(&paddle_hold, direction);
-  if (direction && tennis_in_child()) board_handlers.key_board(key, 1, press_sends_release);
+  if (direction && tennis_in_child()) {
+    board_handlers.key_board(key, UI_BOARD_KEY_RELEASED, press_sends_release);
+  }
   const int racing = mode == MODE_BUILT_IN && playing == GAME_RACER;
   const int held_in_child = mode == MODE_BUILT_IN && board_in_child &&
     (playing == GAME_RACER || playing == GAME_BRICKS || playing == GAME_GOLF);
   const int turning = mode == MODE_BUILT_IN && playing == GAME_GOLF && !board_in_child;
-  if (turning) golf_turn_release(&golf_turn, key == UI_KEY_LEFT ? -1 : key == UI_KEY_RIGHT);
-  if (held_in_child) board_handlers.key_board(key, 1, press_sends_release);
+  if (turning && golf_step_of(key)) golf_turn_release(&golf_turn, golf_step_of(key));
+  if (held_in_child) board_handlers.key_board(key, UI_BOARD_KEY_RELEASED, press_sends_release);
   else if (racing) racer_release_shift(&racer, racer_shift_key(key));
+}
+
+int ui_games_handle_play_held(enum ui_key key) {
+  if (playing != GAME_GOLF || !golf_step_of(key) || !ui_game_built_in_showing()) return 0;
+  if (board_in_child) board_handlers.key_board(key, UI_BOARD_KEY_HELD, press_sends_release);
+  else golf_turn_hold(&golf_turn, golf_step_of(key));
+  return 1;
 }
 
 int ui_games_handle_play_key(enum ui_key key) {
@@ -1926,29 +1999,30 @@ int ui_games_handle_play_key(enum ui_key key) {
     return 1;
   }
   if (board_in_child && (playing == GAME_SNAKE || playing == GAME_BRICKS)) {
-    board_handlers.key_board(key, 0, press_sends_release);
+    board_handlers.key_board(key, UI_BOARD_KEY_PRESSED, press_sends_release);
     return 1;
   }
   if (playing == GAME_SNAKE) snake_key(key);
   if (tennis_in_child()) {
-    board_handlers.key_board(key, 0, press_sends_release);
+    board_handlers.key_board(key, UI_BOARD_KEY_PRESSED, press_sends_release);
     return 1;
   }
   if (paddle_direction(key)) move_paddle(paddle_direction(key));
   if (swing_key(key)) swing_tennis();
   if (playing == GAME_RUNNER && (key == UI_KEY_OK || key == UI_KEY_UP)) runner_key();
   if (playing == GAME_GOLF && board_in_child) {
-    board_handlers.key_board(key, 0, press_sends_release);
+    golf_hit_sent |= key == UI_KEY_OK;
+    board_handlers.key_board(key, UI_BOARD_KEY_PRESSED, press_sends_release);
     return 1;
   }
   if (playing == GAME_GOLF) golf_key(key);
+  const int steers = playing == GAME_RACER && (key == UI_KEY_LEFT || key == UI_KEY_RIGHT);
+  if (steers && press_held) return 1;
   if (playing == GAME_RACER && board_in_child) {
-    board_handlers.key_board(key, 0, press_sends_release);
+    board_handlers.key_board(key, UI_BOARD_KEY_PRESSED, press_sends_release);
     return 1;
   }
-  if (playing == GAME_RACER && (key == UI_KEY_LEFT || key == UI_KEY_RIGHT)) {
-    racer_steer(&racer, key == UI_KEY_LEFT ? -1 : 1);
-  }
+  if (steers) racer_steer(&racer, key == UI_KEY_LEFT ? -1 : 1);
   if (playing == GAME_RACER) racer_press_shift(&racer, racer_shift_key(key), press_sends_release);
   return 1;
 }
@@ -2070,20 +2144,31 @@ static void build_rows(void) {
     lv_obj_t *row = lv_obj_create(row_pool.holder);
     lv_obj_remove_style_all(row);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(row, CONTENT_WIDTH - ui_px(8), ROW_HEIGHT);
+    lv_obj_set_width(row, CONTENT_WIDTH - ui_px(8));
     lv_obj_set_style_radius(row, ROW_RADIUS, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     row_icons[i] = ui_game_icon_create(row, ICON_SIZE);
     lv_obj_align(row_icons[i], LV_ALIGN_LEFT_MID, ICON_X, 0);
     row_names[i] = ui_text(row, ui_fonts.section, COLOUR_TEXT_1, "");
-    lv_obj_set_pos(row_names[i], TEXT_X, NAME_TOP);
+    lv_obj_set_x(row_names[i], TEXT_X);
     lv_obj_set_width(row_names[i], TEXT_WIDTH);
     lv_label_set_long_mode(row_names[i], LV_LABEL_LONG_MODE_DOTS);
     row_details[i] = ui_text(row, ui_fonts.meta, COLOUR_TEXT_2, "");
-    lv_obj_set_pos(row_details[i], TEXT_X, DETAIL_TOP);
+    lv_obj_set_x(row_details[i], TEXT_X);
     lv_obj_set_width(row_details[i], TEXT_WIDTH);
     lv_label_set_long_mode(row_details[i], LV_LABEL_LONG_MODE_DOTS);
     row_boxes[i] = row;
+  }
+  size_rows();
+}
+
+static void size_rows(void) {
+  const int row_height = hosted ? LIST_ROW_HEIGHT : ROW_HEIGHT;
+  ui_row_pool_resize(&row_pool, row_height, hosted ? LIST_ROW_GAP : ROW_GAP);
+  for (int i = 0; i < ROW_SLOTS; i++) {
+    lv_obj_set_height(row_boxes[i], row_height);
+    lv_obj_set_y(row_names[i], hosted ? LIST_NAME_TOP : NAME_TOP);
+    lv_obj_set_y(row_details[i], hosted ? LIST_DETAIL_TOP : DETAIL_TOP);
   }
 }
 
@@ -2098,6 +2183,42 @@ static void render(void) {
   render_tabs();
   render_rows();
   render_note();
+  plan_preload();
+}
+
+static void plan_preload(void) {
+  if (!preload_cover) return;
+  const int row = preload_wanted_row();
+  if (row == preload_row) return;
+  end_preload();
+  preload_row = row;
+  if (row >= 0) preload_timer = lv_timer_create(preload_step, PRELOAD_REST_MS, NULL);
+}
+
+static int preload_wanted_row(void) {
+  if (mode == MODE_BUILT_IN && ui_game_tip_showing() && !tip_over_intro) return (int)playing;
+  const int on_list = page_focused && !tabs_focused && !add_open && mode == MODE_NONE;
+  const int row = selected[TAB_BUILT_IN];
+  if (!on_list || active_tab != TAB_BUILT_IN || row >= BUILT_IN_COUNT) return -1;
+  return ui_settings_game_choices(row).simple ? -1 : row;
+}
+
+static void preload_step(lv_timer_t *timer) {
+  if (lv_timer_get_user_data(timer) || preload_wanted_row() != preload_row) {
+    end_preload();
+    return;
+  }
+  const struct ui_game_art_request request = art_request((enum built_in)preload_row);
+  preload_cover(&request);
+  lv_timer_set_user_data(timer, timer);
+  lv_timer_set_period(timer, PRELOAD_KEEP_MS);
+}
+
+static void end_preload(void) {
+  if (preload_timer) lv_timer_delete(preload_timer);
+  preload_timer = NULL;
+  preload_row = -1;
+  preload_cover(NULL);
 }
 
 static void render_page_hints(void) {
@@ -2246,7 +2367,7 @@ static void render_note(void) {
   const int count = row_count(active_tab);
   const int shown = count < visible_rows() ? count : visible_rows();
   const int gap = shown ? NOTE_GAP : 0;
-  lv_obj_set_pos(note, ui_px(4), list_y() + shown * (ROW_HEIGHT + ROW_GAP) + gap);
+  lv_obj_set_pos(note, ui_px(4), list_y() + shown * row_pool.pitch + gap);
   lv_obj_remove_flag(note, LV_OBJ_FLAG_HIDDEN);
   if (active_tab == TAB_YOURS && count >= visible_rows() && !hosted) {
     lv_obj_add_flag(note, LV_OBJ_FLAG_HIDDEN);
@@ -2282,19 +2403,19 @@ static int tabs_shown(void) {
 }
 
 static int list_y(void) {
-  if (hosted) return tabs_shown() ? HOSTED_TABBED_LIST_Y : 0;
+  if (hosted) return tabs_shown() ? LIST_ROW_STEP : 0;
   return tabs_shown() ? TABBED_LIST_Y : RECORDINGS_RAISE;
 }
 
 static int tab_bar_y(void) {
-  return hosted ? 0 : TAB_BAR_TOP;
+  return hosted ? HOSTED_TAB_BAR_Y : TAB_BAR_TOP;
 }
 
 static int visible_rows(void) {
   lv_obj_update_layout(view);
   const int footer = hosted ? 0 : HINT_SPACE;
-  const int room = lv_obj_get_height(view) - list_y() - footer + ROW_GAP;
-  const int fit = room / (ROW_HEIGHT + ROW_GAP);
+  const int room = lv_obj_get_height(view) - list_y() - footer + row_pool.gap;
+  const int fit = room / row_pool.pitch;
   return fit < VISIBLE_ROWS ? fit : VISIBLE_ROWS;
 }
 
@@ -2494,31 +2615,62 @@ static void open_intro(enum built_in game) {
     begin_built_in(game);
     return;
   }
+  ui_games_note_stage("ASKED");
   if (load_art(game)) {
     open_plain_cover();
     return;
   }
-  cover_wait = lv_timer_create(give_up_cover, COVER_WAIT_MS, NULL);
-  lv_timer_set_repeat_count(cover_wait, 1);
+  cover_state = COVER_WAITS;
+  cover_asked_at = lv_tick_get();
+  game_prepared = 0;
+  ui_game_load_show(&(struct ui_game_load){cover_settled, prepare_game, note_chips, reveal_cover,
+    CHIPS_AFTER_MS});
 }
 
-static void give_up_cover(lv_timer_t *timer) {
-  (void)timer;
-  cover_wait = NULL;
-  open_plain_cover();
+static int cover_settled(void) {
+  if (cover_state == COVER_WAITS && lv_tick_elaps(cover_asked_at) >= COVER_WAIT_MS) {
+    cover_state = COVER_PLAIN;
+  }
+  return cover_state != COVER_WAITS;
 }
 
-static void open_plain_cover(void) {
-  end_cover_wait();
-  if (handlers.drop_art) handlers.drop_art(UI_GAME_ART_COVER);
-  ui_prepare_for_game();
-  ui_game_intro_open_plain(built_in_icons[playing], built_in_names[playing]);
+static void reveal_cover(void) {
+  if (cover_state == COVER_READY) show_art_cover();
+  else open_plain_cover();
+}
+
+static void show_art_cover(void) {
+  cover_state = COVER_NONE;
+  if (!game_prepared) ui_prepare_for_game();
+  if (ui_game_intro_open((int)playing, &cover_art)) {
+    open_plain_cover();
+    return;
+  }
+  ui_games_note_stage("COVER");
   start_music();
 }
 
-static void end_cover_wait(void) {
-  if (cover_wait) lv_timer_delete(cover_wait);
-  cover_wait = NULL;
+static void prepare_game(void) {
+  note_black();
+  ui_prepare_for_game();
+  game_prepared = 1;
+}
+
+static void note_black(void) {
+  ui_games_note_stage("BLACK");
+}
+
+static void note_chips(void) {
+  ui_games_note_stage("CHIPS");
+}
+
+static void open_plain_cover(void) {
+  cover_state = COVER_NONE;
+  if (handlers.drop_art) handlers.drop_art(UI_GAME_ART_COVER);
+  ui_prepare_for_game();
+  ui_game_intro_open_plain(built_in_icons[playing], built_in_names[playing]);
+  ui_games_note_stage("COVER");
+  start_music();
 }
 
 static int handle_intro_key(enum ui_key key) {
@@ -2528,7 +2680,7 @@ static int handle_intro_key(enum ui_key key) {
     else play_chosen_music();
     return 1;
   }
-  if (cover_wait) {
+  if (cover_state != COVER_NONE) {
     if (key == UI_KEY_BACK || key == UI_KEY_MENU || key == UI_KEY_EXIT) quit_game();
     return 1;
   }
@@ -2615,9 +2767,13 @@ static struct ui_game_choices playing_choices(void) {
   return ui_settings_game_choices((int)playing);
 }
 
-static int load_art(enum built_in game) {
-  const struct ui_game_art_request request = {(int)game, SCREEN_WIDTH, SCREEN_HEIGHT,
+static struct ui_game_art_request art_request(enum built_in game) {
+  return (struct ui_game_art_request){(int)game, SCREEN_WIDTH, SCREEN_HEIGHT,
     tile_percents[game], 0};
+}
+
+static int load_art(enum built_in game) {
+  const struct ui_game_art_request request = art_request(game);
   const int failed = handlers.load_art(&request);
   const int stand_loads = game == GAME_TENNIS && board_handlers.load_backdrop;
   if (!failed && stand_loads) request_tennis_stand(TENNIS_COURT_OF(1));
@@ -2627,7 +2783,7 @@ static int load_art(enum built_in game) {
 static void close_intro(void) {
   if (!intro_open) return;
   intro_open = 0;
-  end_cover_wait();
+  cover_state = COVER_NONE;
   ui_game_tip_hide();
   ui_game_options_hide();
   ui_game_intro_hide();
@@ -2714,7 +2870,10 @@ static void begin_built_in(enum built_in game) {
   show_play_hints();
   update_score();
   load_cover_at = lv_tick_get();
-  if (!play_load_done()) ui_game_load_show(play_load_done, begin_loaded_play);
+  ui_games_note_stage("START");
+  if (!play_load_done()) {
+    ui_game_load_show(&(struct ui_game_load){play_load_done, NULL, note_chips, begin_loaded_play, 0});
+  }
 }
 
 static int play_load_done(void) {
@@ -2730,6 +2889,7 @@ static int board_load_done(void) {
 }
 
 static void begin_loaded_play(void) {
+  ui_games_note_stage("PLAY");
   restart_hints();
   if (ui_page_over_game()) pause_under_page();
 }
@@ -2820,21 +2980,46 @@ static void start_file(int index) {
   close_intro();
   forget_tile();
   forget_titles();
-  ui_prepare_for_game();
   mode = MODE_FILE;
-  playing_file = index;
+  playing_file = files[index];
   file_place = UI_GAME_PLACE_UNKNOWN;
   show_stage(files[index].name);
   lv_obj_add_flag(stage_title, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(board, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(board_rim, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_style_bg_color(stage, lv_color_hex(0x000000), 0);
-  if (handlers.play_file) handlers.play_file(&files[index]);
+  if (!file_ready) {
+    play_waiting_file();
+    return;
+  }
+  ui_games_note_stage("ASKED");
+  file_asked = 0;
+  ui_game_load_show(&(struct ui_game_load){file_load_done, play_waiting_file, note_chips,
+    begin_loaded_file, CHIPS_AFTER_MS});
+}
+
+static void play_waiting_file(void) {
+  if (file_ready) note_black();
+  ui_prepare_for_game();
+  file_asked = 1;
+  file_asked_at = lv_tick_get();
+  if (handlers.play_file) handlers.play_file(&playing_file);
+}
+
+static int file_load_done(void) {
+  return file_asked && (file_ready() || lv_tick_elaps(file_asked_at) >= FILE_WAIT_MS);
+}
+
+static void begin_loaded_file(void) {
+  ui_games_note_stage("PLAY");
+  restart_hints();
+  if (ui_page_over_game()) pause_under_page();
 }
 
 static void open_sheet(void) {
   hold_end(&paddle_hold);
   racer_release_shift_keys(&racer);
+  golf_turn_end(&golf_turn);
   paused = 1;
   keep_best();
   pause_music(1);
@@ -3118,6 +3303,7 @@ static void advance_on_lvgl(int elapsed_ms) {
     draw_bricks(elapsed_ms);
   }
   if (playing == GAME_GOLF && !board_in_child) {
+    golf_turn_advance(&golf_turn, &golf, elapsed_ms);
     golf_sound(golf_advance(&golf, elapsed_ms));
     draw_golf(elapsed_ms);
   }
@@ -4984,7 +5170,7 @@ static void skip_snake_burst(void) {
 
 static void skip_snake_burst_in_child(void) {
   snake_bursting = 0;
-  board_handlers.key_board(UI_KEY_OK, 0, press_sends_release);
+  board_handlers.key_board(UI_KEY_OK, UI_BOARD_KEY_PRESSED, press_sends_release);
   ending_ms = CHILD_SKIP_FRAMES * FRAME_MS;
 }
 
@@ -5705,7 +5891,7 @@ static void build_runner(void) {
 static void runner_key(void) {
   if (ending_ms) return;
   if (board_in_child) {
-    board_handlers.key_board(UI_KEY_OK, 0, press_sends_release);
+    board_handlers.key_board(UI_KEY_OK, UI_BOARD_KEY_PRESSED, press_sends_release);
     return;
   }
   runner_sound(runner_press(&runner));
@@ -7545,7 +7731,7 @@ static void dress_golf_power(void) {
     width, height);
   lv_obj_set_style_bg_opa(golf_power_mark, LV_OPA_TRANSP, 0);
   lv_obj_set_style_bg_image_src(golf_power_mark, ui_game_mark(UI_MARK_GAUGE_MARKER), 0);
-  golf_shown_notch = -1;
+  golf_shown_power_ms = -1;
   lv_obj_invalidate(golf_power_fill);
 }
 
@@ -7557,13 +7743,14 @@ static void plain_golf_power(void) {
     GOLF_BAR_HEIGHT);
   lv_obj_set_style_bg_image_src(golf_power_mark, NULL, 0);
   lv_obj_set_style_bg_opa(golf_power_mark, LV_OPA_COVER, 0);
-  golf_shown_notch = -1;
+  golf_shown_power_ms = -1;
   lv_obj_invalidate(golf_power_fill);
 }
 
 static void build_golf(void) {
   size_board();
   show_golf_field();
+  golf_turn_end(&golf_turn);
   golf_start(&golf);
   golf_ball = chip(board, COLOUR_TEXT_1, LV_RADIUS_CIRCLE);
   lv_obj_add_event_cb(golf_ball, draw_golf_dimples, LV_EVENT_DRAW_MAIN_END, NULL);
@@ -7610,7 +7797,7 @@ static void build_golf_hole(void) {
   lv_obj_remove_flag(golf_ball, LV_OBJ_FLAG_HIDDEN);
   golf_burst_ms = 0;
   golf_hole_age_ms = 0;
-  golf_shown_notch = -1;
+  golf_shown_power_ms = -1;
   golf_aim_visible = 1;
   clear_golf_marks();
 }
@@ -7775,14 +7962,14 @@ static void build_golf_solids(const struct golf_hole *hole) {
 static void build_golf_movers(const struct golf_hole *hole) {
   for (int i = 0; i < golf_blocker_count(hole); i++) {
     const struct golf_wall sweep = golf_blocker_sweep(&hole->blockers[i]);
-    golf_line(&sweep, COLOUR_BRAND_ORANGE, GOLF_GHOST_OPA);
+    golf_line(&sweep, COLOUR_BRAND_ORANGE, GOLF_PATH_OPA);
     const struct golf_wall now = golf_blocker_at(&hole->blockers[i], golf.clock_ms);
     golf_blockers[i] = golf_line(&now, COLOUR_BRAND_ORANGE, LV_OPA_COVER);
   }
   if (!golf_has_windmill(hole)) return;
   const struct golf_windmill *windmill = &hole->windmill;
   lv_obj_t *travel = golf_ring(COLOUR_BRAND_ORANGE, field_px(2 * GOLF_WINDMILL_RADIUS));
-  lv_obj_set_style_border_opa(travel, GOLF_GHOST_OPA, 0);
+  lv_obj_set_style_border_opa(travel, GOLF_PATH_OPA, 0);
   place_golf_circle(travel, windmill->pivot.x, windmill->pivot.y,
     windmill->arm + GOLF_WINDMILL_RADIUS);
   lv_obj_remove_flag(travel, LV_OBJ_FLAG_HIDDEN);
@@ -7894,15 +8081,8 @@ static void draw_golf_chevron(lv_layer_t *layer, lv_point_precise_t tip, float a
 }
 
 static void build_golf_marks(void) {
-  for (int i = 0; i < GOLF_TRAIL_DOTS; i++) {
-    golf_trail[i] = golf_chip(GOLF_GHOST_COLOUR, 0, 0, 0, 0);
-    lv_obj_set_style_radius(golf_trail[i], LV_RADIUS_CIRCLE, 0);
-    lv_obj_add_flag(golf_trail[i], LV_OBJ_FLAG_HIDDEN);
-  }
-  for (int i = 0; i < GOLF_RINGS; i++) {
-    golf_rings[i] = golf_ring(COLOUR_TEXT_1, ui_px(2));
-    lv_obj_set_style_border_opa(golf_rings[i], GOLF_RING_OPA, 0);
-  }
+  golf_splash = golf_ring(COLOUR_BRAND_BLUE, ui_px(2));
+  lv_obj_set_style_border_opa(golf_splash, GOLF_SPLASH_OPA, 0);
   for (int i = 0; i < GOLF_AIM_DOTS; i++) {
     golf_aim_dots[i] = golf_chip(GOLF_MARK_COLOUR, 0, 0, 0, 0);
     lv_obj_set_style_radius(golf_aim_dots[i], LV_RADIUS_CIRCLE, 0);
@@ -7922,9 +8102,8 @@ static void forget_golf_objects(void) {
 
 static void forget_golf_course(void) {
   golf_course = NULL;
-  memset(golf_trail, 0, sizeof golf_trail);
   memset(golf_aim_dots, 0, sizeof golf_aim_dots);
-  memset(golf_rings, 0, sizeof golf_rings);
+  golf_splash = NULL;
   memset(golf_blockers, 0, sizeof golf_blockers);
   memset(golf_burst, 0, sizeof golf_burst);
   memset(golf_windmill, 0, sizeof golf_windmill);
@@ -7985,6 +8164,11 @@ static void place_golf_line(lv_obj_t *line, const struct golf_wall *wall) {
 
 static struct golf_wall golf_blocker_sweep(const struct golf_blocker *blocker) {
   const struct golf_wall start = blocker->wall;
+  if (start.x1 == start.x2 && blocker->travel_y == 0) {
+    const float middle = (start.y1 + start.y2) / 2;
+    return (struct golf_wall){start.x1, middle, start.x1 + blocker->travel_x, middle, start.radius,
+      start.kind};
+  }
   const struct golf_spot ends[4] = {
     {start.x1, start.y1}, {start.x2, start.y2},
     {start.x1 + blocker->travel_x, start.y1 + blocker->travel_y},
@@ -8104,27 +8288,28 @@ static void draw_golf_power_band(lv_layer_t *layer, const struct golf_band *band
 }
 
 static void golf_key(enum ui_key key) {
-  if (key == UI_KEY_LEFT || key == UI_KEY_RIGHT) {
-    golf_aim(&golf, golf_turn_press(&golf_turn, key == UI_KEY_LEFT ? -1 : 1, press_sends_release,
-      golf.clock_ms));
-  }
-  if (key == UI_KEY_UP || key == UI_KEY_DOWN) {
-    golf_aim(&golf, key == UI_KEY_UP ? -GOLF_AIM_FINE_STEP : GOLF_AIM_FINE_STEP);
-  }
+  if (golf_step_of(key)) golf_turn_press(&golf_turn, &golf, golf_step_of(key));
   if (key == UI_KEY_OK && golf.phase == GOLF_PROGRESS) {
     golf_sound(golf_continue(&golf));
     return;
   }
   if (key != UI_KEY_OK || golf_hit(&golf) != GOLF_HIT) return;
+  golf_turn_end(&golf_turn);
   play_sound("hit");
   clear_golf_marks();
   update_score();
 }
 
+static float golf_step_of(enum ui_key key) {
+  if (key == UI_KEY_LEFT) return -GOLF_AIM_STEP;
+  if (key == UI_KEY_RIGHT) return GOLF_AIM_STEP;
+  if (key == UI_KEY_UP) return -GOLF_AIM_FINE_STEP;
+  return key == UI_KEY_DOWN ? GOLF_AIM_FINE_STEP : 0;
+}
+
 static void golf_sound(enum golf_event event) {
   play_golf_sound(event);
-  if (event == GOLF_WALL || event == GOLF_BUMPER) show_golf_ring(COLOUR_TEXT_1);
-  if (event == GOLF_SPLASH) show_golf_ring(COLOUR_BRAND_BLUE);
+  if (event == GOLF_SPLASH) show_golf_splash();
   if (event == GOLF_HOLED) burst_golf_cup();
   if (event == GOLF_COIN) take_golf_coin();
   if (event == GOLF_HOLED || event == GOLF_CAPPED) show_golf_card();
@@ -8157,10 +8342,8 @@ static int golf_mark_shown(lv_obj_t *mark) {
 }
 
 static void clear_golf_marks(void) {
-  hide_golf_trail();
-  for (int i = 0; i < GOLF_RINGS; i++) lv_obj_add_flag(golf_rings[i], LV_OBJ_FLAG_HIDDEN);
-  memset(golf_ring_ms, 0, sizeof golf_ring_ms);
-  golf_next_ring = 0;
+  lv_obj_add_flag(golf_splash, LV_OBJ_FLAG_HIDDEN);
+  golf_splash_ms = 0;
   golf_shown_aim = -1;
 }
 
@@ -8169,8 +8352,8 @@ static void draw_golf(int elapsed_ms) {
   golf_hole_age_ms += elapsed_ms;
   draw_golf_movers();
   draw_golf_tunnel();
-  draw_golf_trail(elapsed_ms);
-  fade_golf_rings(elapsed_ms);
+  turn_golf_ball(elapsed_ms);
+  age_golf_splash(elapsed_ms);
   draw_golf_aim();
   draw_golf_power();
   draw_golf_burst(elapsed_ms);
@@ -8205,38 +8388,11 @@ static void draw_golf_tunnel(void) {
   lv_obj_update_flag(golf_tunnel_dot, LV_OBJ_FLAG_HIDDEN, !inside);
 }
 
-static void draw_golf_trail(int elapsed_ms) {
-  if (golf.phase != GOLF_ROLLING || golf.tunnel_ms > 0) {
-    hide_golf_trail();
-    return;
-  }
+static void turn_golf_ball(int elapsed_ms) {
+  if (golf.phase != GOLF_ROLLING || golf.tunnel_ms > 0) return;
   const float frames = (float)elapsed_ms / GOLF_FRAME_MS;
   golf_roll_turn(&golf_roll, golf.speed_x * frames, golf.speed_y * frames);
-  golf_ghosts_note(&golf_ghost_spots, (struct golf_spot){golf.ball_x, golf.ball_y});
   lv_obj_invalidate(golf_ball);
-  style_golf_trail();
-}
-
-static void hide_golf_trail(void) {
-  if (!golf_ghost_spots.count) return;
-  for (int i = 0; i < GOLF_TRAIL_DOTS; i++) lv_obj_add_flag(golf_trail[i], LV_OBJ_FLAG_HIDDEN);
-  golf_ghosts_clear(&golf_ghost_spots);
-}
-
-static void style_golf_trail(void) {
-  struct golf_ghost ghosts[GOLF_GHOSTS];
-  const int count = golf_ghosts_pick(&golf_ghost_spots, (struct golf_spot){golf.ball_x,
-    golf.ball_y}, ghosts);
-  for (int i = 0; i < GOLF_TRAIL_DOTS; i++) {
-    if (i >= count) {
-      lv_obj_add_flag(golf_trail[i], LV_OBJ_FLAG_HIDDEN);
-      continue;
-    }
-    place_golf_circle(golf_trail[i], ghosts[i].spot.x, ghosts[i].spot.y,
-      GOLF_BALL_RADIUS * ghosts[i].scale);
-    lv_obj_set_style_bg_opa(golf_trail[i], (lv_opa_t)lroundf(LV_OPA_COVER * ghosts[i].opacity), 0);
-    lv_obj_remove_flag(golf_trail[i], LV_OBJ_FLAG_HIDDEN);
-  }
 }
 
 static void draw_golf_dimples(lv_event_t *event) {
@@ -8288,10 +8444,10 @@ static void draw_golf_aim(void) {
 }
 
 static void draw_golf_power(void) {
-  const int notch = golf_power_notch(&golf);
-  if (notch == golf_shown_notch) return;
-  golf_shown_notch = notch;
-  const int height = GOLF_BAR_HEIGHT * notch / GOLF_POWER_NOTCHES;
+  const int power_ms = golf_power_ms_now();
+  if (power_ms == golf_shown_power_ms) return;
+  golf_shown_power_ms = power_ms;
+  const int height = (int)lroundf((float)GOLF_BAR_HEIGHT * golf_power_level(power_ms));
   const int top = GOLF_BAR_TOP + GOLF_BAR_HEIGHT - height;
   const lv_image_dsc_t *fill = ui_game_mark(UI_MARK_GAUGE_FILL);
   if (fill) show_golf_art_fill(fill, height);
@@ -8302,6 +8458,17 @@ static void draw_golf_power(void) {
   const int mark_height = marker ? (int)marker->header.h : GOLF_MARK_HEIGHT;
   place(golf_power_mark, (GOLF_BAR_BOX - mark_width) / 2, top - mark_height / 2, mark_width,
     mark_height);
+}
+
+static int golf_power_ms_now(void) {
+  if (!board_in_child || !board_timing) return golf.power_ms;
+  struct ui_board_timing timing = {0};
+  board_timing(&timing);
+  if (!timing.keys_waiting) golf_hit_sent = 0;
+  const int holds = golf_hit_sent && golf_shown_power_ms >= 0 && golf.phase == GOLF_AIMING;
+  if (holds) return golf_shown_power_ms;
+  const int ahead = timing.refreshes <= CATCH_UP_FRAMES ? timing.refreshes : 0;
+  return golf_power_ms_after(&golf, ahead * FRAME_MS);
 }
 
 static void show_golf_art_fill(const lv_image_dsc_t *fill, int height) {
@@ -8351,24 +8518,15 @@ static void fade_golf_confetti(lv_opa_t opa) {
   lv_obj_update_flag(golf_halo, LV_OBJ_FLAG_HIDDEN, gone);
 }
 
-static void show_golf_ring(uint32_t colour) {
-  const int slot = golf_next_ring % GOLF_RINGS;
-  lv_obj_t *ring = golf_rings[slot];
-  golf_next_ring++;
-  golf_ring_ms[slot] = GOLF_MARK_FADE_MS;
-  lv_obj_set_style_border_color(ring, lv_color_hex(colour), 0);
-  lv_obj_set_style_border_opa(ring, GOLF_RING_OPA, 0);
-  place_golf_circle(ring, golf.impact_x, golf.impact_y, GOLF_RING_RADIUS);
-  lv_obj_remove_flag(ring, LV_OBJ_FLAG_HIDDEN);
+static void show_golf_splash(void) {
+  golf_splash_ms = GOLF_SPLASH_MS;
+  place_golf_circle(golf_splash, golf.impact_x, golf.impact_y, GOLF_SPLASH_RADIUS);
+  lv_obj_remove_flag(golf_splash, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void fade_golf_rings(int elapsed_ms) {
-  for (int i = 0; i < GOLF_RINGS; i++) {
-    if (!golf_ring_ms[i]) continue;
-    const int left_ms = count_down(&golf_ring_ms[i], elapsed_ms);
-    lv_obj_set_style_border_opa(golf_rings[i], GOLF_RING_OPA, 0);
-    lv_obj_update_flag(golf_rings[i], LV_OBJ_FLAG_HIDDEN, !left_ms);
-  }
+static void age_golf_splash(int elapsed_ms) {
+  if (!golf_splash_ms) return;
+  lv_obj_update_flag(golf_splash, LV_OBJ_FLAG_HIDDEN, !count_down(&golf_splash_ms, elapsed_ms));
 }
 
 static void burst_golf_cup(void) {
@@ -8996,14 +9154,15 @@ static void forget_tennis_stand(void) {
 
 static void release_board_paddle(void) {
   if (!tennis_in_child()) return;
-  board_handlers.key_board(UI_KEY_UP, 1, press_sends_release);
-  board_handlers.key_board(UI_KEY_DOWN, 1, press_sends_release);
+  board_handlers.key_board(UI_KEY_UP, UI_BOARD_KEY_RELEASED, press_sends_release);
+  board_handlers.key_board(UI_KEY_DOWN, UI_BOARD_KEY_RELEASED, press_sends_release);
 }
 
 static void start_golf_in_child(void) {
   golf_start(&golf);
   forget_golf_field();
-  golf_shown_notch = -1;
+  golf_shown_power_ms = -1;
+  golf_hit_sent = 0;
   place_golf_power();
   draw_golf_power();
 }

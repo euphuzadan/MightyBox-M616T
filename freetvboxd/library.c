@@ -108,6 +108,13 @@ int library_recordings_now(void) {
   return count;
 }
 
+int library_aerial_channels(void) {
+  pthread_mutex_lock(&library_lock);
+  const int count = channels_read ? aerial_count : LIBRARY_UNREAD;
+  pthread_mutex_unlock(&library_lock);
+  return count;
+}
+
 int library_channel_radio(const char *uuid) {
   pthread_mutex_lock(&library_lock);
   int radio = 0;

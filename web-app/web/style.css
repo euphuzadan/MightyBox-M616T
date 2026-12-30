@@ -2720,6 +2720,25 @@ summary:focus-visible,
   overflow: auto;
 }
 
+.empty p {
+  margin: 0;
+}
+
+.empty-title {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.empty-title + p {
+  max-width: 36rem;
+  margin: var(--space-2) auto 0;
+}
+
+.empty .scan-progress {
+  max-width: 20rem;
+  margin: var(--space-4) auto var(--space-2);
+}
+
 .on-now-row {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto auto;
@@ -2727,6 +2746,10 @@ summary:focus-visible,
   gap: 16px;
   position: relative;
   padding: 12px 20px;
+}
+
+.on-now-row.is-stream {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
 }
 
 .on-now-row + .on-now-row::before {

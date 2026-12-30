@@ -15,6 +15,8 @@ main() {
   reopen_stream /v/recorder/freetvbox-recorder > build/recorder-test/own-reopen.txt 2>&1 &
   overrun /usr/bin/tvheadend > build/recorder-test/alpine-overrun.txt 2>&1 &
   overrun /v/recorder/freetvbox-recorder > build/recorder-test/own-overrun.txt 2>&1 &
+  guide_ids > build/recorder-test/own-guide-ids.txt 2>&1 &
+  guide_ids skip-check > build/recorder-test/own-guide-ids-skip.txt 2>&1 &
   wait || true
   tail -n 20 build/recorder-test/alpine.txt build/recorder-test/own.txt \
     build/recorder-test/alpine-save.txt build/recorder-test/own-save.txt \
@@ -66,6 +68,18 @@ main() {
     echo "recorder test: an old programme stays in the guide"
     exit 1
   }
+  grep -q '^FIRST 0x301: Right, 0x303: Own$' build/recorder-test/own-guide-ids.txt || {
+    echo "recorder test: guide data with the ids of another stream is not left out"
+    exit 1
+  }
+  grep -q '^CHANGED LATER 0x301: Right, 0x303: Foreign+Own$' build/recorder-test/own-guide-ids.txt || {
+    echo "recorder test: eit_tsid_nocheck acts in another way on a frequency that was read before"
+    exit 1
+  }
+  grep -q '^FIRST 0x301: Right, 0x302: Other ids, 0x303: Foreign+Own$' build/recorder-test/own-guide-ids-skip.txt || {
+    echo "recorder test: eit_tsid_nocheck acts in another way at the first read"
+    exit 1
+  }
   echo "recorder test: passed"
 }
 
@@ -87,6 +101,11 @@ reopen_stream() {
 overrun() {
   docker run --rm --platform linux/arm/v7 -v "$PWD":/v $image \
     python3 /v/recorder/tests/overrun.py "$1"
+}
+
+guide_ids() {
+  docker run --rm --platform linux/arm/v7 -v "$PWD":/v $image \
+    python3 /v/recorder/tests/guide_ids.py /v/recorder/freetvbox-recorder "$@"
 }
 
 main

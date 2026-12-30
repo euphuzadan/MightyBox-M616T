@@ -40,7 +40,11 @@ AVFormatContext *recording_source_format(struct recording_source *source) {
 
 static int read_source(void *opaque, uint8_t *buffer, int size) {
   struct recording_source *source = opaque;
-  const ssize_t got = read(source->fd, buffer, (size_t)size);
+  if (source->turn) source->turn(source->context, 0, (size_t)size);
+  ssize_t got = read(source->fd, buffer, (size_t)size);
+  while (got == 0 && source->turn && source->turn(source->context, 1, 0)) {
+    got = read(source->fd, buffer, (size_t)size);
+  }
   if (got < 0) source->failed = 1;
   if (got < 0) return AVERROR(errno);
   if (got == 0) return AVERROR_EOF;

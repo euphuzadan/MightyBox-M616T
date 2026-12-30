@@ -27,7 +27,10 @@ struct golf_art_files {
 int golf_board_start(int width, int height, struct golf_art_files *art);
 void golf_board_restart(void);
 void golf_board_start_hole(int hole);
-void golf_board_aim(int degrees);
+void golf_board_press_turn(float step);
+void golf_board_hold_turn(float step);
+void golf_board_release_turn(float step);
+void golf_board_end_turn(void);
 unsigned golf_board_press(void);
 unsigned golf_board_advance(int elapsed_ms);
 void golf_board_draw(const struct sprite_frame *frame, int elapsed_ms);

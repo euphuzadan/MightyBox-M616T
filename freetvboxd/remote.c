@@ -111,6 +111,12 @@ void remote_push_code(uint32_t code) {
   push_signal(&(struct remote_signal){.code = code, .infrared = !remote_code_is_key(code)});
 }
 
+void remote_push_pad_code(uint32_t code, int held) {
+  push_signal(&(struct remote_signal){
+    .code = code, .infrared = !remote_code_is_key(code), .repeated = held, .fresh = !held,
+  });
+}
+
 void remote_push_input(uint32_t code, uint32_t raw, int repeated) {
   if (raw_is_fetch_extra(raw)) return;
   push_signal(&(struct remote_signal){
@@ -200,16 +206,29 @@ void remote_push_tv_key(enum ui_key key, int repeated) {
   });
 }
 
+void remote_push_tv_still_down(enum ui_key key) {
+  if (key <= UI_KEY_NONE || key >= UI_KEY_COUNT) return;
+  push_signal(&(struct remote_signal){
+    .code = REMOTE_TV_KEY_TAG | (uint32_t)key, .repeated = 1, .still_down = 1,
+  });
+}
+
+void remote_push_tv_release(enum ui_key key) {
+  if (key <= UI_KEY_NONE || key >= UI_KEY_COUNT) return;
+  remote_push_code(REMOTE_TV_KEY_TAG | REMOTE_RELEASE_FLAG | (uint32_t)key);
+}
+
 void remote_push_bluetooth_key(enum ui_key key, int released, int from_pad) {
   if (key <= UI_KEY_NONE || key >= UI_KEY_COUNT) return;
   const uint32_t flags = (released ? REMOTE_RELEASE_FLAG : 0) | (from_pad ? REMOTE_PAD_FLAG : 0);
   push_signal(&(struct remote_signal){
     .code = REMOTE_KEY_TAG | flags | (uint32_t)key, .repeated = bluetooth_repeat(key, released),
+    .releases = 1,
   });
 }
 
 int remote_code_is_release(uint32_t code) {
-  return (code & REMOTE_KEY_TAG_MASK) == REMOTE_KEY_TAG && (code & REMOTE_RELEASE_FLAG);
+  return remote_code_is_key(code) && (code & REMOTE_RELEASE_FLAG);
 }
 
 int remote_signal_is_no_button(const struct remote_signal *signal) {
@@ -366,6 +385,7 @@ static int bluetooth_repeat(enum ui_key key, int released) {
   static enum ui_key held;
   static int64_t held_at_ms;
   const int64_t now = monotonic_ms();
+  if (released && key != held) return 0;
   const int repeated = !released && key == held && now - held_at_ms < REMOTE_HELD_GAP_MS;
   held = released ? UI_KEY_NONE : key;
   held_at_ms = now;

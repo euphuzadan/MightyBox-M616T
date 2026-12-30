@@ -1,48 +1,35 @@
 #!/bin/sh
 set -u
+tests=$(cd "$(dirname "$0")" && pwd)/watchdog_test.sh
 script=$(cd "$(dirname "$0")/.." && pwd)/watchdog.sh
 failures=0
-silent_port=39981
-silent_url=http://127.0.0.1:$silent_port/
+lanes=8
+first_silent_port=39981
 
 main() {
-  test_restart_after_nexus_reboots
-  test_trial_reboot_is_not_counted
-  test_reboot_limit_waits_then_reboots
-  test_reboot_limit_restores_previous_version
-  test_failed_restore_waits_then_reboots
-  test_quick_exits_at_limit_restore_previous_version
-  test_early_crash_restarts_in_place
-  test_log_keeps_two_runs
-  test_stop_flag_still_stops_chip_watchdog
-  test_chip_watchdog_left_alone_when_off
-  test_hung_freetvboxd_only_logged_while_hang_kill_is_off
-  test_hung_freetvboxd_reboots_cleanly
-  test_hang_never_goes_back_to_the_previous_version
-  test_hang_reboot_limit_waits_then_reboots
-  test_first_miss_pauses_chip_watchdog
-  test_chip_watchdog_not_paused_while_hang_kill_is_off
-  test_stalled_ui_loop_counts_as_a_miss
-  test_latched_health_is_not_a_miss
-  test_ui_off_is_not_a_miss
-  test_healthy_freetvboxd_left_running
-  test_hung_web_app_restarts_in_place
-  test_silent_web_app_restarts_in_place
-  test_silent_freetvboxd_reboots_cleanly
-  test_health_checks_leave_no_timers
-  test_tvheadend_skipped_after_clock_change
-  test_health_left_to_update_trial
-  test_left_over_trial_ends_when_healthy
-  test_left_over_trial_of_another_version_ends_without_install_note
-  test_left_over_trial_still_catches_a_hang
-  test_trial_written_again_in_the_same_boot_is_kept
-  test_start_forgets_an_older_trial
-  test_running_trial_is_never_ended
-  test_freetvboxd_is_protected_from_the_oom_killer
-  test_other_programs_get_the_default_oom_score
-  [ $failures = 0 ] || { echo "watchdog_test: $failures failures"; exit 1; }
-  echo "watchdog_test: all passed"
+  local lane=0 pids= pid
+  while [ $lane -lt $lanes ]; do
+    run_lane $lane &
+    pids="$pids $!"
+    lane=$((lane + 1))
+  done
+  for pid in $pids; do wait $pid || failures=$((failures + 1)); done
+  [ $failures = 0 ] || { echo "watchdog_test: failures in $failures lanes"; exit 1; }
+  echo "watchdog_test: all $(all_tests | wc -l | tr -d ' ') tests passed"
 }
+
+run_lane() {
+  local lane=$1 index=0 name
+  silent_port=$((first_silent_port + lane))
+  silent_url=http://127.0.0.1:$silent_port/
+  for name in $(all_tests); do
+    [ $((index % lanes)) != $lane ] || $name
+    index=$((index + 1))
+  done
+  [ $failures = 0 ] && [ $index -gt 0 ]
+}
+
+all_tests() { sed -n 's/^\(test_[a-z_]*\)() {$/\1/p' "$tests"; }
 
 test_restart_after_nexus_reboots() {
   setup
@@ -296,6 +283,34 @@ test_tvheadend_skipped_after_clock_change() {
   expect "$(grep -c 'missed health check' $root/data/watchdog.log)" 0 "clock change: no misses"
 }
 
+test_own_clock_restart_is_no_crash() {
+  setup
+  health ok
+  program stops-for-the-clock
+  supervise_as tvheadend
+  expect "$(runs)" 2 "clock restart: started again"
+  expect "$(grep -c 'tvheadend exited with 0 after 20s; restarted after a clock change$' \
+    $root/data/watchdog.log)" 1 "clock restart: noted"
+  expect "$(grep -c 'crash' $root/data/watchdog.log)" 0 "clock restart: no crash in the log"
+  expect "$(cat $root/run/tvheadend.crashes 2>/dev/null)" "" "clock restart: no crash counted"
+}
+
+test_exits_beside_a_clock_restart_are_crashes() {
+  for reason in crashed before_the_start old none; do
+    setup
+    health ok
+    case $reason in
+      crashed) echo 110 > $root/clock-mark; echo 139 > $root/exit-code ;;
+      before_the_start) echo 90 > $root/clock-mark ;;
+      old) echo 110 > $root/clock-mark; echo "240.00 1.00" > $root/uptime-at-exit ;;
+    esac
+    program exits-beside-a-clock-mark
+    supervise_as tvheadend
+    expect "$(grep -c 'crash 1; restart in 2s' $root/data/watchdog.log)" 1 "$reason: noted as a crash"
+    expect "$(cat $root/run/tvheadend.crashes 2>/dev/null)" 1 "$reason: counted"
+  done
+}
+
 test_health_left_to_update_trial() {
   setup
   health none
@@ -460,6 +475,8 @@ program() {
     hangs-with-chip-armed) body="touch $root/nexus-opened $root/chip-armed; exec sleep 30" ;;
     runs-long-with-chip-armed) body="touch $root/chip-armed; sleep 9; touch $root/run/stop; exit 0" ;;
     hangs-once) body="[ -f $root/runs-once ] && { touch $root/run/stop; exit 0; }; touch $root/runs-once; exec sleep 30" ;;
+    stops-for-the-clock) body="[ -f $root/runs-once ] && { touch $root/run/stop; exit 0; }; touch $root/runs-once; echo 119 > $root/run/tvheadend.clock-restart; echo '120.00 1.00' > $root/uptime; exit 0" ;;
+    exits-beside-a-clock-mark) body="[ -f $root/runs-once ] && { touch $root/run/stop; exit 0; }; touch $root/runs-once; cp $root/clock-mark $root/run/tvheadend.clock-restart 2>/dev/null; echo '120.00 1.00' > $root/uptime; cp $root/uptime-at-exit $root/uptime 2>/dev/null; exit \$(cat $root/exit-code 2>/dev/null || echo 0)" ;;
     runs-then-stops) body="sleep 6; touch $root/run/stop; exit 0" ;;
     runs-long-then-stops) body="sleep 9; touch $root/run/stop; exit 0" ;;
     exits-early-until-going-back) body="[ -f $root/home/reboots ] && touch $root/run/stop; exit 139" ;;

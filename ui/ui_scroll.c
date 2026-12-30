@@ -125,18 +125,27 @@ void ui_scroll_hint_adopt(lv_obj_t *scroller) {
 
 void ui_row_pool_create(struct ui_row_pool *pool, lv_obj_t *parent, int rows, int row_height,
   int gap) {
-  *pool = (struct ui_row_pool){.pitch = row_height + gap, .gap = gap, .rows = rows};
+  *pool = (struct ui_row_pool){.rows = rows};
   if (pool_count < POOL_LIMIT) pools[pool_count++] = pool;
   pool->holder = lv_obj_create(parent);
   lv_obj_remove_style_all(pool->holder);
   lv_obj_set_scrollbar_mode(pool->holder, LV_SCROLLBAR_MODE_OFF);
   lv_obj_remove_flag(pool->holder, LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM);
-  lv_obj_set_style_pad_ver(pool->holder, gap / 2, 0);
   lv_obj_set_style_pad_right(pool->holder, ROW_INSET, 0);
   pool->spacer = lv_obj_create(pool->holder);
   lv_obj_remove_style_all(pool->spacer);
   lv_obj_remove_flag(pool->spacer, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(pool->spacer, 1, ui_row_pool_slots(pool) * pool->pitch - gap);
+  lv_obj_set_width(pool->spacer, 1);
+  ui_row_pool_resize(pool, row_height, gap);
+}
+
+void ui_row_pool_resize(struct ui_row_pool *pool, int row_height, int gap) {
+  if (pool->pitch == row_height + gap && pool->gap == gap) return;
+  pool->pitch = row_height + gap;
+  pool->gap = gap;
+  lv_obj_set_height(pool->holder, 0);
+  lv_obj_set_style_pad_ver(pool->holder, gap / 2, 0);
+  lv_obj_set_height(pool->spacer, ui_row_pool_slots(pool) * pool->pitch - gap);
 }
 
 void ui_row_pool_place(struct ui_row_pool *pool, int x, int y, int width, int shown_rows) {

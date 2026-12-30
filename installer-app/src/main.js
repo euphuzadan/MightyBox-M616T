@@ -8,7 +8,7 @@ import {createController} from './controller.js'
 import {realCore, reachCore} from './core.js'
 import {createFakeCore} from './fake-core.js'
 import {finishNotice, stopNotice} from './finish-notice.js'
-import {closeWords, sshCloseWords} from './renderer/stopped-words.js'
+import {closeWords, signalCloseWords, sshCloseWords} from './renderer/stopped-words.js'
 import {createRunLog, NEW_DISCUSSION, ownName} from '../../installer/src/run-log.js'
 import {catchStrayErrors, strayWords} from '../../installer/src/stray-errors.js'
 import {createLaunchGuard} from './launch-guard.js'
@@ -32,13 +32,14 @@ const PICTURE_WAIT_MS = 5000
 const PICTURE_RETRY_MS = 500
 const MAX_LOGGED_STOPS = 10
 const ERR_ABORTED = -3
+const NO_GPU_CRASH_LIMIT = 'disable-gpu-process-crash-limit'
 const GRAPHICS_STEPS = [
   {name: 'normal graphics', apply: () => null},
   {name: 'hardware acceleration off', apply: () => app.disableHardwareAcceleration()},
   {name: 'hardware acceleration and GPU sandbox off', apply: () => {
     app.disableHardwareAcceleration()
     app.commandLine.appendSwitch('disable-gpu-sandbox')
-    app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
+    app.commandLine.appendSwitch(NO_GPU_CRASH_LIMIT)
   }}
 ]
 const distDir = path.dirname(fileURLToPath(import.meta.url))
@@ -208,12 +209,20 @@ const isPictureOneColour = async (window) => {
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
 const onChildProcessGone = ({type, reason, exitCode}) => {
-  if (state.isQuitting || reason === 'clean-exit') return
+  if (reason === 'clean-exit') return
+  if (type === 'GPU') stayOpenWithoutGpu()
+  if (state.isQuitting) return
   state.processStops += 1
   if (state.processStops <= MAX_LOGGED_STOPS) {
     state.log.write(`The ${type} process stopped: ${reason}, exit code ${exitCode}.`)
   }
   if (type === 'GPU' && !state.hasRunOut) failStart('The GPU process stopped before the window had drawn')
+}
+
+const stayOpenWithoutGpu = () => {
+  const hasSimplerMode = app.getGPUFeatureStatus().gpu_compositing !== 'disabled_software'
+  if (hasSimplerMode || app.commandLine.hasSwitch(NO_GPU_CRASH_LIMIT)) return
+  app.commandLine.appendSwitch(NO_GPU_CRASH_LIMIT)
 }
 
 const onPageGone = ({window, details: {reason, exitCode}}) => {
@@ -341,7 +350,8 @@ const FAULTS = {
     await delay(PICTURE_RETRY_MS)
   }},
   'page-crash': {onReady: (contents) => process.kill(contents.getOSProcessId(), 'SIGKILL')},
-  'gpu-crash': {onReady: (contents) => contents.loadURL('chrome://gpucrash').catch(() => null)},
+  'gpu-crash': {onReady: () =>
+    process.kill(app.getAppMetrics().find(({type}) => type === 'GPU').pid, 'SIGKILL')},
   'no-page': {page: path.join(distDir, 'renderer', 'missing.html')}
 }
 
@@ -491,14 +501,15 @@ const confirmCloseDuringRun = async ({event, window, controller}) => {
     defaultId: 0,
     cancelId: 0,
     ...closeWarning({action: controller.runningAction(), index: controller.runningStep(),
-      isOnSshPage: controller.isOnSshPage()})
+      isOnSshPage: controller.isOnSshPage(), signalPage: controller.signalPage()})
   })
   if (response !== 1) return
   state.closingAfterRun = true
   window.close()
 }
 
-const closeWarning = ({action, index, isOnSshPage}) => {
+const closeWarning = ({action, index, isOnSshPage, signalPage}) => {
+  if (signalPage) return signalCloseWords({action, page: signalPage})
   if (isOnSshPage) return sshCloseWords({action})
   if (action === 'back-to-fetch') {
     return {message: 'The installer is still working on the box.',

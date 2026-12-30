@@ -12,6 +12,7 @@ struct media_probe_source {
 
 void media_probe_write(const AVFormatContext *input, const struct media_probe_source *source,
   FILE *out);
+const char *media_probe_refusal(const AVFormatContext *input, const char *site_refusal);
 void media_probe_write_refusal(const char *refusal, FILE *out);
 
 #endif

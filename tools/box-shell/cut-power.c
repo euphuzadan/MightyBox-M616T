@@ -2,26 +2,32 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
+#include <sys/user.h>
 #include <unistd.h>
 
 #define CUT 99
 #define PROCESS_LIMIT 4096
 #define FILE_LIMIT 1024
 #define SYSCALL_INFO 0x420e
-#define ENTRY 1
+#define AT_FILTER 3
+#define ARM_SYSTEM_CALL 0x404
 #define END_WITH_TRACER 0x100000
-#define SYSCALL_STOP (SIGTRAP | 0x80)
-#define OPTIONS (PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | \
+#define FILTER_STOP (SIGTRAP | PTRACE_EVENT_SECCOMP << 8)
+#define OPTIONS (PTRACE_O_TRACESECCOMP | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | \
   PTRACE_O_TRACECLONE | PTRACE_O_TRACEEXEC | END_WITH_TRACER)
 
 struct syscall_info {
@@ -42,6 +48,21 @@ struct unsaved_file {
   off_t saved_size;
 };
 
+static const int file_calls[] = {
+#ifdef SYS_open
+  SYS_open, SYS_rename, SYS_unlink, SYS_rmdir, SYS_mkdir, SYS_chmod,
+#endif
+#ifdef SYS_renameat
+  SYS_renameat,
+#endif
+#ifdef SYS_renameat2
+  SYS_renameat2,
+#endif
+  SYS_openat, SYS_unlinkat, SYS_mkdirat, SYS_fchmodat, SYS_write, SYS_writev, SYS_pwrite64,
+  SYS_sendfile, SYS_fsync, SYS_fdatasync, SYS_sync,
+};
+#define FILE_CALL_COUNT (sizeof file_calls / sizeof *file_calls)
+
 static const char *folders;
 static int lose_unsaved;
 static const char *fault;
@@ -52,6 +73,8 @@ static int unsaved_count;
 static char step_text[PATH_MAX * 2];
 
 static int trace(pid_t program, long cut_at);
+static void stop_at_file_calls(void);
+static void skip_call(pid_t pid);
 static int changes_files(pid_t pid, const struct syscall_info *call);
 static int path_step(pid_t pid, const char *name, int folder, uint64_t address);
 static int file_step(pid_t pid, const char *name, int fd);
@@ -81,6 +104,7 @@ int main(int argc, char **argv) {
   if (program == 0) {
     if (ptrace(PTRACE_TRACEME, 0, 0, 0)) stop("traceme");
     raise(SIGSTOP);
+    stop_at_file_calls();
     execvp(argv[3], argv + 3);
     stop(argv[3]);
   }
@@ -93,7 +117,7 @@ static int trace(pid_t program, long cut_at) {
   if (waitpid(program, &status, 0) != program || !WIFSTOPPED(status)) stop("start");
   if (ptrace(PTRACE_SETOPTIONS, program, 0, OPTIONS)) stop("options");
   remember_process(program);
-  ptrace(PTRACE_SYSCALL, program, 0, 0);
+  ptrace(PTRACE_CONT, program, 0, 0);
   for (;;) {
     const pid_t pid = waitpid(-1, &status, __WALL);
     if (pid < 0) stop("wait");
@@ -106,11 +130,11 @@ static int trace(pid_t program, long cut_at) {
     }
     remember_process(pid);
     int signal_to_pass = 0;
-    if (WSTOPSIG(status) == SYSCALL_STOP) {
+    if (status >> 8 == FILTER_STOP) {
       struct syscall_info call = {0};
       const long read = ptrace(SYSCALL_INFO, pid, sizeof call, &call);
       if (read < 0 && errno != ESRCH) stop("syscall info");
-      if (read > 0 && call.op == ENTRY && changes_files(pid, &call) && ++steps == cut_at) {
+      if (read > 0 && call.op == AT_FILTER && changes_files(pid, &call) && ++steps == cut_at) {
         fprintf(stderr, "CUT before step %ld: %s\n", steps, step_text);
         if (fault) {
           forget_unsaved();
@@ -121,11 +145,39 @@ static int trace(pid_t program, long cut_at) {
           return CUT;
         }
       }
+      if (read > 0 && call.number == SYS_sync) skip_call(pid);
     } else if (WSTOPSIG(status) != SIGTRAP && WSTOPSIG(status) != SIGSTOP) {
       signal_to_pass = WSTOPSIG(status);
     }
-    ptrace(PTRACE_SYSCALL, pid, 0, signal_to_pass);
+    ptrace(PTRACE_CONT, pid, 0, signal_to_pass);
   }
+}
+
+static void stop_at_file_calls(void) {
+  struct sock_filter filter[FILE_CALL_COUNT + 3];
+  size_t length = 0;
+  filter[length++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+    offsetof(struct seccomp_data, nr));
+  for (size_t i = 0; i < FILE_CALL_COUNT; i++) {
+    filter[length++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,
+      (uint32_t)file_calls[i], (uint8_t)(FILE_CALL_COUNT - i), 0);
+  }
+  filter[length++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+  filter[length++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRACE);
+  const struct sock_fprog program = {(unsigned short)length, filter};
+  if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) stop("no new privileges");
+  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program)) stop("call filter");
+}
+
+static void skip_call(pid_t pid) {
+#ifdef __aarch64__
+  int none = -1;
+  struct iovec call = {&none, sizeof none};
+  if (ptrace(PTRACE_SETREGSET, pid, ARM_SYSTEM_CALL, &call) && errno != ESRCH) stop("skip call");
+#else
+  if (ptrace(PTRACE_POKEUSER, pid, offsetof(struct user_regs_struct, orig_rax), -1L) &&
+      errno != ESRCH) stop("skip call");
+#endif
 }
 
 static int changes_files(pid_t pid, const struct syscall_info *call) {

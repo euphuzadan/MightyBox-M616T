@@ -66,7 +66,7 @@
 #define VOLUME_SHOW_MS 2500
 #define VOLUME_WIDTH ui_px(360)
 #define VOLUME_HEIGHT ui_px(96)
-#define SCANNING_TEXT "Scanning for channels"
+#define SCAN_HEADING_ROWS 2
 #define RADIO_NO_PAUSE_TEXT "Radio can't be paused"
 #define DISK_FULL_NO_PAUSE_TEXT "Live TV can't be paused. The disk is full."
 #define PIP_NO_PAUSE_TEXT "Close picture in picture to pause"
@@ -163,6 +163,7 @@ static int pip_open;
 static int pip_other = -1;
 static int pip_focus_window;
 static int pip_corner = UI_PIP_DEFAULT_CORNER;
+static int pip_focus_border = 1;
 static int pip_unavailable;
 static struct ui_pip_handlers pip_handlers;
 static int live_behind_menu;
@@ -346,6 +347,7 @@ static int64_t settings_used_at;
 static enum ui_place settings_wanted = UI_PLACE_SETTINGS;
 static int rows[SECTION_COUNT];
 static int games_menu;
+static void (*scan_step_allowed)(void);
 static int radio_menu = 1;
 static int kids_row;
 
@@ -596,6 +598,13 @@ static void show_radio_tab(int guide);
 static int favourites_kind(void);
 static int shown_row_of(int index);
 static void show_empty_channels(void);
+static int waits_for_channels(void);
+static int channel_wait_key(enum ui_key key);
+static void ask_for_scan_pin(void (*allowed)(void));
+static void continue_with_scan(int passed);
+static void show_no_channels(lv_obj_t *list);
+static void refresh_empty_channels(void);
+static void refresh_ghost_rows(void);
 static int digit_of(enum ui_key key);
 static void change_speed(int direction);
 static void resume_normal_speed(void);
@@ -697,7 +706,7 @@ void ui_create(void) {
   build_rail(menu);
   build_help_hint(menu);
   build_live_menu_hint(menu);
-  panels[SECTION_LIVE] = ui_list_create(menu, SCANNING_TEXT);
+  panels[SECTION_LIVE] = ui_list_create(menu, UI_LOADING_CHANNELS);
   ui_favourites_create(menu);
   panels[SECTION_GUIDE] = ui_guide_create(menu);
   build_radio_tabs(menu);
@@ -743,6 +752,9 @@ void ui_update(const struct ui_status *status) {
   ui_network_update(&status->network, clock_label);
   ui_parental_set_clock(status->now, clock_known);
   ui_status_update(status);
+  refresh_empty_channels();
+  ui_channel_scan_refresh_question();
+  ui_channel_scan_note_end();
   ui_settings_refresh_status();
   ui_settings_show_version(status->version);
   ui_settings_update_network(&status->network);
@@ -1435,6 +1447,7 @@ const char *ui_animation_scene(void) {
   if (ui_intro_playing()) return "intro";
   if (ui_kids_intro_showing()) return "kids-intro";
   if (ui_screensaver_showing()) return "screensaver";
+  if (ui_game_intro_entering()) return "cover-entrance";
   if (ui_game_cover_open()) return "cover";
   if (ui_game_scene()) return ui_game_scene();
   return ui_banner_motion_running() ? "panel" : NULL;
@@ -1942,6 +1955,10 @@ static void handle_key(enum ui_key key) {
   if (search_key_acts(key)) {
     if (section == SECTION_GAMES) ui_open_games_search();
     else ui_open_search();
+    return;
+  }
+  if (channel_wait_key(key)) {
+    show_section();
     return;
   }
   if ((section == SECTION_LIVE || section == SECTION_GUIDE) && favourites_key(key)) {
@@ -3896,6 +3913,7 @@ static int step_channel(int from, int delta) {
 
 static void tune_channel(int index) {
   if (pip_open && tune_pip(index)) return;
+  if (pip_open && pip_focus_window && index != watched_channel) ui_pip_cover_window();
   chosen_channel = index;
   show_radio_list(channel_radio[index]);
   const int row = shown_row_of(index);
@@ -3916,6 +3934,12 @@ void ui_set_pip_handlers(const struct ui_pip_handlers *handlers) {
 
 void ui_set_pip_corner(int corner) {
   pip_corner = ui_pip_corner_checked(corner);
+  if (pip_open) refresh_pip_view();
+}
+
+void ui_set_pip_focus_border(int shown) {
+  pip_focus_border = shown != 0;
+  ui_settings_set_pip_focus_border(pip_focus_border);
   if (pip_open) refresh_pip_view();
 }
 
@@ -4010,6 +4034,7 @@ static void open_pip_from_row(void) {
   } else {
     pip_other = index;
   }
+  ui_pip_cover_window();
   pip_handlers.show(index, pip_corner);
   refresh_pip_view();
   resume_live();
@@ -4038,6 +4063,7 @@ static void swap_pip(void) {
 
 static void turn_pip_corner(int step) {
   pip_corner = ui_pip_corner_turn(pip_corner, step);
+  ui_pip_cover_window();
   if (pip_handlers.corner) pip_handlers.corner(pip_corner);
   refresh_pip_view();
 }
@@ -4087,6 +4113,8 @@ static void refresh_pip_view(void) {
   view.open = pip_open && window >= 0 && window < channel_count;
   view.corner = (enum ui_pip_corner)pip_corner;
   view.focused = pip_focus_window;
+  view.frame = UI_PIP_FRAME_DARK;
+  view.mark = pip_focus_border ? UI_PIP_MARK_OUTLINE_SPEAKER : UI_PIP_MARK_SPEAKER;
   if (view.open) view.channel_number = atoi(channel_numbers[window]);
   ui_pip_show(&view);
 }
@@ -4196,8 +4224,10 @@ static void fill_filtered_channels(int focused_number) {
   rows[SECTION_LIVE] = nearest_shown_row(focused_number);
   ui_list_set_room(panels[SECTION_LIVE], radio_list ? RADIO_TABS_ROOM : 0);
   show_empty_channels();
+  ui_list_expect_details(ui_first_guide_due());
   ui_list_set_rows(panels[SECTION_LIVE], shown_count, title_ptrs, detail_ptrs, badge_ptrs,
     next_ptrs);
+  refresh_ghost_rows();
   refresh_live_progress();
   mark_window_row();
   mark_recording_rows();
@@ -4263,10 +4293,65 @@ static int shown_row_of(int index) {
 static void show_empty_channels(void) {
   lv_obj_t *list = panels[SECTION_LIVE];
   if (channel_count == 0 || (!radio_list && channel_count == radio_count)) {
-    ui_list_set_empty_text(list, SCANNING_TEXT, "");
+    show_no_channels(list);
   } else if (radio_list) {
     ui_list_set_empty_text(list, "All radio stations are hidden", ALL_STATIONS_HIDDEN_HINT);
   } else ui_list_set_empty_text(list, ui_hidden_channels_title(), ui_hidden_channels_hint());
+}
+
+static void refresh_empty_channels(void) {
+  static int shown = -1;
+  static int guide_was_due;
+  const struct ui_status *status = ui_status_latest();
+  const int guide_due = ui_first_guide_due();
+  if (guide_was_due && !guide_due) show_filtered_channels(focused_channel_number());
+  guide_was_due = guide_due;
+  const int wanted = 2 * (int)status->channel_scan.stage + status->no_tv_channels;
+  if (wanted == shown && !ui_settings_channel_scan_running()) return;
+  shown = wanted;
+  show_empty_channels();
+  refresh_ghost_rows();
+  ui_guide_refresh_empty();
+}
+
+static int waits_for_channels(void) {
+  if (section == SECTION_GUIDE) return ui_guide_waits_for_channels();
+  return section == SECTION_LIVE && !channel_count && ui_status_latest()->no_tv_channels;
+}
+
+static int channel_wait_key(enum ui_key key) {
+  if ((key != UI_KEY_OK && key != UI_KEY_RED) || !waits_for_channels()) return 0;
+  const int running = ui_settings_channel_scan_running();
+  if (key == UI_KEY_OK && !running) ask_for_scan_pin(ui_channel_scan_start);
+  if (key == UI_KEY_RED && ui_channel_scan_stoppable()) ask_for_scan_pin(ui_channel_scan_ask_to_stop);
+  return 1;
+}
+
+static void ask_for_scan_pin(void (*allowed)(void)) {
+  if (!ui_settings_scan_needs_pin() || !settings_locked()) {
+    allowed();
+    return;
+  }
+  scan_step_allowed = allowed;
+  ui_pin_open(UI_PIN_OPEN_SETTINGS, continue_with_scan);
+}
+
+static void continue_with_scan(int passed) {
+  if (passed) scan_step_allowed();
+}
+
+static void refresh_ghost_rows(void) {
+  lv_obj_t *list = panels[SECTION_LIVE];
+  const int waiting = !channel_count && ui_status_latest()->no_tv_channels;
+  const int filling = shown_count && ui_first_channels_arriving();
+  const int ghosts = ui_settings_channel_scan_running() && !radio_list && (waiting || filling);
+  if (ghosts) ui_list_show_ghosts(list, waiting ? SCAN_HEADING_ROWS : shown_count);
+  else ui_list_hide_ghosts(list);
+}
+
+static void show_no_channels(lv_obj_t *list) {
+  if (ui_status_latest()->no_tv_channels) ui_channel_wait_show_above_rows(ui_list_empty_text(list));
+  else ui_list_set_empty_text(list, UI_LOADING_CHANNELS, "");
 }
 
 static int digit_of(enum ui_key key) {
@@ -4726,10 +4811,17 @@ static int stream_silent_now(void) {
     stream_now.state == UI_STREAM_SILENT && !strcmp(stream_now.id, channel_uuids[watched_channel]);
 }
 
+static void describe_check(char *out, size_t size) {
+  const char *reason = stream_now.reason;
+  snprintf(out, size, "%s%s%s", reason, reason[0] ? ". " : "", UI_STREAM_CHECK_TEXT);
+}
+
 static void refresh_stream_screen(void) {
   const int shown = (watching || live_behind_menu) && !playback_locked && stream_silent_now() &&
     !channel_radio[watched_channel];
-  ui_stream_silent_show(shown ? channel_names[watched_channel] : NULL, watching);
+  char check[UI_LONG_TEXT];
+  describe_check(check, sizeof check);
+  ui_stream_silent_show(shown ? channel_names[watched_channel] : NULL, check, watching);
 }
 
 static void fill_stream_title(int index) {
@@ -4761,6 +4853,8 @@ static void count_own_streams(void) {
 static int focused_number_after(const struct ui_channel *channels, int count) {
   const int row = rows[SECTION_LIVE];
   const int index = row < shown_count ? shown_channels[row] : -1;
+  const int in_list = section == SECTION_LIVE && area == AREA_CONTENT;
+  if (!row && !in_list && ui_first_channels_arriving()) return -1;
   if (!is_stream(index)) return focused_channel_number();
   const int moved = moved_index(index, channels, count, -1);
   return moved >= 0 ? channels[moved].number : focused_channel_number();
@@ -4844,7 +4938,8 @@ static void fill_radio_view(struct ui_radio_view *view) {
     const int silent = stream_silent_now();
     snprintf(view->title, sizeof view->title, "%s",
       silent ? UI_STATION_SILENT_TEXT : stream_title_of(index));
-    snprintf(view->next, sizeof view->next, "%s", silent ? UI_STREAM_CHECK_TEXT : "");
+    if (silent) describe_check(view->next, sizeof view->next);
+    view->next_is_reason = silent;
     return;
   }
   struct ui_live_show show;
@@ -5870,6 +5965,8 @@ static void describe_channel(struct ui_now_playing *out) {
   if (known && stream_now.state == UI_STREAM_PLAYING) out->state = UI_PLAYING_PLAYS;
   if (!stream_silent_now()) return;
   out->state = UI_PLAYING_SILENT;
+  char check[UI_LONG_TEXT];
+  describe_check(check, sizeof check);
   snprintf(out->message, sizeof out->message, "%s. %s.",
-    out->radio ? UI_STATION_SILENT_TEXT : UI_CHANNEL_SILENT_TEXT, UI_STREAM_CHECK_TEXT);
+    out->radio ? UI_STATION_SILENT_TEXT : UI_CHANNEL_SILENT_TEXT, check);
 }

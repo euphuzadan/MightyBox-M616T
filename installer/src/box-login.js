@@ -5,9 +5,12 @@ import {isMac, knownBoxes} from './state.js'
 
 const LINUX_NEIGHBOURS = '/proc/net/arp'
 const LOGIN_NAME = /(?:^|\s)freetvbox-([0-9a-f]{4}) login:\s*$/i
+const FREETVBOX_LOGIN = /(?:^|\s)freetvbox(-[0-9a-f]{4})? login:/i
 const MAC_IN_TEXT = /\b[0-9a-f]{1,2}(?:[:-][0-9a-f]{1,2}){5}\b/i
 
 export const boxNameIn = (prompt) => LOGIN_NAME.exec(prompt || '')?.[1].toLowerCase() || null
+
+export const isFreetvboxPrompt = (prompt) => FREETVBOX_LOGIN.test(prompt || '')
 
 export const passwordForBox = ({host, mac = null, password = null, readBoxes = knownBoxes,
   readMac = neighbourMac}) => async (prompt) => {

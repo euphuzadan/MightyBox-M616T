@@ -16,6 +16,18 @@ int fetch_ask(int file, const struct fetch_request *request, const void *data,
   return 0;
 }
 
+void fetch_note_refusal(enum fetch_refusal noted) {
+  (void)noted;
+}
+
+int fetch_was_refused(void) {
+  return 0;
+}
+
+int fetch_was_turned_away(void) {
+  return 0;
+}
+
 int fetch_note(int file, enum fetch_action action, uint32_t source, char *out, size_t size) {
   (void)file;
   (void)action;

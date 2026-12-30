@@ -1944,6 +1944,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/keys/{key}/{press}:
+    post:
+      tags: [Remote]
+      operationId: pressPadKey
+      summary: Press or hold a game pad key
+      description: |
+        Sends one key press that is marked as a new press or as the repeat of a held button. The game pad page uses it, so that each fast tap counts and a held button does not count as taps. No request body.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: A key name or raw code, the same as for `POST /api/v1/keys/{key}`.
+          schema: {type: string}
+          example: left
+        - name: press
+          in: path
+          required: true
+          description: '`tap` for a button that goes down, `held` for each repeat while it stays down.'
+          schema: {type: string, enum: [tap, held]}
+      responses:
+        '200':
+          description: Key sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent]
+                properties:
+                  sent: {type: string}
+              example: {sent: left}
+        '401':
+          $ref: '#/components/responses/Unauthorised'
+        '403':
+          $ref: '#/components/responses/MissingHeader'
+        '404':
+          description: '`Unknown key` (the name or the press is not known), or `That key is not set up on this box` (the remote has not learned it).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/NoScreen'
+        '502':
+          description: freetvboxd did not answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/screen.bmp:
     get:
       tags: [Remote]
@@ -3001,6 +3049,25 @@ paths:
           $ref: '#/components/responses/NoScreen'
         '502':
           $ref: '#/components/responses/BoxSilent'
+  /api/v1/channels/scan:
+    get:
+      tags: [Control]
+      operationId: getChannelScan
+      summary: Channel scan progress
+      description: Reads the progress of the last channel scan, for "No TV channels" in the web app. The call relays to freetvboxd `GET /channels/scan`. The web app has no route to start or stop a scan.
+      responses:
+        '200':
+          description: The scan progress.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChannelScan'}
+              example: {stage: checking_frequencies, stopping: false, stopped: false, frequencies_checked: 16, frequencies_total: 32, muxes_scanned: 0, muxes_total: 0, channels_before: 0, channels_after: 0, no_signal: false}
+        '401':
+          $ref: '#/components/responses/Unauthorised'
+        '409':
+          $ref: '#/components/responses/NoScreen'
+        '502':
+          $ref: '#/components/responses/BoxSilent'
   /api/v1/signal:
     get:
       tags: [Control]
@@ -3366,7 +3433,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '401':
           $ref: '#/components/responses/Unauthorised'
         '409':
@@ -3376,7 +3443,7 @@ paths:
       tags: [Control]
       operationId: checkStream
       summary: Check an address
-      description: "Connects to the address for up to 25 seconds, and says if the box can play it. `refusal` is `no_response`, `web_page`, `address_refused`, `no_random`, `video_codec`, `video_size`, `video_colour`, `audio_codec`, `nothing_to_play` or `unreadable`. A playlist comes back as text in `playlist`. Two checks run at the same time at most."
+      description: "Connects to the address for up to 25 seconds, and says if the box can play it. `refusal` is `no_response`, `timeout`, `site_error`, `not_found`, `refused_by_site`, `address_expired`, `too_many_redirects`, `certificate`, `address_too_long`, `kind_not_supported`, `stream_key`, `copy_protected`, `web_page`, `address_refused`, `no_random`, `video_codec`, `video_size`, `video_colour`, `audio_codec`, `nothing_to_play` or `unreadable`. `reason` and `reason_short` say it in words. An address at home gets `400` with the same three fields. A playlist comes back as text in `playlist`. Two checks run at the same time at most."
       requestBody:
         required: true
         content:
@@ -3389,7 +3456,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {plays: true, kind: radio, refusal: '', codec: '', station: Harbour FM}
+              example: {plays: true, kind: radio, refusal: '', reason: '', reason_short: '', codec: '', station: Harbour FM}
         '400':
           description: The body or the address is not usable.
           content:
@@ -3430,7 +3497,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -3494,7 +3561,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -3545,7 +3612,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -3580,7 +3647,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -3627,7 +3694,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', codec: ''}], limit: 100}
+              example: {streams: [{id: stream-0123456789abcdef, name: Harbour FM, address: 'https://harbourfm.example/live.mp3', radio: true, number: 900, state: plays, logo: 0, checked_at: 1797900000, silent_since: 0, refusal: '', reason: '', reason_short: '', codec: ''}], limit: 100}
         '400':
           description: The body or the address is not usable.
           content:
@@ -4048,6 +4115,20 @@ components:
         channel_uuid: {type: string}
         scheduled: {type: boolean, description: True when the airing was already set to record.}
         requested: {type: boolean, description: True when this call asked the box to record it.}
+    ChannelScan:
+      type: object
+      description: The fields that the web app reads. The freetvboxd API lists them all.
+      properties:
+        stage: {type: string, enum: [idle, checking_frequencies, scanning, adding_channels, done, failed]}
+        stopping: {type: boolean}
+        stopped: {type: boolean}
+        frequencies_checked: {type: integer}
+        frequencies_total: {type: integer}
+        muxes_scanned: {type: integer}
+        muxes_total: {type: integer}
+        channels_before: {type: integer}
+        channels_after: {type: integer}
+        no_signal: {type: boolean}
     SignalGroups:
       type: object
       required: [checking, tuner_free, groups]
@@ -4351,6 +4432,7 @@ components:
         menu_sounds: {type: boolean}
         network_symbol_always: {type: boolean, description: 'On: the network symbol near the clock on the TV shows all the time. Off: it shows for a moment when the connection changes, and for as long as there is no connection. On at first.'}
         four_three: {type: string, enum: [bars, fill, stretch], description: "How a 4:3 programme fills the screen: black bars at the sides, the top and bottom cut off, or stretched."}
+        pip_focus_border: {type: boolean, description: 'On: a teal border shows which picture has the sound in picture in picture. Off: no teal border shows. The black border of the small picture always shows. On at first.'}
         hide_scroll_bars: {type: boolean}
         radio_move: {type: string, enum: [every_minute, every_5_minutes, every_15_minutes]}
         radio_dim: {type: string, enum: [2_minutes, 5_minutes, 10_minutes, never]}

@@ -35,6 +35,7 @@ const pretend = ({usual = ipv4(OWN), table = `${homeRows}\n${boxRow}`, macs = [M
     interfaces: () => ({en0: [usual, ...(state.second ? [ipv4(state.second, '255.0.0.0')] : [])]}),
     sourceFor: async (host) => host.startsWith('10.') && state.second ? state.second : usual.address,
     listAddresses: async () => [], isUsed: async () => false, readNeighbours: async () => table,
+    readStatus: async () => null,
     callPortmap: ({onSent}) => {
       onSent(null)
       onSent(Object.assign(new Error(), {code: 'EHOSTUNREACH'}))

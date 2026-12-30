@@ -51,6 +51,8 @@ You can keep an eye on the surfing in the corner while you watch something else.
 
 The buttons for it show under the small picture. OK moves the sound and the remote from one picture to the other, and Green ● swaps their sizes. You'll need to close the small picture with Exit before you can pause.
 
+The picture with the sound has a teal border and a sound icon. If you'd rather not have the teal border, turn off [Show picture in picture focus border](/settings#picture-settings) in Settings › Picture and sound › Picture.
+
 ## Sleep timer
 
 Press Red ● while you watch and choose how long, from 30 minutes to 2 hours. When the time's up, the box goes to standby and turns the TV off, and anything that's recording carries on.

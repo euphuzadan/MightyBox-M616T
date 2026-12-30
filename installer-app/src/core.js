@@ -4,6 +4,7 @@ import {createNote} from '../../installer/src/reach-note.js'
 import {findEveryBox, probeEveryBox} from '../../installer/src/silent-box.js'
 import {install, findBoxAgain, requireInstallable, connectToBox} from '../../installer/src/install.js'
 import {bringInOnBox, check, clearFetchOnBox, deleteKeptOnBox, setUpDriveInBox} from '../../installer/src/manage.js'
+import {newestRelease} from '../../installer/src/another-version.js'
 import {uninstall} from '../../installer/src/uninstall.js'
 import {labelBoxes} from '../../installer/src/uninstall-target.js'
 import {readInstallSources} from '../../installer/src/install-choices.js'
@@ -25,7 +26,7 @@ export const reachCore = {
 }
 
 export const realCore = {findBoxes: findEveryBox, probeHost: probeEveryBox, check,
-  requireInstallable, install, uninstall,
+  requireInstallable, install, uninstall, newestRelease,
   findBoxAgain, connectToBox, labelBoxes, readInstallSources, requireStickOut,
   setUpDriveInBox, readBoxFacts, bringInOnBox, clearFetchOnBox, deleteKeptOnBox, followUninstall, findReturnedBoxes,
   cleanUpComputer, readBoxReport, goBackToFetch, forgetUnfinishedInstall, noteUnfinishedInstall, unfinishedInstall}

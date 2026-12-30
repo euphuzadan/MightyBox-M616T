@@ -23,6 +23,7 @@
 #endif
 #define RESPONSE_LIMIT (4 * 1024 * 1024)
 #define TIMEOUT_SECONDS 10
+#define USUAL_BANDWIDTH_MHZ 7
 #define TV_TAG_NAME "TV channels"
 #define RADIO_TAG_NAME "Radio channels"
 #define SD_TAG_NAME "SDTV"
@@ -457,18 +458,19 @@ static void pick_streams(const cJSON *streams, struct tvh_live_service *service)
   order_tracks(tracks, service->audio_pid);
 }
 
-static uint32_t mux_frequency(const char *mux_name) {
+static void read_mux_tuning(const char *mux_name, struct tvh_live_service *service) {
   cJSON *muxes = get_json("/api/mpegts/mux/grid?limit=200");
-  if (!muxes) return 0;
-  uint32_t frequency = 0;
   const cJSON *mux;
   cJSON_ArrayForEach(mux, cJSON_GetObjectItem(muxes, "entries")) {
     if (strcmp(string_of(mux, "name"), mux_name)) continue;
     const char *at = strstr(string_of(mux, "iptv_url"), "/mux/");
-    if (at) frequency = (uint32_t)strtoul(at + 5, NULL, 10);
+    if (!at) continue;
+    char *end = NULL;
+    service->frequency_hz = (uint32_t)strtoul(at + 5, &end, 10);
+    service->bandwidth_mhz = *end == '/' ? (uint32_t)strtoul(end + 1, NULL, 10)
+      : USUAL_BANDWIDTH_MHZ;
   }
   cJSON_Delete(muxes);
-  return frequency;
 }
 
 static void mux_name_of(const char *service_name, char *out, size_t size) {
@@ -492,7 +494,7 @@ int tvh_read_live_service(const char *service_uuid, struct tvh_live_service *ser
   mux_name_of(string_of(streams, "name"), mux_name, sizeof mux_name);
   cJSON_Delete(streams);
   if (!service->video_pid && !service->audio_pid) return 2;
-  service->frequency_hz = mux_frequency(mux_name);
+  read_mux_tuning(mux_name, service);
   return service->frequency_hz ? 0 : 3;
 }
 

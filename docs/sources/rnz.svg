@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="560" height="420" role="img" aria-label="A radio on a hill with a long cloud above it">
+<rect width="320" height="240" fill="#0b1117"/>
+<g transform="translate(160 120) scale(0.85) translate(-160 -120)">
+<path d="M10 214Q90 130 160 150T310 214Z" fill="#26323e"/>
+<path d="M40 62H212a18 18 0 0 0 0-36q-10 0-16 6q-12-18-34-14q-20 4-26 20q-14-8-26 2q-34-6-70 4a9 9 0 0 0 0 18Z" fill="#e9eef3"/>
+<rect x="100" y="98" width="128" height="78" rx="12" fill="#f28c28"/>
+<path d="M206 98L240 58" fill="none" stroke="#83919f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="136" cy="137" r="24" fill="#0b1117"/><circle cx="136" cy="137" r="10" fill="#f5c542"/>
+<rect x="172" y="116" width="42" height="14" rx="4" fill="#0b1117"/><path d="M190 116V130" stroke="#f5c542" stroke-width="4"/>
+<circle cx="182" cy="152" r="7" fill="#0b1117"/><circle cx="204" cy="152" r="7" fill="#0b1117"/>
+</g>
+</svg>

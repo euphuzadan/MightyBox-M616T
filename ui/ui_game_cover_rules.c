@@ -1,27 +1,27 @@
 #include <math.h>
 #include <string.h>
+#include "ui_game_cover_rows.h"
 #include "ui_game_cover_rules.h"
 
 #define TAU 6.28318531f
 #define PI 3.14159265f
 #define HERO_RISE 60.0f
-#define HERO_RISE_SECONDS 0.5f
-#define HERO_FADE_SECONDS 0.4f
+#define HERO_RISE_SECONDS 0.28f
+#define HERO_FADE_SECONDS 0.28f
 #define LOOP_GATE_SECONDS 0.3f
-#define LOGO_FROM 0.3f
+#define LOGO_FROM 0.25f
 #define LOGO_LAND 0.75f
-#define LOGO_ABOVE 40.0f
+#define LOGO_ABOVE 0.0f
 #define BOUNCE_HEIGHT 14.0f
 #define BOUNCE_SECONDS 0.22f
-#define SQUASH_AT 0.78f
-#define SQUASH_WIDTH 0.06f
+#define SQUASH_PEAK_SECONDS 0.04f
 #define SQUASH_WIDEN 0.10f
 #define SQUASH_FLATTEN 0.16f
 #define FLASH_PEAK 0.85f
-#define FLASH_DECAY 0.12f
-#define BURST_AT 0.77f
-#define BURST_WIDTH 0.12f
-#define BURST_GAIN 1.6f
+#define FLASH_DECAY 0.08f
+#define BURST_RISE_SECONDS 0.04f
+#define BURST_FADE_SECONDS 0.1f
+#define BURST_SCALE_PERCENT 300
 #define SPRITE_GAIN 1.7f
 #define SWEEP_START 1.2f
 #define SWEEP_SECONDS 1.1f
@@ -91,7 +91,9 @@ int ui_game_cover_needs(int game, struct ui_cover_need *needs) {
   const struct cover_spec *spec = cover_spec_of(game);
   if (!spec) return 0;
   memcpy(needs, spec->images, sizeof spec->images);
-  return spec->image_count;
+  needs[spec->image_count] = (struct ui_cover_need){spec->images[spec->glint_image].cell,
+    BURST_SCALE_PERCENT};
+  return spec->image_count + 1;
 }
 
 int ui_game_end_titles(int game, enum ui_end_title *titles) {
@@ -134,16 +136,17 @@ struct cover_logo_pose cover_logo_pose(int logo_bottom, float seconds) {
     pose.drop += BOUNCE_HEIGHT * sinf(PI * clip((seconds - LOGO_LAND) / BOUNCE_SECONDS, 0, 1));
     pose.flash = FLASH_PEAK * expf(-(seconds - LOGO_LAND) / FLASH_DECAY);
   }
-  const float from_squash = (seconds - SQUASH_AT) / SQUASH_WIDTH;
-  const float squash = expf(-from_squash * from_squash);
+  const float since_peak = fmaxf(0, seconds - LOGO_LAND) / SQUASH_PEAK_SECONDS;
+  const float squash = since_peak * expf(1 - since_peak);
   pose.scale_x = 1 + SQUASH_WIDEN * squash;
   pose.scale_y = 1 - SQUASH_FLATTEN * squash;
   return pose;
 }
 
 float cover_burst_opacity(float seconds) {
-  const float from_peak = (seconds - BURST_AT) / BURST_WIDTH;
-  return clip(BURST_GAIN * expf(-from_peak * from_peak), 0, 1);
+  const float since = seconds - LOGO_LAND;
+  const float fade = fmaxf(0, since - BURST_RISE_SECONDS) / BURST_FADE_SECONDS;
+  return clip(since / BURST_RISE_SECONDS, 0, 1) * expf(-fade * fade);
 }
 
 float cover_sprite_opacity(const struct cover_sprite *sprite, float loop_seconds) {
@@ -179,6 +182,19 @@ void ui_game_cover_draw_band(uint32_t *pixels, int width, int height, float scal
       const uint32_t alpha = (uint32_t)(255.0f * SHINE_PEAK * expf(-across * across) + 0.5f);
       pixels[y * width + x] = alpha << 24 | 0xffffffu;
     }
+  }
+}
+
+int ui_game_cover_scrim_top(int height, float scale) {
+  return height - (int)lroundf(COVER_SCRIM_HEIGHT * scale);
+}
+
+void ui_game_cover_draw_scrim(uint32_t *pixels, int width, int height, float scale) {
+  const int top = ui_game_cover_scrim_top(height, scale);
+  for (int y = top; y < height; y++) {
+    const uint32_t share = (uint32_t)(COVER_SCRIM_SHARE * (y - top) / (height - top));
+    uint32_t *row = pixels + y * width;
+    for (int x = 0; x < width; x++) row[x] = cover_mix(row[x], COVER_SCRIM_COLOUR, share);
   }
 }
 

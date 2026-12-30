@@ -101,7 +101,10 @@ static void test_settings_values(void) {
   expect(!output_setting_chosen(UI_RESOLUTION_COUNT), test, "no choice means no change");
   expect(output_setting_chosen(UI_RESOLUTION_AUTOMATIC), test, "automatic is a choice");
   expect(!strcmp(output_format_short_name(TV_SYSTEM_1080I_50), "1080i"), test, "short name");
-  expect(!strcmp(output_format_name(14), "other"), test, "2160p is not one of ours");
+  expect(!strcmp(output_format_name(TV_SYSTEM_2160P_24), "2160p24"), test, "2160p has a name");
+  expect(!output_rate_chosen(output_format_rate_of(TV_SYSTEM_2160P_24)), test,
+    "2160p is not one of our choices");
+  expect(!strcmp(output_format_name(2), "other"), test, "an unknown format");
 }
 
 static void test_trial_countdown(void) {

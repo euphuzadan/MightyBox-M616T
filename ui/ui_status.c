@@ -4,7 +4,7 @@
 #include <time.h>
 #include "ui_internal.h"
 
-#define HEALTH_ROW_HEIGHT ui_px(54)
+#define HEALTH_ROW_HEIGHT LIST_ROW_HEIGHT
 #define HEALTH_LABEL_X ui_px(38)
 #define HEALTH_VALUE_X ui_px(250)
 #define HEALTH_DETAIL_ROW_HEIGHT ui_px(50)
@@ -43,10 +43,9 @@
 #define LEGEND_DOT_SIZE ui_px(10)
 #define LEGEND_GAP ui_px(20)
 #define FREE_OPA LV_OPA_30
-#define SUMMARY_ROW_HEIGHT ui_px(48)
-#define SUMMARY_ROW_GAP ui_px(5)
-#define SUMMARY_ROWS_TOP ui_px(68)
-#define SUMMARY_TITLE_ROW ui_px(60)
+#define SUMMARY_PAGE_ROWS 6
+#define SUMMARY_ROWS_TOP LIST_ROW_STEP
+#define SUMMARY_TITLE_ROW LIST_ROW_HEIGHT
 #define CHECKING_VALUE_OPA LV_OPA_60
 #define FOOTNOTE_GAP ui_px(12)
 #define BUSY_VALUE_INDENT ui_px(36)
@@ -66,6 +65,7 @@ struct health_widgets {
 static struct health_widgets summary_rows[UI_HEALTH_ROWS];
 static struct health_widgets detail_rows[UI_HEALTH_DETAIL_ROWS];
 static lv_obj_t *summary_view;
+static lv_obj_t *summary_list;
 static lv_obj_t *summary_hint;
 static lv_obj_t *detail_view;
 static lv_obj_t *detail_title;
@@ -107,6 +107,7 @@ static lv_obj_t *build_side_panel(lv_obj_t *parent);
 static lv_obj_t *build_legend(lv_obj_t *parent);
 static void build_verdict_panel(lv_obj_t *parent);
 static lv_obj_t *build_legend_item(lv_obj_t *parent, uint32_t colour, lv_opa_t opa, const char *text);
+static int summary_page(int step);
 static int handle_detail_key(enum ui_key key);
 static void show_space(const struct ui_health_detail *detail, int height);
 static void show_verdict(const struct ui_health_detail *detail, int height);
@@ -186,6 +187,7 @@ int ui_status_handle_key(enum ui_key key) {
   if (key == UI_KEY_BACK || key == UI_KEY_LEFT) return 0;
   if (key == UI_KEY_UP) focused_row = ui_step_row(focused_row, health.count, -1);
   if (key == UI_KEY_DOWN) focused_row = ui_step_row(focused_row, health.count, 1);
+  if (ui_page_step(key)) focused_row = summary_page(ui_page_step(key));
   if (key == UI_KEY_GREEN) check_again();
   const int opens = key == UI_KEY_OK || key == UI_KEY_RIGHT;
   if (opens && health.count > 0) {
@@ -242,6 +244,11 @@ void ui_status_open_place(enum ui_place place) {
   show_health();
 }
 
+static int summary_page(int step) {
+  const struct ui_scroll_rows rows = {.container = summary_list, .count = health.count};
+  return ui_scroll_page(&rows, focused_row, step);
+}
+
 static int handle_detail_key(enum ui_key key) {
   if (key == UI_KEY_BACK || key == UI_KEY_LEFT) open_detail = NO_DETAIL_OPEN;
   if (signal_open() && key == UI_KEY_UP) ui_signal_scroll(-1);
@@ -291,10 +298,14 @@ static lv_obj_t *build_view(lv_obj_t *panel) {
 
 static void build_summary_view(lv_obj_t *panel) {
   summary_view = build_view(panel);
+  summary_list = lv_obj_create(summary_view);
+  lv_obj_remove_style_all(summary_list);
+  lv_obj_set_pos(summary_list, 0, SUMMARY_ROWS_TOP);
+  lv_obj_set_size(summary_list, CONTENT_WIDTH, LIST_ROWS_HEIGHT(SUMMARY_PAGE_ROWS));
+  lv_obj_set_style_pad_right(summary_list, ROW_INSET, 0);
+  lv_obj_set_scrollbar_mode(summary_list, LV_SCROLLBAR_MODE_OFF);
   for (int i = 0; i < UI_HEALTH_ROWS; i++) {
-    summary_rows[i] = build_health_row(summary_view,
-      SUMMARY_ROWS_TOP + i * (SUMMARY_ROW_HEIGHT + SUMMARY_ROW_GAP), 1);
-    lv_obj_set_height(summary_rows[i].row, SUMMARY_ROW_HEIGHT);
+    summary_rows[i] = build_health_row(summary_list, i * LIST_ROW_STEP, 1);
   }
   summary_hint = build_view_bar(summary_view);
   build_title(summary_view, "Status");
@@ -611,12 +622,16 @@ static void show_summary(void) {
     show_checking(&summary_rows[i],
       reads_signal ? latest_status.signal.checking : latest_status.checking, focused);
   }
+  if (focused_row < health.count) {
+    ui_scroll_row_into_view(summary_list, summary_rows[focused_row].row);
+  }
   set_shown(summary_hint, content_focused && health.count > 0);
   lv_obj_clean(summary_hint);
   if (health.count > 0 && !checking()) ui_key_hint(summary_hint, "OK", "Details");
   ui_key_hint(summary_hint, "Back", "System");
   if (ui_exit_leaves_menu()) ui_key_hint(summary_hint, "Exit", "Watch TV");
   if (!checking()) ui_colour_hint(summary_hint, COLOUR_KEY_GREEN, "Check again");
+  ui_page_hint(summary_hint, health.count, SUMMARY_PAGE_ROWS);
 }
 
 static void show_detail(const struct ui_health_detail *detail) {

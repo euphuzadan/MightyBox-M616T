@@ -14,6 +14,11 @@ export const sshCloseWords = ({action}) => ({
   detail: `${KEPT} ${CARRY_ON}`
 })
 
+export const signalCloseWords = ({action, page}) => ({
+  message: `The ${action} isn’t finished.`,
+  detail: `${page.isTrial ? KEPT_UNTIL_RESTART : 'Freetvbox stays on the box, and you can leave the box as it is.'} ${CARRY_ON}`
+})
+
 export const isBoxAway = ({action, index, trial = null}) => ['reverted', 'failed'].includes(trial) ||
   (action === 'install' && index === RESTART)
 
@@ -67,6 +72,9 @@ const TRIAL_REVERTED = 'Your recordings are safe. The box is back in Service Mod
 const RECORDINGS_SAFE = 'Your recordings are safe.'
 
 const KEPT = 'Freetvbox stays on the box for now. Leave the box on.'
+
+const KEPT_UNTIL_RESTART = 'Freetvbox stays on the box until the box restarts. Then the TV shows the ' +
+  'Service Mode screen.'
 
 const PART_INSTALLED = 'Your recordings are safe, and you can leave the box as it is. It can’t ' +
   'record until the install is done.'

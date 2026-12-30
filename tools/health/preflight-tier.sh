@@ -11,6 +11,8 @@ main() {
   key=$(sh tools/health/content-key.sh)
   if stamp_matches $full_stamp "$key"; then
     report full $full_stamp
+  elif [ "$version" = --full ]; then
+    refuse "No full preflight pass matches this tree."
   elif is_patch_release "$version" && stamp_matches $quick_stamp "$key"; then
     report quick $quick_stamp
   elif stamp_matches $quick_stamp "$key"; then

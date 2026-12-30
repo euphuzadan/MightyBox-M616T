@@ -4,6 +4,9 @@ import {withoutBody} from './http-reply.js'
 export const STRONG_PERCENT = 50
 const BUSY_RETRIES = 15
 const BUSY_ROUND_MS = 11000
+const OFFSET_LIMIT = 6
+const NEAR_HZ = 500000
+const OFFSET_KHZ = {7: 125, 8: 167}
 const TOO_QUICK_TO_SEARCH_MS = 1000
 
 export const readSignal = async ({shell, address, frequency, bandwidth, fetchReply = fetch,
@@ -16,9 +19,20 @@ export const readSignal = async ({shell, address, frequency, bandwidth, fetchRep
   if (!isWeakReading(first)) return {...factsOf(first), weak: false, ms: first.ms}
   const second = await read()
   if (second === BUSY) return UNCHECKED
+  if (isClean(first) && isClean(second) && isWeakReading(second)) return readThird({read, second})
   return {...factsOf(second.locked ? second : first), locked: true,
     weak: !second.locked || isWeakReading(second)}
 }
+
+const readThird = async ({read, second}) => {
+  const third = await read()
+  if (third === BUSY) return UNCHECKED
+  const judged = third.locked ? third : second
+  return {...factsOf(judged), locked: true, weak: !isClean(third),
+    faint: isClean(third) && isWeakReading(third)}
+}
+
+const isClean = ({locked, errors, sampled}) => Boolean(locked && sampled) && errors === 0
 
 export const readTogether = async ({shell, tunings}) => {
   const {code, output} = await shell.run(`/sbin/chroot ${DATA_DIR}/alpine /bin/sh -c ` +
@@ -29,14 +43,13 @@ export const readTogether = async ({shell, tunings}) => {
   return (output.match(/\{[^{}]*\}/g) || []).map(parseReply)
     .filter((reply) => reply && asked.has(reply.frequency))
     .map((reply) => ({frequency: reply.frequency, ...factsOf(reply), ms: reply.ms,
+      halfLock: Boolean(reply.half_lock),
       weak: isWeakReading({...reply, sampled: true})}))
 }
 
 export const findSignals = async ({plan, read, readAll, tuners = 1, onProgress = () => {},
   pause = sleep}) => {
-  const looks = new Map(plan.map((tuning) => [tuning, {tuning, answers: 0, locked: false,
-    weak: false, longestMs: 0}]))
-  const all = [...looks.values()]
+  const all = plan.map(lookAt)
   const foundCount = () => all.filter(({locked}) => locked).length
   const report = ({stage, tunings, checked, total}) => onProgress({stage,
     frequencies: tunings.map(({frequency}) => frequency), checked, total, found: foundCount()})
@@ -48,16 +61,29 @@ export const findSignals = async ({plan, read, readAll, tuners = 1, onProgress =
     if (answering) await lookTogether({stage: 'again',
       rounds: roundsOnOtherTuners({looks: missing, tuners}), readAll, report, pause})
   }
+  const nothing = all.filter(({locked}) => !locked)
+  const beside = nothing.filter(({halfLock}) => halfLock).slice(0, OFFSET_LIMIT)
+    .flatMap(({tuning}) => looksBeside(tuning))
+  if (canReadAll && beside.length) await lookTogether({stage: 'beside',
+    rounds: roundsOf({looks: beside, tuners}), readAll, report, pause})
+  all.push(...beside.filter(({locked, answers}) => locked || !answers))
   const unclear = all.filter(({answers, locked, weak}) => locked ? weak : answers < 2)
   const unchecked = await lookAlone({looks: unclear, read, report,
     stage: canReadAll ? 'alone' : 'first'})
   const found = all.filter(({locked}) => locked)
-  return {frequencies: found.map(({tuning}) => tuning.frequency),
+  return {tunings: found.map(({tuning}) => tuning),
+    frequencies: found.map(({tuning}) => tuning.frequency),
     weakFrequencies: found.filter(({weak}) => weak).map(({tuning}) => tuning.frequency),
+    faintFrequencies: found.filter(({faint}) => faint).map(({tuning}) => tuning.frequency),
     unchecked: unchecked.map(({tuning}) => tuning),
     tunersFailed: all.length > 0 && !found.length &&
       all.every(({longestMs}) => longestMs < TOO_QUICK_TO_SEARCH_MS)}
 }
+
+const lookAt = (tuning) => ({tuning, answers: 0, locked: false, weak: false, longestMs: 0})
+
+const looksBeside = ({frequency, bandwidth}) => [1, -1].map((side) => lookAt({
+  frequency: frequency + side * OFFSET_KHZ[bandwidth] * 1000, bandwidth}))
 
 const longestOf = ({longestMs}, {ms = Infinity}) => Math.max(longestMs, ms)
 
@@ -72,7 +98,8 @@ const lookTogether = async ({stage, rounds, readAll, report, pause}) => {
     for (const {look} of round) {
       const reply = replies.find(({frequency}) => frequency === look.tuning.frequency)
       if (reply) Object.assign(look, {answers: look.answers + 1, locked: reply.locked,
-        weak: reply.weak, longestMs: longestOf(look, reply)})
+        weak: reply.weak, halfLock: look.halfLock || reply.halfLock,
+        longestMs: longestOf(look, reply)})
     }
     checked += round.length
     report({stage, tunings, checked, total})
@@ -96,7 +123,7 @@ const lookAlone = async ({looks, read, report, stage}) => {
       const signal = await read(look.tuning)
       if (signal.busy) busy.push(look)
       else Object.assign(look, {longestMs: longestOf(look, signal)},
-        signal.locked && {locked: true, weak: signal.weak})
+        signal.locked && {locked: true, weak: signal.weak, faint: Boolean(signal.faint)})
       report({...progress, checked: checked + 1})
     }
     return busy
@@ -137,12 +164,22 @@ export const weakGroupOf = ({mux, services}) => {
   return {frequency: muxFrequency(mux), name: named[0]?.svcname, channels: named.length}
 }
 
+export const isNear = (one, other) => Math.abs(one - other) < NEAR_HZ
+
 export const muxFrequency = (mux) => Number(/\/mux\/(\d+)/.exec(mux.iptv_url || '')?.[1]) || null
 
 export const weakChannelsNotice = (groups = []) => {
   if (!groups.length) return ''
   return `${skippedSentence(groups)} After you fix the aerial, choose Settings › Channels › ` +
     'Add channels › Scan for channels on the TV.'
+}
+
+export const faintChannelsNotice = (groups = []) => {
+  if (!groups.length) return ''
+  const has = groups.length === 1 && groups[0].name ? 'has' : 'have'
+  return (`${joinWords(groups.map(groupLabel))} ${has} a weak signal, so the picture may ` +
+    'break up.')
+    .replace(/^the/, 'The')
 }
 
 const skippedSentence = (groups) => {

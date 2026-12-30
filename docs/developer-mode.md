@@ -78,9 +78,9 @@ The last two hold one word each. They're worth a try if [HDMI-CEC is on](/tv-pow
 
 It's your box, so you're welcome to change the code on it. Every update replaces the Freetvbox programs and start scripts, so your changes to those are lost. Your own scripts, extra Alpine packages, recordings and settings stay.
 
-To keep your changes, turn off Automatic in [Settings › System › Updates](/updates#update-it-yourself). An update you install yourself still replaces them, so keep a copy, for example in your own fork on GitHub. If you [build your own version](/building), leave Automatic off, or the next update replaces it.
+To keep your changes, turn off Automatic in [Settings › System › Updates](/updates#update-it-yourself). An update you install yourself still replaces them, so keep a copy, for example in [your own fork](/forks#make-your-own) on GitHub. If you [build your own version](/building), leave Automatic off and add a word to its version, such as `1.0.15-custom`. From Freetvbox `1.0.15`, a box with a version like that never installs a release by itself.
 
 > [!WARNING]<br>
 > Don't change the files in `/host/root/freetvbox/` or lock files with `chattr`. Either can stop updates.
 
-To go back to normal, unlock any files you locked, then choose [Repair](/install#reinstall) in the installer. It puts the Freetvbox files back and keeps your recordings and settings. Then turn Automatic on again.
+To go back to normal, unlock any files you locked, then choose [Repair, Update or Install](/install#reinstall) in the installer. It puts the Freetvbox files back and keeps your recordings and settings. Then turn Automatic on again.

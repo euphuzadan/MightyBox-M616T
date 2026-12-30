@@ -19,10 +19,11 @@ export const openShell = async ({host, port = 23, password, passwordFor, timeout
 }
 
 export class TelnetError extends Error {
-  constructor(message, code) {
+  constructor(message, code, prompt = null) {
     super(message)
     this.name = 'TelnetError'
     this.code = code
+    this.prompt = prompt
   }
 }
 
@@ -162,7 +163,7 @@ const logIn = async ({session, password, passwordFor, timeoutMs, isSameBox}) => 
   const secret = password || await passwordFor?.(prompt)
   if (!secret) {
     throw new TelnetError('The box needs a telnet password, and the installer does not have one.',
-      'auth')
+      'auth', prompt)
   }
   session.clear()
   session.write(`${secret}\r\n`)
@@ -170,7 +171,7 @@ const logIn = async ({session, password, passwordFor, timeoutMs, isSameBox}) => 
     test: (text) => (/incorrect/i.test(text) && 'denied') || (/[#$] *$/m.test(text) && 'shell')
       || null,
     timeoutMs, what: 'the shell after the password'})
-  if (outcome === 'denied') throw new TelnetError('The telnet password is wrong.', 'auth')
+  if (outcome === 'denied') throw new TelnetError('The telnet password is wrong.', 'auth', prompt)
   session.clear()
   return {prompt, secret}
 }

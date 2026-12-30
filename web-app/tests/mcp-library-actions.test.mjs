@@ -1,5 +1,6 @@
 import {after, before, beforeEach, test} from 'node:test'
 import assert from 'node:assert/strict'
+import {reasonFields} from '../../tools/stream-reasons.mjs'
 import {assertNoSecrets, assertOnlyAllowed} from './mcp-allowed.mjs'
 import {startMcp} from './mcp-client.mjs'
 
@@ -239,7 +240,7 @@ test('box_status leaves out names, addresses and keys', async () => {
   assert.equal(status.disk.healthy, true)
   assert.ok(status.problems.some((text) => text === 'The signal is weak on SBS.'))
   assert.equal(status.signal.length, 6)
-  assert.equal(Object.keys(status.settings).length, 25)
+  assert.equal(Object.keys(status.settings).length, 26)
   assert.ok(!('developer_access' in status.settings))
   assert.ok(!('settings' in await mcp.call('box_status')))
   assert.deepEqual(Object.keys(await mcp.call('box_status', {include: ['signal']})).sort(),
@@ -282,6 +283,9 @@ test('change_settings changes everyday settings and refuses the rest', async () 
   assert.deepEqual([changed.settings.clock, changed.settings.subtitles], [24, true])
   assertNoSecrets(changed)
   await mcp.call('change_settings', {clock: 12, subtitles: false})
+  const borderless = await mcp.call('change_settings', {pip_focus_border: false})
+  assert.equal(borderless.settings.pip_focus_border, false)
+  await mcp.call('change_settings', {pip_focus_border: true})
   for (const name of ['keep_deleted_recordings', 'auto_delete_watched', 'keep_episodes',
     'share_tuners', 'share_tuner_count', 'dlna_sharing', 'app_login', 'away_from_home',
     'developer_access',
@@ -326,7 +330,11 @@ test('add_stream checks the address first', async () => {
   assert.equal((await add('https://surf.example/listen')).code, 'web_page')
   const codec = await add('https://surf.example/4k')
   assert.deepEqual([codec.code, codec.message],
-    ['cannot_play', 'The box cannot play this kind of stream (vp9).'])
+    ['cannot_play', "The box can't play this kind of video (VP9)."])
+  const refused = await add('https://surf.example/refused-refused_by_site')
+  assert.deepEqual([refused.code, refused.message],
+    ['refused_by_site', reasonFields('refused_by_site').reason])
+  assert.equal((await add('https://hills.example/live')).code, 'no_response')
   for (const address of ['http://192.168.1.1/live', 'http://127.0.0.1:9990/status',
     'file:///etc/passwd', 'ftp://surf.example/x', 'surf.example/live.mp3']) {
     assert.equal((await add(address)).code, 'address_refused', address)

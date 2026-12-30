@@ -77,12 +77,12 @@ The [radio screen](/your-streams#radio) goes dark on purpose, to protect your TV
 
 ### Playback settings
 
-| Setting                             | What it's for                                                                                               |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Skip length                         | How far Left and Right jump. It starts as 10 seconds back and 30 seconds forward                            |
-| Ad break detection                  | Finds the [ad breaks](/recordings#ad-breaks) in your recordings while the box is in standby. Off by default |
-| Play the next episode automatically | On by default. Turn it off if you'd rather press OK for the next one                                        |
-| Pause and rewind live TV            | How far back you can go: 1, 2 or 4 hours. Longer takes more space on the hard drive                         |
+| Setting                             | What it's for                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Skip length                         | How far Left and Right jump. It starts as 10 seconds back and 30 seconds forward                                           |
+| Ad break detection                  | Finds the [ad breaks](/recordings#ad-breaks) while a programme records, and in older recordings in standby. Off by default |
+| Play the next episode automatically | On by default. Turn it off if you'd rather press OK for the next one                                                       |
+| Pause and rewind live TV            | How far back you can go: 1, 2 or 4 hours. Longer takes more space on the hard drive                                        |
 
 ### Sharing settings
 
@@ -125,11 +125,19 @@ To keep a recording whatever happens, press Info on it in Recordings and protect
 
 ### Picture settings
 
-Leave Resolution on Automatic unless the picture looks wrong, because it picks the sharpest one your TV can show. Leave Picture rate on 50 Hz, which is what Australian TV uses. Only try 60 Hz if your TV shows no picture at all.
+The Resolution page tells you what the picture is now, and Automatic shows what it would give on your TV. Automatic picks the sharpest one your TV lists, so choose it unless the picture looks wrong.
 
-If you change either one and the screen goes black, don't press anything. The old picture comes back after 15 seconds.
+The box starts with the resolution that Fetch left on it, which can be 720p. If your TV lists a sharper one, a question in the menu lets you try it. It never appears while something plays or records, and it stops once you answer it. If you chose Not now, choose Automatic any time.
+
+After a change from 720p to 1080p, the menus get sharper the next time the box restarts. You can choose Restart now after you choose Keep, unless something is recording.
+
+Leave Picture rate on 50 Hz, which is what Australian TV uses. Only try 60 Hz if your TV shows no picture at all.
+
+When you change either one, choose Keep if the new picture looks right. If the screen goes black, don't press anything. The old picture comes back after 15 seconds.
 
 The 4:3 programmes setting is for old shows that were made for square TVs. They normally have black bars at the sides. You can fill the screen instead, but that either cuts off the top and bottom or makes everybody look wider.
+
+Show picture in picture focus border puts a teal border around whichever [picture](/live-tv#picture-in-picture) has the sound. It's on by default. When you turn it off, only the sound icon shows which one has the sound, and the small picture keeps its thin black border.
 
 ## Power and remote
 
@@ -144,14 +152,14 @@ The 4:3 programmes setting is for old shows that were made for square TVs. They 
 
 ## Network
 
-| Setting                    | What it's for                                                                                                                                              |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wi-Fi                      | Join your Wi-Fi. If a network cable is plugged in, the box uses that instead                                                                               |
-| IP address                 | Keep the box at the [same address](#fixed-ip-address)                                                                                                      |
-| Web app                    | Shows the code to scan to get the [web app](/using-web-app) on your phone                                                                                  |
-| Away from home             | Use the web app when you're out, [through Tailscale](/away-from-home)                                                                                      |
-| Paired computers           | The computers that can update or uninstall Freetvbox. They have full control of the box, so remove any you don't use with Red ●                            |
-| Always show network symbol | The Ethernet or Wi-Fi symbol near the clock. When this is off, it shows for a moment when the connection changes, and for as long as there's no connection |
+| Setting                    | What it's for                                                                                                                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wi-Fi                      | Join your Wi-Fi. If a network cable is plugged in, the box uses that instead                                                                                                                  |
+| IP address                 | Keep the box at the [same address](#fixed-ip-address)                                                                                                                                         |
+| Web app                    | Shows the code to scan to get the [web app](/using-web-app) on your phone                                                                                                                     |
+| Away from home             | Use the web app when you're out, [through Tailscale](/away-from-home)                                                                                                                         |
+| Paired computers           | The computers that can update, repair and uninstall Freetvbox, and how to [add another](/install#another-computer). They have full control of the box, so remove any you don't use with Red ● |
+| Always show network symbol | The Ethernet or Wi-Fi symbol near the clock. When this is off, it shows for a moment when the connection changes, and for as long as there's no connection                                    |
 
 If you're looking for the box in your router's list of devices, its name starts with `freetvbox-`.
 

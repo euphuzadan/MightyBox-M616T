@@ -1034,6 +1034,11 @@ p {
   font-weight: 600;
 }
 
+.phase.is-skipped .phase-icon,
+.phase.is-skipped .phase-title {
+  color: var(--text-3);
+}
+
 .phase.is-waiting .phase-title {
   color: var(--text-3);
 }

@@ -27,6 +27,7 @@
 #endif
 #define STATE_DIRECTORY HOME_DIRECTORY "/update"
 #define PUBLIC_KEY_FILE HOME_DIRECTORY "/update-key.pub"
+#define KIT_KEY_FILE HOME_DIRECTORY "/kit-key.pub"
 #define UPDATE_SCRIPT HOME_DIRECTORY "/update.sh"
 #define UPDATE_LOG HOME_DIRECTORY "/update.log"
 #define FAILED_FILE STATE_DIRECTORY "/failed"
@@ -111,6 +112,7 @@ static int download(const char *url, const char *name, long limit);
 static int download_into(const char *chroot_directory, const char *url, const char *name,
   long limit);
 static int build_source(char *out, size_t size);
+static void name_other_source(char *out, size_t size);
 static int safe_url_text(const char *text);
 static int encode_plus(const char *name, char *out, size_t size);
 static int run_program(char *const argv[], int detach);
@@ -125,6 +127,7 @@ static void share_name_servers(void) {
 }
 
 static int read_public_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]);
+static int read_key_file(const char *path, uint8_t key[ED25519_PUBLIC_KEY_BYTES]);
 static int clock_synced(void);
 static char *read_file(const char *path, size_t limit, size_t *size);
 static void read_line(const char *path, char *out, size_t size);
@@ -164,6 +167,7 @@ void updates_start(const char *current_version, updates_standby_fn standing_by,
   pthread_mutex_lock(&lock);
   snprintf(status.current, sizeof status.current, "%s", current_version);
   status.automatic = 1;
+  name_other_source(status.source, sizeof status.source);
   load_state();
   read_line(FAILED_FILE, status.failed, sizeof status.failed);
   load_announcement();
@@ -257,7 +261,7 @@ int updates_take_notice(enum update_notice *notice, char *version, size_t size) 
 int updates_prompt_due(void) {
   pthread_mutex_lock(&lock);
   const int due = status.phase == UPDATE_PHASE_READY && status.automatic &&
-    !status.install_requested &&
+    !status.install_requested && update_version_valid(status.current) &&
     update_window_prompt_due(status.ready_since, status.snooze_until, time(NULL));
   pthread_mutex_unlock(&lock);
   return due && clock_synced();
@@ -582,7 +586,8 @@ static void end_revert(void) {
 
 static int install_wanted(void) {
   pthread_mutex_lock(&lock);
-  const int wanted = status.install_requested || status.automatic;
+  const int wanted = status.install_requested ||
+    (status.automatic && update_version_valid(status.current));
   pthread_mutex_unlock(&lock);
   return wanted;
 }
@@ -705,8 +710,8 @@ int updates_fetch_release_file(const char *chroot_directory, const char *tag, co
   return download_into(chroot_directory, url, name, limit);
 }
 
-int updates_read_public_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]) {
-  return read_public_key(key);
+int updates_read_kit_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]) {
+  return read_public_key(key) ? read_key_file(KIT_KEY_FILE, key) : 0;
 }
 
 int updates_clock_synced(void) {
@@ -755,6 +760,19 @@ static int build_source(char *out, size_t size) {
   while (length && out[length - 1] == '/') out[--length] = 0;
   const int known_scheme = !strncmp(out, "https://", 8) || !strncmp(out, "http://", 7);
   return known_scheme && safe_url_text(out) ? 0 : -1;
+}
+
+static void name_other_source(char *out, size_t size) {
+  static const char ending[] = "/releases";
+  const size_t ending_length = sizeof ending - 1;
+  char source[URL_TEXT];
+  out[0] = 0;
+  if (build_source(source, sizeof source) || !strcmp(source, DEFAULT_SOURCE)) return;
+  const size_t length = strlen(source);
+  if (length > ending_length && !strcmp(source + length - ending_length, ending)) {
+    source[length - ending_length] = 0;
+  }
+  snprintf(out, size, "%s", strstr(source, "://") + 3);
 }
 
 static int encode_plus(const char *name, char *out, size_t size) {
@@ -815,7 +833,11 @@ static int remove_tree(const char *path) {
 }
 
 static int read_public_key(uint8_t key[ED25519_PUBLIC_KEY_BYTES]) {
-  char *text = read_file(PUBLIC_KEY_FILE, SMALL_FILE_LIMIT * 2, NULL);
+  return read_key_file(PUBLIC_KEY_FILE, key);
+}
+
+static int read_key_file(const char *path, uint8_t key[ED25519_PUBLIC_KEY_BYTES]) {
+  char *text = read_file(path, SMALL_FILE_LIMIT * 2, NULL);
   const int failed = !text || update_parse_hex(text, key, ED25519_PUBLIC_KEY_BYTES);
   free(text);
   return failed ? -1 : 0;

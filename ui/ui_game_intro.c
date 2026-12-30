@@ -1,12 +1,11 @@
 #include <math.h>
 #include <string.h>
-#include "ui_clock.h"
+#include "ui_game_cover_crew.h"
+#include "ui_game_cover_paint.h"
 #include "ui_game_cover_rules.h"
 #include "ui_internal.h"
 #include "fonts.h"
 
-#define SCRIM_HEIGHT ui_px(190)
-#define SCRIM_OPA 225
 #define PROMPT_BOTTOM ui_px(42)
 #define BADGE_RIGHT ui_px(44)
 #define BADGE_BOTTOM ui_px(52)
@@ -27,80 +26,86 @@
 #define PLAIN_LIFT ui_px(36)
 #define OPA_STEP 8
 #define TICK_PERIOD_MS 1000
-#define SCALE_ONE 256
-#define BURST_SCALE (SCALE_ONE * 400 / 180)
-#define UNSET -100000
-#define HERO_DRIFT_MS 66
 #define LOOP_FRAME_MS 40
-#define LOOP_FRAME_1080_MS 67
+#define REFRESH_MS 20
+#define PART_ROWS 8
+#define CLOCK_STEP_LIMIT_MS 40
+#define ENTRANCE_MS ((int)(COVER_ENTRANCE_SECONDS * 1000))
 
-struct cover_object {
-  lv_obj_t *object;
+struct cover_item {
+  const struct cover_image *image;
   int home_x;
   int home_y;
-  int x;
-  int y;
+  struct cover_area place;
   int opa;
+  int flash;
+};
+
+struct entrance_clock {
+  int elapsed_ms;
+  int drawn_ms;
+  uint32_t tick;
+  uint32_t refresh;
+  int refresh_known;
 };
 
 static lv_obj_t *layer;
-static lv_obj_t *group;
+static lv_obj_t *canvas;
 static lv_obj_t *prompt;
 static lv_obj_t *plain;
 static lv_obj_t *plain_icon;
 static lv_obj_t *plain_title;
 static lv_font_t *plain_font;
 static uint32_t opened_at;
-static uint32_t entrance_at;
+static struct entrance_clock entrance;
 static float scale;
 static const struct cover_spec *spec;
-static lv_image_dsc_t plate_image;
-static lv_image_dsc_t images[UI_COVER_IMAGES];
-static lv_image_dsc_t band_image;
-static lv_image_dsc_t mask_image;
-static struct cover_object hero;
-static struct cover_object logo;
-static struct cover_object shine;
-static struct cover_object band;
-static struct cover_object burst;
-static struct cover_object sprites[COVER_SPRITES];
-static int logo_scale_x;
-static int logo_scale_y;
-static int logo_flash;
+static struct cover_image plate;
+static struct cover_image band;
+static struct cover_image images[UI_COVER_IMAGES];
+static struct cover_item hero;
+static struct cover_item logo;
+static struct cover_item burst;
+static struct cover_item sprites[COVER_SPRITES];
+static int shine_left;
+static int shine_shown;
 static int logo_design_width;
 static int logo_design_bottom;
-static uint32_t hero_moved_at;
-static int64_t loop_frame_at;
 
+static void build_canvas(void);
+static void cover_all(lv_event_t *event);
+static void paint_cover(lv_event_t *event);
+static void paint_part(const void *context, int part);
+static void paint_hero_and_sprites(const struct cover_canvas *target);
+static void paint_title(const struct cover_canvas *target);
+static void paint_item(const struct cover_canvas *target, const struct cover_item *item,
+  const struct cover_tint *tint);
 static void build_plain(void);
 static lv_font_t *plain_title_font(void);
-static void build_scrim(void);
 static void build_prompt(void);
 static void build_badge(void);
 static void build_options_key(void);
 static void show_prompt_after(int delay_ms);
 static void set_prompt_opa(void *unused, int32_t opa);
 static void describe_cover(const struct ui_game_cover *cover);
-static void describe_mask(const uint8_t *alpha, int width, int height);
-static void add_plate(void);
-static void add_hero(void);
-static void add_logo(void);
-static void add_burst(void);
-static void add_sprites(void);
-static lv_obj_t *add_image(lv_obj_t *parent, const lv_image_dsc_t *image);
-static struct cover_object place_object(lv_obj_t *object, int x, int y);
+static struct cover_image image_of(const struct ui_cover_picture *picture);
+static void place_items(void);
+static struct cover_item item_at(const struct cover_image *image, int x, int y);
 static void start_ticking(void);
 static void tick_cover(void *unused, int32_t value);
 static int cover_on_top(void);
-static int loop_frame_due(void);
-static void pose_hero(float seconds, struct cover_point offset);
+static void run_clock(void);
+static int clock_step_ms(void);
+static void pose_cover(float seconds);
+static void pose_hero(float seconds);
 static void pose_logo(float seconds);
 static void pose_burst(float seconds);
 static void pose_shine(float seconds);
 static void pose_sprites(float seconds);
-static void move_object(struct cover_object *item, int x, int y);
-static void fade_object(struct cover_object *item, float opacity);
-static void show_object(struct cover_object *item, int shown);
+static void show_item(struct cover_item *item, struct cover_area place, int opa, int flash);
+static struct cover_area shine_area(void);
+static struct cover_area area_at(const struct cover_image *image, int x, int y);
+static void redraw(struct cover_area area);
 static int stepped_opa(float opacity);
 static int scaled(float design_px);
 static void forget_cover(void);
@@ -112,12 +117,8 @@ void ui_game_intro_build(lv_obj_t *screen) {
   lv_obj_set_size(layer, SCREEN_WIDTH, SCREEN_HEIGHT);
   lv_obj_set_style_bg_color(layer, lv_color_hex(COLOUR_BG), 0);
   lv_obj_set_style_bg_opa(layer, LV_OPA_COVER, 0);
-  group = lv_obj_create(layer);
-  lv_obj_remove_style_all(group);
-  lv_obj_remove_flag(group, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(group, SCREEN_WIDTH, SCREEN_HEIGHT);
+  build_canvas();
   build_plain();
-  build_scrim();
   build_prompt();
   build_badge();
   build_options_key();
@@ -127,31 +128,20 @@ void ui_game_intro_build(lv_obj_t *screen) {
 int ui_game_intro_open(int game, const struct ui_game_cover *cover) {
   ui_game_intro_hide();
   spec = cover_spec_of(game);
-  if (!spec || cover->image_count < spec->image_count) {
+  if (!spec || cover->image_count <= spec->image_count) {
     spec = NULL;
     return 1;
   }
   scale = (float)SCREEN_WIDTH / UI_DESIGN_WIDTH;
   describe_cover(cover);
-  add_plate();
-  if (spec->hero_in_front) {
-    add_logo();
-    add_burst();
-    add_hero();
-    add_sprites();
-  } else {
-    add_hero();
-    add_sprites();
-    add_logo();
-    add_burst();
-  }
+  place_items();
+  pose_cover(0);
+  lv_obj_remove_flag(canvas, LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(layer, LV_OBJ_FLAG_HIDDEN);
   opened_at = lv_tick_get();
-  entrance_at = opened_at;
-  loop_frame_at = ui_clock_ms() + (int64_t)(COVER_ENTRANCE_SECONDS * 1000);
+  entrance = (struct entrance_clock){.tick = opened_at};
   show_prompt_after(PROMPT_FROM_MS);
   start_ticking();
-  tick_cover(NULL, 0);
   return 0;
 }
 
@@ -204,6 +194,14 @@ int ui_game_intro_animating(void) {
   return lv_anim_get(NULL, tick_cover) != NULL;
 }
 
+int ui_game_intro_entering(void) {
+  return ui_game_intro_showing() && spec && entrance.elapsed_ms < ENTRANCE_MS && cover_on_top();
+}
+
+int ui_game_intro_title_top(void) {
+  return logo.place.top;
+}
+
 int ui_game_intro_prompt_opa(void) {
   return lv_obj_get_style_opa(prompt, 0);
 }
@@ -211,6 +209,69 @@ int ui_game_intro_prompt_opa(void) {
 int ui_game_intro_sprite_opa(int sprite) {
   if (!spec || sprite < 0 || sprite >= spec->sprite_count) return -1;
   return sprites[sprite].opa;
+}
+
+static void build_canvas(void) {
+  canvas = lv_obj_create(layer);
+  lv_obj_remove_style_all(canvas);
+  lv_obj_remove_flag(canvas, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(canvas, SCREEN_WIDTH, SCREEN_HEIGHT);
+  lv_obj_add_event_cb(canvas, cover_all, LV_EVENT_COVER_CHECK | LV_EVENT_PREPROCESS, NULL);
+  lv_obj_add_event_cb(canvas, paint_cover, LV_EVENT_DRAW_MAIN, NULL);
+  lv_obj_add_flag(canvas, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void cover_all(lv_event_t *event) {
+  lv_event_set_cover_res(event, LV_COVER_RES_COVER);
+  lv_event_stop_processing(event);
+}
+
+static void paint_cover(lv_event_t *event) {
+  if (!spec) return;
+  const lv_layer_t *target_layer = lv_event_get_layer(event);
+  const lv_area_t *clip = &target_layer->_clip_area;
+  const struct cover_canvas target = {
+    .pixels = (uint32_t *)(void *)target_layer->draw_buf->data,
+    .row_pixels = (int)(target_layer->draw_buf->header.stride / sizeof(uint32_t)),
+    .left = target_layer->buf_area.x1, .top = target_layer->buf_area.y1,
+    .clip = {clip->x1, clip->y1, clip->x2 + 1, clip->y2 + 1},
+  };
+  const int rows = target.clip.bottom - target.clip.top;
+  cover_crew_run(paint_part, &target, (rows + PART_ROWS - 1) / PART_ROWS);
+}
+
+static void paint_part(const void *context, int part) {
+  struct cover_canvas target = *(const struct cover_canvas *)context;
+  const int bottom = target.clip.bottom;
+  target.clip.top += part * PART_ROWS;
+  target.clip.bottom = target.clip.top + PART_ROWS < bottom ? target.clip.top + PART_ROWS : bottom;
+  cover_paint_plate(&target, &plate);
+  if (spec->hero_in_front) paint_title(&target);
+  paint_hero_and_sprites(&target);
+  if (!spec->hero_in_front) paint_title(&target);
+}
+
+static void paint_hero_and_sprites(const struct cover_canvas *target) {
+  const struct cover_tint scrim = {COVER_SCRIM_COLOUR, COVER_SCRIM_SHARE,
+    ui_game_cover_scrim_top(SCREEN_HEIGHT, scale), SCREEN_HEIGHT};
+  paint_item(target, &hero, &scrim);
+  for (int i = 0; i < spec->sprite_count; i++) paint_item(target, &sprites[i], &scrim);
+}
+
+static void paint_title(const struct cover_canvas *target) {
+  const struct cover_tint flash = {0xffffff, logo.flash, 0, 0};
+  paint_item(target, &logo, &flash);
+  if (shine_shown) {
+    cover_paint_shine(target, logo.image, &band, logo.home_x, logo.home_y, shine_left);
+  }
+  paint_item(target, &burst, NULL);
+}
+
+static void paint_item(const struct cover_canvas *target, const struct cover_item *item,
+  const struct cover_tint *tint) {
+  if (item->opa) {
+    cover_paint_picture(target, item->image, item->place, item->opa, tint);
+  }
 }
 
 static void build_plain(void) {
@@ -232,19 +293,6 @@ static lv_font_t *plain_title_font(void) {
     plain_font = lv_tiny_ttf_create_data(figtree_extrabold, figtree_extrabold_size, PLAIN_TITLE_PX);
   }
   return plain_font;
-}
-
-static void build_scrim(void) {
-  lv_obj_t *scrim = lv_obj_create(layer);
-  lv_obj_remove_style_all(scrim);
-  lv_obj_set_size(scrim, SCREEN_WIDTH, SCRIM_HEIGHT);
-  lv_obj_align(scrim, LV_ALIGN_BOTTOM_MID, 0, 0);
-  lv_obj_set_style_bg_color(scrim, lv_color_hex(COLOUR_BG), 0);
-  lv_obj_set_style_bg_grad_color(scrim, lv_color_hex(COLOUR_BG), 0);
-  lv_obj_set_style_bg_grad_dir(scrim, LV_GRAD_DIR_VER, 0);
-  lv_obj_set_style_bg_main_opa(scrim, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_bg_grad_opa(scrim, SCRIM_OPA, 0);
-  lv_obj_set_style_bg_opa(scrim, LV_OPA_COVER, 0);
 }
 
 static void build_prompt(void) {
@@ -306,95 +354,33 @@ static void set_prompt_opa(void *unused, int32_t opa) {
 }
 
 static void describe_cover(const struct ui_game_cover *cover) {
-  ui_describe_xrgb(&plate_image, cover->plate.pixels, cover->plate.width, cover->plate.height);
-  for (int i = 0; i < spec->image_count; i++) {
-    const struct ui_cover_picture *picture = &cover->images[i];
-    ui_describe_argb(&images[i], picture->pixels, picture->width, picture->height);
-  }
-  ui_describe_argb(&band_image, cover->band.pixels, cover->band.width, cover->band.height);
-  const struct ui_cover_picture *logo_picture = &cover->images[COVER_LOGO_IMAGE];
-  describe_mask(cover->logo_mask, logo_picture->width, logo_picture->height);
+  plate = image_of(&cover->plate);
+  band = image_of(&cover->band);
+  for (int i = 0; i <= spec->image_count; i++) images[i] = image_of(&cover->images[i]);
 }
 
-static void describe_mask(const uint8_t *alpha, int width, int height) {
-  memset(&mask_image, 0, sizeof mask_image);
-  mask_image.header.magic = LV_IMAGE_HEADER_MAGIC;
-  mask_image.header.cf = LV_COLOR_FORMAT_A8;
-  mask_image.header.w = (uint32_t)width;
-  mask_image.header.h = (uint32_t)height;
-  mask_image.header.stride = (uint32_t)width;
-  mask_image.data_size = (uint32_t)(width * height);
-  mask_image.data = alpha;
+static struct cover_image image_of(const struct ui_cover_picture *picture) {
+  return (struct cover_image){picture->pixels, picture->width, picture->height};
 }
 
-static void add_plate(void) {
-  lv_obj_t *plate = add_image(group, &plate_image);
-  lv_obj_set_pos(plate, 0, 0);
-}
-
-static void add_hero(void) {
-  lv_obj_t *object = add_image(group, &images[COVER_HERO_IMAGE]);
-  hero = place_object(object, scaled((float)spec->hero_x), scaled((float)spec->hero_y));
-}
-
-static void add_logo(void) {
-  const lv_image_dsc_t *image = &images[COVER_LOGO_IMAGE];
-  const int width = (int)image->header.w;
-  const int height = (int)image->header.h;
-  const int x = scaled((float)spec->logo_x);
-  const int y = scaled((float)spec->logo_y);
-  logo_design_width = (int)lroundf((float)width / scale);
-  logo_design_bottom = spec->logo_y + (int)lroundf((float)height / scale);
-  lv_obj_t *object = add_image(group, image);
-  lv_image_set_pivot(object, width / 2, height);
-  lv_obj_set_style_image_recolor(object, lv_color_white(), 0);
-  logo = place_object(object, x, y);
-  logo_scale_x = SCALE_ONE;
-  logo_scale_y = SCALE_ONE;
-  logo_flash = 0;
-  lv_obj_t *mask = lv_obj_create(group);
-  lv_obj_remove_style_all(mask);
-  lv_obj_remove_flag(mask, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(mask, width, height);
-  lv_obj_set_style_bitmap_mask_src(mask, &mask_image, 0);
-  shine = place_object(mask, x, y);
-  lv_obj_add_flag(mask, LV_OBJ_FLAG_HIDDEN);
-  band = place_object(add_image(mask, &band_image), 0, 0);
-}
-
-static void add_burst(void) {
-  const lv_image_dsc_t *image = &images[spec->glint_image];
-  const int width = (int)image->header.w;
-  const int height = (int)image->header.h;
-  const lv_image_dsc_t *logo_image = &images[COVER_LOGO_IMAGE];
-  const int x = logo.home_x + (int)logo_image->header.w / 2 - width / 2;
-  const int y = logo.home_y + (int)logo_image->header.h / 2 - height / 2;
-  lv_obj_t *object = add_image(group, image);
-  lv_image_set_pivot(object, width / 2, height / 2);
-  lv_image_set_scale(object, BURST_SCALE);
-  burst = place_object(object, x, y);
-  lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
-}
-
-static void add_sprites(void) {
+static void place_items(void) {
+  hero = item_at(&images[COVER_HERO_IMAGE], scaled((float)spec->hero_x),
+    scaled((float)spec->hero_y));
+  logo = item_at(&images[COVER_LOGO_IMAGE], scaled((float)spec->logo_x),
+    scaled((float)spec->logo_y));
+  logo_design_width = (int)lroundf((float)logo.image->width / scale);
+  logo_design_bottom = spec->logo_y + (int)lroundf((float)logo.image->height / scale);
+  const struct cover_image *light = &images[spec->image_count];
+  burst = item_at(light, logo.home_x + (logo.image->width - light->width) / 2,
+    logo.home_y + (logo.image->height - light->height) / 2);
   for (int i = 0; i < spec->sprite_count; i++) {
-    lv_obj_t *object = add_image(group, &images[spec->sprites[i].image]);
-    sprites[i] = place_object(object, 0, 0);
-    sprites[i].x = UNSET;
-    lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
+    sprites[i] = item_at(&images[spec->sprites[i].image], 0, 0);
   }
+  shine_shown = 0;
 }
 
-static lv_obj_t *add_image(lv_obj_t *parent, const lv_image_dsc_t *image) {
-  lv_obj_t *object = lv_image_create(parent);
-  lv_obj_remove_flag(object, LV_OBJ_FLAG_CLICKABLE);
-  lv_image_set_src(object, image);
-  return object;
-}
-
-static struct cover_object place_object(lv_obj_t *object, int x, int y) {
-  lv_obj_set_pos(object, x, y);
-  return (struct cover_object){object, x, y, x, y, LV_OPA_COVER};
+static struct cover_item item_at(const struct cover_image *image, int x, int y) {
+  return (struct cover_item){image, x, y, area_at(image, x, y), 0, 0};
 }
 
 static void start_ticking(void) {
@@ -412,15 +398,14 @@ static void tick_cover(void *unused, int32_t value) {
   (void)unused;
   (void)value;
   if (!spec || !cover_on_top()) return;
-  const float seconds = (float)lv_tick_elaps(entrance_at) / 1000.0f;
-  const int looping = seconds >= COVER_ENTRANCE_SECONDS;
-  if (looping && !loop_frame_due()) return;
-  const struct cover_point hero_offset = cover_hero_offset(spec, seconds);
-  if (!looping || lv_tick_elaps(hero_moved_at) >= HERO_DRIFT_MS) pose_hero(seconds, hero_offset);
-  pose_logo(seconds);
-  pose_burst(seconds);
-  pose_shine(seconds);
-  pose_sprites(seconds);
+  const int was_entering = entrance.elapsed_ms < ENTRANCE_MS;
+  run_clock();
+  const int looping = entrance.elapsed_ms >= ENTRANCE_MS;
+  if (was_entering && looping) ui_games_note_stage("ENTERED");
+  if (looping && entrance.elapsed_ms - entrance.drawn_ms < LOOP_FRAME_MS) return;
+  if (entrance.elapsed_ms == entrance.drawn_ms) return;
+  entrance.drawn_ms = entrance.elapsed_ms;
+  pose_cover((float)entrance.elapsed_ms / 1000.0f);
 }
 
 static int cover_on_top(void) {
@@ -429,92 +414,104 @@ static int cover_on_top(void) {
     !ui_updating_showing() && !ui_resolution_confirm_showing() && !ui_pair_showing();
 }
 
-static int loop_frame_due(void) {
-  const int64_t now = ui_clock_ms();
-  if (now < loop_frame_at) return 0;
-  const uint32_t period = SCREEN_WIDTH > UI_DESIGN_WIDTH ? LOOP_FRAME_1080_MS : LOOP_FRAME_MS;
-  loop_frame_at += period;
-  if (now >= loop_frame_at) loop_frame_at = now + period;
-  return 1;
+static void run_clock(void) {
+  const int step_ms = clock_step_ms();
+  entrance.elapsed_ms += step_ms < CLOCK_STEP_LIMIT_MS ? step_ms : CLOCK_STEP_LIMIT_MS;
 }
 
-static void pose_hero(float seconds, struct cover_point offset) {
-  const int x = hero.home_x + scaled(offset.x);
-  const int y = hero.home_y + scaled(offset.y);
-  if (x != hero.x || y != hero.y) hero_moved_at = lv_tick_get();
-  move_object(&hero, x, y);
-  fade_object(&hero, cover_hero_opacity(seconds));
+static int clock_step_ms(void) {
+  const uint32_t tick = lv_tick_get();
+  const uint32_t ticks_ms = tick - entrance.tick;
+  entrance.tick = tick;
+  uint32_t refresh = 0;
+  const int follows = ui_games_refresh(&refresh);
+  const uint32_t refreshes = follows && entrance.refresh_known ? refresh - entrance.refresh : 0;
+  entrance.refresh = refresh;
+  entrance.refresh_known = follows;
+  return (int)(follows ? refreshes * REFRESH_MS : ticks_ms);
+}
+
+static void pose_cover(float seconds) {
+  pose_hero(seconds);
+  pose_logo(seconds);
+  pose_burst(seconds);
+  pose_shine(seconds);
+  pose_sprites(seconds);
+}
+
+static void pose_hero(float seconds) {
+  const struct cover_point offset = cover_hero_offset(spec, seconds);
+  const struct cover_area place = area_at(hero.image, hero.home_x + scaled(offset.x),
+    hero.home_y + scaled(offset.y));
+  show_item(&hero, place, stepped_opa(cover_hero_opacity(seconds)), 0);
 }
 
 static void pose_logo(float seconds) {
   const struct cover_logo_pose pose = cover_logo_pose(logo_design_bottom, seconds);
-  show_object(&logo, pose.shown);
-  move_object(&logo, logo.home_x, logo.home_y - scaled(pose.drop));
-  const int scale_x = (int)lroundf(pose.scale_x * SCALE_ONE);
-  const int scale_y = (int)lroundf(pose.scale_y * SCALE_ONE);
-  if (scale_x != logo_scale_x) lv_image_set_scale_x(logo.object, (uint32_t)scale_x);
-  if (scale_y != logo_scale_y) lv_image_set_scale_y(logo.object, (uint32_t)scale_y);
-  logo_scale_x = scale_x;
-  logo_scale_y = scale_y;
-  const int flash = stepped_opa(pose.flash);
-  if (flash != logo_flash) lv_obj_set_style_image_recolor_opa(logo.object, (lv_opa_t)flash, 0);
-  logo_flash = flash;
+  const int width = (int)lroundf((float)logo.image->width * pose.scale_x);
+  const int height = (int)lroundf((float)logo.image->height * pose.scale_y);
+  const int left = logo.home_x + (logo.image->width - width) / 2;
+  const int bottom = logo.home_y + logo.image->height - scaled(pose.drop);
+  const struct cover_area place = {left, bottom - height, left + width, bottom};
+  show_item(&logo, place, pose.shown ? LV_OPA_COVER : 0, stepped_opa(pose.flash));
 }
 
 static void pose_burst(float seconds) {
-  fade_object(&burst, cover_burst_opacity(seconds));
+  show_item(&burst, burst.place, stepped_opa(cover_burst_opacity(seconds)), 0);
 }
 
 static void pose_shine(float seconds) {
   const float loop_seconds = seconds - COVER_ENTRANCE_SECONDS;
   const int left = scaled(cover_shine_left(logo_design_width, loop_seconds));
-  const int width = (int)band_image.header.w;
-  const int logo_width = (int)images[COVER_LOGO_IMAGE].header.w;
-  const int crossing = loop_seconds >= 0 && left < logo_width && left + width > 0;
-  show_object(&shine, crossing);
-  if (crossing) move_object(&band, left, 0);
+  const int crossing = loop_seconds >= 0 && left < logo.image->width && left + band.width > 0;
+  if (crossing == shine_shown && (!crossing || left == shine_left)) return;
+  if (shine_shown) redraw(shine_area());
+  shine_shown = crossing;
+  shine_left = left;
+  if (shine_shown) redraw(shine_area());
 }
 
 static void pose_sprites(float seconds) {
   const float loop_seconds = seconds - COVER_ENTRANCE_SECONDS;
-  const struct cover_point hero_offset = {(float)(hero.x - hero.home_x) / scale,
-    (float)(hero.y - hero.home_y) / scale};
   for (int i = 0; i < spec->sprite_count; i++) {
     const struct cover_sprite *sprite = &spec->sprites[i];
-    struct cover_object *item = &sprites[i];
-    const float opacity = loop_seconds < 0 ? 0 : cover_sprite_opacity(sprite, loop_seconds);
-    fade_object(item, opacity);
-    if (!item->opa) continue;
-    struct cover_point centre = cover_sprite_centre(sprite, loop_seconds);
-    if (sprite->attached) {
-      centre.x += hero_offset.x;
-      centre.y += hero_offset.y;
-    }
-    const lv_image_dsc_t *image = &images[sprite->image];
-    move_object(item, scaled(centre.x) - (int)image->header.w / 2,
-      scaled(centre.y) - (int)image->header.h / 2);
+    struct cover_item *item = &sprites[i];
+    const int opa = loop_seconds < 0 ? 0 : stepped_opa(cover_sprite_opacity(sprite, loop_seconds));
+    if (!opa && !item->opa) continue;
+    const struct cover_point centre = cover_sprite_centre(sprite, loop_seconds);
+    const int follow_x = sprite->attached ? hero.place.left - hero.home_x : 0;
+    const int follow_y = sprite->attached ? hero.place.top - hero.home_y : 0;
+    const struct cover_area place = area_at(item->image,
+      scaled(centre.x) - item->image->width / 2 + follow_x,
+      scaled(centre.y) - item->image->height / 2 + follow_y);
+    show_item(item, place, opa, 0);
   }
 }
 
-static void move_object(struct cover_object *item, int x, int y) {
-  if (item->x == x && item->y == y) return;
-  item->x = x;
-  item->y = y;
-  lv_obj_set_pos(item->object, x, y);
-}
-
-static void fade_object(struct cover_object *item, float opacity) {
-  const int opa = stepped_opa(opacity);
-  if (opa == item->opa) return;
-  show_object(item, opa > 0);
-  if (opa) lv_obj_set_style_image_opa(item->object, (lv_opa_t)opa, 0);
+static void show_item(struct cover_item *item, struct cover_area place, int opa, int flash) {
+  const int same_look = opa == item->opa && flash == item->flash;
+  if (same_look && !memcmp(&place, &item->place, sizeof place)) return;
+  if (item->opa) redraw(item->place);
+  item->place = place;
   item->opa = opa;
+  item->flash = flash;
+  if (item->opa) redraw(item->place);
 }
 
-static void show_object(struct cover_object *item, int shown) {
-  if (shown == !lv_obj_has_flag(item->object, LV_OBJ_FLAG_HIDDEN)) return;
-  if (shown) lv_obj_remove_flag(item->object, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(item->object, LV_OBJ_FLAG_HIDDEN);
+static struct cover_area shine_area(void) {
+  const struct cover_area light = {logo.home_x + shine_left, logo.home_y,
+    logo.home_x + shine_left + band.width, logo.home_y + band.height};
+  return cover_area_shared(light, area_at(logo.image, logo.home_x, logo.home_y));
+}
+
+static struct cover_area area_at(const struct cover_image *image, int x, int y) {
+  return (struct cover_area){x, y, x + image->width, y + image->height};
+}
+
+static void redraw(struct cover_area area) {
+  if (cover_area_empty(area)) return;
+  const lv_area_t changed = {area.left, area.top, area.right - 1, area.bottom - 1};
+  lv_obj_invalidate_area(canvas, &changed);
 }
 
 static int stepped_opa(float opacity) {
@@ -531,15 +528,8 @@ static int scaled(float design_px) {
 static void forget_cover(void) {
   if (!spec) return;
   spec = NULL;
-  lv_obj_clean(group);
-  lv_image_cache_drop(&plate_image);
-  for (int i = 0; i < UI_COVER_IMAGES; i++) {
-    if (images[i].data) lv_image_cache_drop(&images[i]);
-  }
-  lv_image_cache_drop(&band_image);
-  lv_image_cache_drop(&mask_image);
-  memset(&plate_image, 0, sizeof plate_image);
+  lv_obj_add_flag(canvas, LV_OBJ_FLAG_HIDDEN);
+  plate = (struct cover_image){0};
+  band = (struct cover_image){0};
   memset(images, 0, sizeof images);
-  memset(&band_image, 0, sizeof band_image);
-  memset(&mask_image, 0, sizeof mask_image);
 }

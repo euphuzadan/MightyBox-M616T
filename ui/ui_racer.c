@@ -143,8 +143,11 @@ static void build_speed(lv_obj_t *board);
 static void build_rate(lv_obj_t *board);
 static void build_shift_hint(lv_obj_t *board);
 static void draw_shield(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car);
+static lv_point_precise_t shield_place(const lv_area_t *box, const struct car_look *car,
+  struct racer_shield_point point);
 static void draw_burst(lv_layer_t *layer, const lv_area_t *box);
 static void draw_flames(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car);
+static void draw_smoke(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car);
 static void draw_brake_glow(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car);
 static void show_pill(void);
 static void show_toast(int elapsed_ms);
@@ -162,7 +165,6 @@ static float field_px(float units);
 static float board_width(void);
 static float horizon(void);
 static float road_half(void);
-static float player_tilt(void);
 static uint32_t mix_colour(uint32_t colour, uint32_t toward, lv_opa_t share);
 static float ease_out(float t);
 
@@ -722,7 +724,7 @@ static void draw_player_shadow(lv_layer_t *layer, const lv_area_t *box) {
   const int hidden = shown->blink_ms > 0 && shown->blink_ms / RACER_BLINK_STEP_MS % 2;
   if (hidden || in_gap(0)) return;
   const float side = shown->crash_side < 0 ? -1.0f : 1.0f;
-  const float lean = crashed ? RACER_CRASH_LEAN * side : RACER_LEAN_PER_TILT * player_tilt();
+  const float lean = crashed ? RACER_CRASH_LEAN * side : RACER_LEAN_PER_TILT * shown->tilt;
   draw_bar_shadow(layer, box, board_width() / 2 + mock_px(lean),
     field_px(RACER_HEIGHT) - mock_px(RACER_PLAYER_LIFT), field_px(RACER_CAR_SIZE),
     racer_lift(shown));
@@ -942,7 +944,7 @@ static void draw_traffic(lv_layer_t *layer, const lv_area_t *box, const struct r
 static void draw_player(lv_layer_t *layer, const lv_area_t *box) {
   const int crashed = shown->crash_ms > 0 || shown->over;
   const float side = shown->crash_side < 0 ? -1.0f : 1.0f;
-  const float tilt = crashed ? RACER_CRASH_TILT * side : player_tilt();
+  const float tilt = crashed ? RACER_CRASH_TILT * side : shown->tilt;
   const int dim = shown->blink_ms > 0 && shown->blink_ms / RACER_BLINK_STEP_MS % 2;
   const float lift = racer_lift(shown);
   const float road_bottom = field_px(RACER_HEIGHT) - mock_px(RACER_PLAYER_LIFT);
@@ -950,9 +952,11 @@ static void draw_player(lv_layer_t *layer, const lv_area_t *box) {
   if (dim) return;
   const float landing = (float)shown->landing_ms / RACER_LANDING_MS * RACER_LANDING_SQUASH;
   const struct car_look car = {board_width() / 2, road_bottom - mock_px(RACER_JUMP_LIFT) * lift,
-    width, COLOUR_PRIMARY, mock_px(crashed ? RACER_CRASH_LEAN * side : RACER_LEAN_PER_TILT * tilt),
+    width, shown->shields > 0 && !crashed ? RACER_SHIELD_BODY : COLOUR_PRIMARY,
+    mock_px(crashed ? RACER_CRASH_LEAN * side : RACER_LEAN_PER_TILT * tilt),
     tilt, crashed ? RACER_CRASH_SQUASH : landing, 0, LV_OPA_COVER,
     scene.night ? COLOUR_BRAND_YELLOW : COLOUR_RECORD};
+  if (!crashed && racer_tyres_smoking(shown)) draw_smoke(layer, box, &car);
   if (!crashed) draw_flames(layer, box, &car);
   draw_car(layer, box, &car);
   if (!crashed && racer_braking(shown)) draw_brake_glow(layer, box, &car);
@@ -960,14 +964,34 @@ static void draw_player(lv_layer_t *layer, const lv_area_t *box) {
 }
 
 static void draw_shield(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car) {
-  const int wide = racer_shield_frame(clock_ms) % 2;
-  const float grow = wide ? RACER_SHIELD_WIDE : 1.0f;
-  const float width = car->width * 1.15f * grow;
-  const float height = car->width * 0.72f * grow;
-  const float spot[4] = {car->centre + car->lean - width / 2, car->bottom - height * 0.92f, width,
-    height};
-  outline(layer, box, spot, RACER_SHIELD_COLOUR, (int)lroundf(height / 2),
-    (int)fmaxf(2.0f, mock_px(4)));
+  struct racer_shield_line lines[RACER_SHIELD_LINES];
+  struct racer_shield_spark sparks[RACER_SHIELD_SPARKS];
+  racer_shield_lines(clock_ms, lines);
+  racer_shield_sparks(clock_ms, sparks);
+  lv_draw_line_dsc_t line;
+  lv_draw_line_dsc_init(&line);
+  line.width = (int32_t)fmaxf(2.0f, car->width * RACER_SHIELD_LINE_SHARE);
+  for (int i = 0; i < RACER_SHIELD_LINES; i++) {
+    line.color = lv_color_hex(lines[i].arc ? WHITE : RACER_SHIELD_COLOUR);
+    line.p1 = shield_place(box, car, lines[i].from);
+    line.p2 = shield_place(box, car, lines[i].to);
+    lv_draw_line(layer, &line);
+  }
+  for (int i = 0; i < RACER_SHIELD_SPARKS; i++) {
+    const lv_point_precise_t at = shield_place(box, car, sparks[i].place);
+    const float size = fmaxf(2.0f, sparks[i].size * car->width);
+    const float spot[4] = {(float)(at.x - box->x1) - size / 2, (float)(at.y - box->y1) - size / 2,
+      size, size};
+    fill(layer, box, spot, i % 2 ? WHITE : RACER_SHIELD_COLOUR, 0, LV_OPA_COVER);
+  }
+}
+
+static lv_point_precise_t shield_place(const lv_area_t *box, const struct car_look *car,
+  struct racer_shield_point point) {
+  const float across = point.across * car->width;
+  const float drop = across * tanf(car->tilt * 3.14159265f / 180.0f);
+  return (lv_point_precise_t){(lv_value_precise_t)((float)box->x1 + car->centre + car->lean + across),
+    (lv_value_precise_t)((float)box->y1 + car->bottom - point.up * car->width + drop)};
 }
 
 static void draw_flames(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car) {
@@ -992,6 +1016,18 @@ static void draw_flames(lv_layer_t *layer, const lv_area_t *box, const struct ca
       const lv_opa_t opacity = layers[j].opacity ? layers[j].opacity : car->opacity;
       fill(layer, box, spot, layers[j].colour, (int)lroundf(flame_width / 2), opacity);
     }
+  }
+}
+
+static void draw_smoke(lv_layer_t *layer, const lv_area_t *box, const struct car_look *car) {
+  for (int i = 0; i < 2 * RACER_SMOKE_PUFFS; i++) {
+    const float side = i % 2 ? 1.0f : -1.0f;
+    const int offset = i / 2 * RACER_SMOKE_MS / RACER_SMOKE_PUFFS;
+    const float age = (float)((clock_ms + offset) % RACER_SMOKE_MS) / RACER_SMOKE_MS;
+    const float size = car->width * (0.1f + 0.16f * age);
+    const float x = car->centre + side * car->width * (0.4f + 0.25f * age);
+    const float puff[4] = {x - size / 2, car->bottom - size * 0.8f, size, size};
+    fill(layer, box, puff, RACER_SMOKE_COLOUR, (int)lroundf(size / 2), RACER_SMOKE_OPA);
   }
 }
 
@@ -1293,13 +1329,6 @@ static float horizon(void) {
 
 static float road_half(void) {
   return field_px(RACER_ROAD_HALF);
-}
-
-static float player_tilt(void) {
-  const float steer = !shown->sliding ? 0.0f : shown->target < shown->x ? -RACER_STEER_TILT
-    : RACER_STEER_TILT;
-  const float tilt = shown->curve * RACER_TILT_PER_CURVE + steer;
-  return fmaxf(-RACER_MOST_TILT, fminf(RACER_MOST_TILT, tilt));
 }
 
 static uint32_t mix_colour(uint32_t colour, uint32_t toward, lv_opa_t share) {

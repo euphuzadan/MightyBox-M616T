@@ -4,6 +4,7 @@
 #define UPDATE_RESUME_STANDBY_FILE "data/standby.resume"
 #define HOME_DIRECTORY "home"
 #define DATA_DIRECTORY "data"
+#define CLOCK_SYNCED_FILE "data/clock-synced"
 #include "updates.c"
 #include "update_standby.c"
 
@@ -33,6 +34,9 @@ static void test_stopped_script_keeps_the_installing_state(void);
 static void test_failed_install_is_reported(void);
 static void test_other_restart_in_standby_keeps_the_marker(void);
 static void test_own_version_name_gets_the_next_release(void);
+static void test_own_version_name_waits_for_a_yes(void);
+static void test_other_source_is_named(void);
+static void test_kit_key_never_opens_updates(void);
 static void run_alone(void (*test)(void));
 static void begin(int standing_by, const char *script);
 static void set_standing(int standing_by);
@@ -61,6 +65,9 @@ int main(void) {
   run_alone(test_failed_install_is_reported);
   run_alone(test_other_restart_in_standby_keeps_the_marker);
   run_alone(test_own_version_name_gets_the_next_release);
+  run_alone(test_own_version_name_waits_for_a_yes);
+  run_alone(test_other_source_is_named);
+  run_alone(test_kit_key_never_opens_updates);
   if (failures) return 1;
   printf("update_standby_test: all passed\n");
   return 0;
@@ -75,6 +82,50 @@ static void test_own_version_name_gets_the_next_release(void) {
   expect(!newer_and_wanted("1.0.14"), "own version name: a failed release is not offered again");
   snprintf(status.current, sizeof status.current, "1.0.15");
   expect(!newer_and_wanted("1.0.13"), "a downgrade is refused");
+}
+
+static void test_own_version_name_waits_for_a_yes(void) {
+  begin(1, "exit 0\n");
+  put(CLOCK_SYNCED_FILE, "1\n");
+  status.automatic = 1;
+  status.phase = UPDATE_PHASE_READY;
+  status.ready_since = 1;
+  snprintf(status.current, sizeof status.current, "1.0.14");
+  expect(install_wanted(), "release: installs by itself");
+  expect(updates_prompt_due(), "release: the reminder shows");
+  snprintf(status.current, sizeof status.current, "1.0.14-custom");
+  expect(!install_wanted(), "own version name: nothing installs by itself");
+  expect(!updates_prompt_due(), "own version name: no reminder");
+  updates_install_now();
+  expect(install_wanted(), "own version name: Install now installs");
+}
+
+static void test_kit_key_never_opens_updates(void) {
+  uint8_t key[ED25519_PUBLIC_KEY_BYTES];
+  begin(0, "exit 0\n");
+  put(CLOCK_SYNCED_FILE, "1\n");
+  expect(updates_read_kit_key(key), "no key at all: kits stay off");
+  put(KIT_KEY_FILE, "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n");
+  expect(!updates_read_kit_key(key) && key[1] == 0x11, "kit key: opens the kits");
+  expect(check() == UPDATE_RESULT_NO_KEY, "kit key: no updates");
+  put(PUBLIC_KEY_FILE, "ff112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n");
+  expect(!updates_read_kit_key(key) && key[0] == 0xff, "update key: opens the kits first");
+}
+
+static void test_other_source_is_named(void) {
+  char name[UPDATE_SOURCE_TEXT];
+  begin(0, "exit 0\n");
+  name_other_source(name, sizeof name);
+  expect(!name[0], "no source file: no name");
+  put(SOURCE_FILE, DEFAULT_SOURCE "/\n");
+  name_other_source(name, sizeof name);
+  expect(!name[0], "our own source: no name");
+  put(SOURCE_FILE, "https://github.com/example/freetvbox/releases\n");
+  name_other_source(name, sizeof name);
+  expect(!strcmp(name, "github.com/example/freetvbox"), "another source: its address");
+  put(SOURCE_FILE, "not an address\n");
+  name_other_source(name, sizeof name);
+  expect(!name[0], "a damaged source: no name");
 }
 
 static void test_update_in_standby_keeps_the_marker(void) {

@@ -92,6 +92,8 @@ set -- \
   /views/scheduled-view.js web-app/web/views/scheduled-view.js \
   /stores/favourites.js web-app/web/stores/favourites.js \
   /stores/on-now.js web-app/web/stores/on-now.js \
+  /stores/channel-scan.js web-app/web/stores/channel-scan.js \
+  /views/empty-words.js web-app/web/views/empty-words.js \
   /views/on-now-view.js web-app/web/views/on-now-view.js \
   /views/guide-view.js web-app/web/views/guide-view.js \
   /stores/settings.js web-app/web/stores/settings.js \
@@ -105,6 +107,8 @@ set -- \
   /agent-setups.js web-app/web/agent-setups.js \
   /views/developer-view.js web-app/web/views/developer-view.js \
   /views/index-row.js web-app/web/views/index-row.js \
+  /no-channels.js web-app/web/no-channels.js \
+  /scan-words.js web-app/web/scan-words.js \
   /streams.js web-app/web/streams.js \
   /views/streams-view.js web-app/web/views/streams-view.js \
   /views/status-checks-view.js web-app/web/views/status-checks-view.js \

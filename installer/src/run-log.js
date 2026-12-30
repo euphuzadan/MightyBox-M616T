@@ -142,7 +142,13 @@ export const withRunLog = ({ui, runLog}) => {
     runLog.write(`after the SSH stop: ${ownName(answer) ?? 'no answer'}`)
     return answer
   })
-  return {...ui, step, confirm, ask, choose, note, ...(chooseAfterStop && {chooseAfterStop})}
+  const chooseWithoutSignal = ui.chooseWithoutSignal && (async (page) => {
+    const answer = await ui.chooseWithoutSignal(page)
+    runLog.write(`with no TV signal: ${ownName(answer) ?? 'no answer'}`)
+    return answer
+  })
+  return {...ui, step, confirm, ask, choose, note, ...(chooseAfterStop && {chooseAfterStop}),
+    ...(chooseWithoutSignal && {chooseWithoutSignal})}
 }
 
 export const finishAtExit = ({runLog, processEvents = process}) => {

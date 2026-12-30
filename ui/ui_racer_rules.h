@@ -98,6 +98,19 @@
 #define RACER_ENGINE_BRAKE_LOAD 0.1f
 #define RACER_SQUEAL_HELD 0.2f
 #define RACER_SQUEAL_SPAN 0.3f
+#define RACER_SQUEAL_BEND 0.35f
+#define RACER_SQUEAL_WARNING 0.5f
+#define RACER_SLIP_LOAD 1.05f
+#define RACER_FIRST_SLIP_MS 1800
+#define RACER_NEXT_SLIP_MS 1400
+#define RACER_SLIP_MS 1000
+#define RACER_GRIP_FIRST 1.05f
+#define RACER_GRIP 0.8f
+#define RACER_PUSH_SLIDE_MS 240
+#define RACER_TILT_PER_CURVE 250.0f
+#define RACER_BEND_TILT 3.0f
+#define RACER_STEER_TILT 3.0f
+#define RACER_MOST_TILT 4.0f
 #define RACER_SHIFT_LIMIT_MS 30000
 
 enum racer_kind { RACER_EMPTY, RACER_BLUE_CAR, RACER_ORANGE_CAR, RACER_CHIP };
@@ -127,6 +140,7 @@ enum racer_event {
   RACER_SHIELD_TAKEN = 1 << 15,
   RACER_SHIELD_BREAK = 1 << 16,
   RACER_LIFE_TAKEN = 1 << 17,
+  RACER_PUSHED = 1 << 18,
 };
 
 enum racer_shift_key { RACER_KEY_DOWN = -1, RACER_KEY_NONE, RACER_KEY_UP };
@@ -225,6 +239,10 @@ struct racer_game {
   int rumble_ms;
   int landing_ms;
   int steady_ms;
+  int slip_ms;
+  int pushed;
+  int bend_settled;
+  float tilt;
   int air;
   int on_patch;
   int last_points;
@@ -311,6 +329,10 @@ const struct racer_jump *racer_gap_due(const struct racer_game *game);
 float racer_lift(const struct racer_game *game);
 int racer_prize_at(const struct racer_item *item, int chip);
 int racer_air_prize_at(const struct racer_jump *jump, int chip);
+float racer_bend_load(const struct racer_game *game);
+float racer_grip_load(const struct racer_game *game);
+int racer_warning_ms(int stage);
+int racer_tyres_smoking(const struct racer_game *game);
 float racer_crash_share(const struct racer_game *game);
 
 #endif

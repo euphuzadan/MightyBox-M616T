@@ -49,7 +49,9 @@ These are in Settings › Power and remote › Power:
 
 If the box turns itself off during a long movie marathon, set Standby after no use to Off. You can also start the sleep timer with Red ● while you're watching live TV.
 
-If you'd rather keep the TV and the box separate, turn off both TV power and Standby with the TV.
+If you'd rather keep the TV and the box separate, turn off TV power, Standby with the TV and Use the TV remote. With all three off, the box sends nothing to the TV, the amplifier or other players over HDMI-CEC.
+
+When the box goes to standby by itself, it leaves the TV on if the TV shows another input.
 
 ## Troubleshooting
 

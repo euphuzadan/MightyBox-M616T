@@ -21,7 +21,7 @@ struct racer_piece {
 };
 
 enum racer_grit { RACER_GRIT_SAND, RACER_GRIT_SPRAY, RACER_GRIT_DIRT, RACER_GRIT_GRAVEL,
-  RACER_GRIT_SNOW, RACER_GRITS };
+  RACER_GRIT_SNOW, RACER_GRIT_SMOKE, RACER_GRITS };
 
 struct racer_grit_colours {
   uint32_t dust;

@@ -3,13 +3,12 @@
 
 #define ROW_COUNT 2
 #define CANCEL_ROW 0
-#define TITLE_ROW_HEIGHT ui_px(60)
+#define TITLE_ROW_HEIGHT LIST_ROW_HEIGHT
 #define TEXT_X ui_px(4)
-#define TEXT_Y ui_px(72)
+#define TEXT_Y LIST_ROW_STEP
 #define TEXT_WIDTH ui_px(720)
-#define TEXT_TO_ROWS ui_px(76)
-#define ROW_STEP ui_px(68)
-#define ROW_TALL ui_px(60)
+#define TEXT_TO_ROWS ui_px(8)
+#define ROW_TALL LIST_ROW_HEIGHT
 #define ROW_WIDE (CONTENT_WIDTH - ui_px(8))
 #define ROW_PAD ui_px(24)
 #define OPTICAL_LIFT ui_px(-1)
@@ -111,9 +110,10 @@ static void render(void) {
   lv_label_set_text(title_label, question->title);
   ui_set_wrapped_text(detail_label, question->detail);
   lv_obj_update_layout(detail_label);
-  const int first_row_y = TEXT_Y + lv_obj_get_height(detail_label) + TEXT_TO_ROWS;
+  const int text_bottom = TEXT_Y + lv_obj_get_height(detail_label) + TEXT_TO_ROWS;
+  const int first_place = (text_bottom + LIST_ROW_STEP - 1) / LIST_ROW_STEP;
   for (int i = 0; i < ROW_COUNT; i++) {
-    lv_obj_set_y(rows[i], first_row_y + i * ROW_STEP);
+    lv_obj_set_y(rows[i], (first_place + i) * LIST_ROW_STEP);
     lv_label_set_text(lv_obj_get_child(rows[i], 0), question->rows[i] ? question->rows[i] : "");
     lv_obj_set_flag(rows[i], LV_OBJ_FLAG_HIDDEN, !question->rows[i]);
     style_row(rows[i], lit && i == row, i ? COLOUR_RECORD : COLOUR_TEXT_1);

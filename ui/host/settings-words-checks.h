@@ -82,7 +82,7 @@ static void check_updates_row(lv_display_t *display, const char *directory) {
       .last_check = fresh}},
     {"no-clock", "Couldn't check", {.automatic = 1, .note = UI_UPDATE_NOTE_NO_CLOCK,
       .last_check = old}},
-    {"no-key", "Couldn't check", {.automatic = 1, .note = UI_UPDATE_NOTE_NO_KEY}},
+    {"no-key", "Not available", {.automatic = 1, .note = UI_UPDATE_NOTE_NO_KEY}},
     {"rejected", "Update failed", {.automatic = 1, .note = UI_UPDATE_NOTE_REJECTED,
       .last_check = fresh}},
     {"disk", "Update failed", {.automatic = 1, .note = UI_UPDATE_NOTE_DISK, .last_check = fresh}},

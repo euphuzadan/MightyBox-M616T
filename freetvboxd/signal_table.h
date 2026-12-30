@@ -10,6 +10,7 @@ struct signal_minute {
   int64_t minute;
   unsigned errors;
   int damaged;
+  int bursts;
 };
 
 struct signal_reading {
@@ -20,6 +21,7 @@ struct signal_reading {
   int64_t minute_began_ms;
   unsigned minute_errors;
   int minute_damaged;
+  int64_t burst_began_ms;
   struct signal_minute minutes[SIGNAL_TABLE_MINUTES];
 };
 
@@ -33,6 +35,7 @@ struct signal_channel {
   int number;
   int radio;
   char name[UI_TEXT];
+  char uuid[40];
 };
 
 void signal_table_note_reading(struct signal_table *table, uint32_t frequency_hz, int locked,

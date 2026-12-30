@@ -5,6 +5,7 @@
 #include "signal_table.h"
 
 #define MINUTE_MS 60000
+#define BURST_MS 1000
 
 static struct signal_reading *reading_for(struct signal_table *table, uint32_t frequency_hz);
 static struct signal_reading *oldest_reading(struct signal_table *table);
@@ -97,8 +98,13 @@ static struct signal_minute *count_errors(struct signal_reading *reading, unsign
   int64_t now_ms) {
   const int64_t minute = now_ms / MINUTE_MS;
   struct signal_minute *slot = &reading->minutes[minute % SIGNAL_TABLE_MINUTES];
-  if (slot->minute != minute) *slot = (struct signal_minute){minute, 0, 0};
+  if (slot->minute != minute) *slot = (struct signal_minute){.minute = minute};
   slot->errors += errors;
+  const int64_t began = reading->burst_began_ms;
+  if (!began || now_ms - began >= BURST_MS) {
+    reading->burst_began_ms = now_ms;
+    slot->bursts++;
+  }
   return slot;
 }
 
@@ -132,11 +138,13 @@ static void count_last_hour(const struct signal_reading *reading, int64_t now_ms
   const int64_t minute = now_ms / MINUTE_MS;
   group->errors = 0;
   group->damaged_minutes = 0;
+  group->bursts = 0;
   for (int i = 0; i < SIGNAL_TABLE_MINUTES; i++) {
     const struct signal_minute *slot = &reading->minutes[i];
     if (minute - slot->minute >= SIGNAL_TABLE_MINUTES) continue;
     group->errors += (int)slot->errors;
     group->damaged_minutes += slot->damaged;
+    group->bursts += slot->bursts;
   }
 }
 

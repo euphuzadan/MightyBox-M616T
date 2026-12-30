@@ -5,12 +5,14 @@ export const DETAILS_HINT = 'Run the command again with --details to see each st
 
 export const withStepNames = ({ui, plan = installPlan, now = Date.now}) => {
   const state = {index: -1, isOpen: false, startedAt: 0}
+  const skipped = new Set()
   const isQuiet = () => state.index > 0
 
   const close = (mark) => {
     if (!state.isOpen) return
     state.isOpen = false
     const seconds = Math.round((now() - state.startedAt) / 1000)
+    if (skipped.has(state.index)) return ui.line(`- ${plan.phases[state.index]} (skipped)`)
     ui.line(`${mark} ${plan.phases[state.index]}${seconds > 2 ? ` (${durationWords(seconds)})` : ''}`)
   }
 
@@ -46,7 +48,7 @@ export const withStepNames = ({ui, plan = installPlan, now = Date.now}) => {
 
   return {...ui, step, title: say('title'), info: say('info'), table: say('table'),
     line: say('line'), ask: asked('ask'), confirm: asked('confirm'), choose: asked('choose'),
-    finish: () => close('✓')}
+    skipPhase: (index) => skipped.add(index), finish: () => close('✓')}
 }
 
 const durationWords = (seconds) => {

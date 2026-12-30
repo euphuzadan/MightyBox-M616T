@@ -1,7 +1,7 @@
 #include <math.h>
 #include "ui_internal.h"
 
-#define STEP_MS 20
+#define STEP_MS 10
 #define BOB_REST_MS 300
 #define BOB_LIFT_MS (BRAND_CHIP_POP_MS - BRAND_CHIP_GROW_MS)
 #define BOB_PERIOD_MS (BOB_REST_MS + BOB_LIFT_MS)
@@ -9,26 +9,33 @@
 #define POP_IN_DONE_MS (ROW_LAG_MS + BRAND_CHIP_POP_MS)
 #define POP_OUT_MS (ROW_LAG_MS + BRAND_CHIP_GROW_MS)
 
+enum phase { PHASE_UNDRAWN, PHASE_DRAWN, PHASE_SHOWN, PHASE_BLANK, PHASE_CHIPS };
+
 static lv_obj_t *cover;
 static lv_obj_t *chips[BRAND_CHIP_COUNT];
 static lv_timer_t *step_timer;
 static struct ui_brand_chips shape;
-static int (*load_done)(void);
-static void (*cover_ended)(void);
+static struct ui_game_load load;
+static enum phase phase;
 static uint32_t started_at;
 static int pop_out_at_ms;
 
+static void note_drawn(lv_event_t *event);
 static void step(lv_timer_t *timer);
+static void step_blank(void);
+static void start_chips(void);
+static int done(void);
+static void end(void);
+static void move_chips(void);
 static int row_at_rest(int elapsed_ms);
 static struct ui_chip_pop chip_pose(int chip, int elapsed_ms);
 static struct ui_chip_pop bob_pose(int local_ms);
 static struct ui_chip_pop pop_out_pose(int chip, int elapsed_ms);
 static void draw_chip(int chip, struct ui_chip_pop pose);
 
-void ui_game_load_show(int (*done)(void), void (*ended)(void)) {
+void ui_game_load_show(const struct ui_game_load *wanted) {
   ui_game_load_drop();
-  load_done = done;
-  cover_ended = ended;
+  load = *wanted;
   shape = ui_intro_chips();
   cover = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(cover);
@@ -43,8 +50,13 @@ void ui_game_load_show(int (*done)(void), void (*ended)(void)) {
     lv_obj_set_style_bg_opa(chips[i], LV_OPA_COVER, 0);
     draw_chip(i, ui_intro_chip_pop(0));
   }
-  started_at = lv_tick_get();
   pop_out_at_ms = -1;
+  phase = PHASE_UNDRAWN;
+  if (load.painted || load.blank_ms) {
+    lv_obj_add_event_cb(cover, note_drawn, LV_EVENT_DRAW_POST, NULL);
+  } else {
+    start_chips();
+  }
   step_timer = lv_timer_create(step, STEP_MS, NULL);
 }
 
@@ -53,8 +65,11 @@ void ui_game_load_drop(void) {
   step_timer = NULL;
   if (cover) lv_obj_delete(cover);
   cover = NULL;
-  load_done = NULL;
-  cover_ended = NULL;
+  load = (struct ui_game_load){0};
+}
+
+void ui_game_load_end_if_blank(void) {
+  if (cover && phase != PHASE_CHIPS) end();
 }
 
 int ui_game_load_showing(void) {
@@ -70,17 +85,54 @@ int ui_game_load_chips_shown(void) {
   return shown;
 }
 
+static void note_drawn(lv_event_t *event) {
+  (void)event;
+  if (phase == PHASE_UNDRAWN) phase = PHASE_DRAWN;
+}
+
 static void step(lv_timer_t *timer) {
   (void)timer;
+  if (phase == PHASE_CHIPS) move_chips();
+  else if (phase != PHASE_UNDRAWN) step_blank();
+}
+
+static void step_blank(void) {
+  if (phase == PHASE_DRAWN) {
+    phase = PHASE_SHOWN;
+    return;
+  }
+  if (phase == PHASE_SHOWN) {
+    phase = PHASE_BLANK;
+    if (load.painted) load.painted();
+    started_at = lv_tick_get();
+    return;
+  }
+  if (done()) end();
+  else if ((int)lv_tick_elaps(started_at) >= load.blank_ms) start_chips();
+}
+
+static void start_chips(void) {
+  phase = PHASE_CHIPS;
+  started_at = lv_tick_get();
+  if (load.chips_started) load.chips_started();
+}
+
+static int done(void) {
+  return load.done && load.done();
+}
+
+static void end(void) {
+  void (*ended)(void) = load.ended;
+  ui_game_load_drop();
+  if (ended) ended();
+}
+
+static void move_chips(void) {
   const int elapsed_ms = (int)lv_tick_elaps(started_at);
   const int popping_out = pop_out_at_ms >= 0;
-  if (!popping_out && row_at_rest(elapsed_ms) && load_done && load_done()) {
-    pop_out_at_ms = elapsed_ms;
-  }
+  if (!popping_out && row_at_rest(elapsed_ms) && done()) pop_out_at_ms = elapsed_ms;
   if (pop_out_at_ms >= 0 && elapsed_ms - pop_out_at_ms >= POP_OUT_MS) {
-    void (*ended)(void) = cover_ended;
-    ui_game_load_drop();
-    if (ended) ended();
+    end();
     return;
   }
   for (int i = 0; i < BRAND_CHIP_COUNT; i++) {

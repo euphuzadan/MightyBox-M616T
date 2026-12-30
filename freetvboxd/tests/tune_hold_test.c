@@ -132,8 +132,8 @@ int tuner_layout_is_lost(void) {
   tuned_ms = clock_ms;
   return 1;
 }
-int lock_search_run(const struct lock_search_hooks *hooks, void *tuner) {
-  return (void)hooks, (void)tuner, 0;
+enum lock_search_result lock_search_run(const struct lock_search_hooks *hooks, void *tuner) {
+  return (void)hooks, (void)tuner, LOCK_SEARCH_NOTHING;
 }
 uint32_t tuner_layout_bus(const uint32_t *module) { return (void)module, 0; }
 uint32_t tuner_layout_demodulator(const uint32_t *module) { return (void)module, 0; }

@@ -136,6 +136,20 @@ int bt_keymap_report(struct bt_key_state *state, const uint8_t *report, size_t l
   return used;
 }
 
+int bt_keymap_release_all(struct bt_key_state *state, struct bt_key_change *changes, int limit) {
+  int used = 0;
+  for (int i = 0; i < BT_CONSUMER_SLOTS; i++) {
+    const uint16_t usage = state->consumer[i];
+    if (usage) used = add_change(changes, used, limit, BT_USAGE_PAGE_CONSUMER, usage, 0);
+  }
+  for (int i = 0; i < BT_KEYBOARD_SLOTS; i++) {
+    const uint8_t usage = state->keyboard[i];
+    if (usage) used = add_change(changes, used, limit, BT_USAGE_PAGE_KEYBOARD, usage, 0);
+  }
+  memset(state, 0, sizeof *state);
+  return used;
+}
+
 enum ui_key bt_keymap_key(uint16_t page, uint16_t usage) {
   for (size_t i = 0; i < USAGE_KEY_COUNT; i++) {
     if (usage_keys[i].page == page && usage_keys[i].usage == usage) return usage_keys[i].key;

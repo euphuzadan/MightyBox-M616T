@@ -37,6 +37,7 @@ static const void *tennis_state(void);
 static int start_golf(const struct board_start *start);
 static void restart_golf(uint32_t seed, int best);
 static unsigned key_golf(uint32_t key);
+static float golf_step_of(uint32_t code);
 static const void *golf_state(void);
 static int start_snake(const struct board_start *start);
 static void restart_snake(uint32_t seed, int best);
@@ -46,8 +47,6 @@ static int start_bricks(const struct board_start *start);
 static void restart_bricks(uint32_t seed, int best);
 static unsigned key_bricks(uint32_t key);
 static const void *bricks_state(void);
-
-static struct golf_turn golf_turn;
 
 static const struct board_game games[] = {
   {"runner", "game:runner-sprites", sizeof(struct runner_game), start_runner, restart_runner,
@@ -59,8 +58,9 @@ static const struct board_game games[] = {
   {"tennis", "game:tennis-sprites", sizeof(struct tennis_board_state), start_tennis,
     restart_tennis, key_tennis, tennis_board_let_go, tennis_board_advance, tennis_board_draw,
     tennis_state, tennis_board_has_art, tennis_board_stop, tennis_board_next_match},
-  {"golf", "game:golf-sprites", sizeof(struct golf_game), start_golf, restart_golf, key_golf, NULL,
-    golf_board_advance, golf_board_draw, golf_state, golf_board_has_art, golf_board_stop, NULL},
+  {"golf", "game:golf-sprites", sizeof(struct golf_game), start_golf, restart_golf, key_golf,
+    golf_board_end_turn, golf_board_advance, golf_board_draw, golf_state, golf_board_has_art,
+    golf_board_stop, NULL},
   {"snake", "game:snake-sprites", sizeof(struct snake_game), start_snake, restart_snake,
     key_snake, NULL, snake_board_advance, snake_board_draw, snake_state, snake_board_has_art,
     snake_board_stop, NULL},
@@ -190,19 +190,22 @@ static unsigned key_golf(uint32_t key) {
     golf_board_voice_skipped();
     return 0;
   }
-  const int direction = code == GAME_BOARD_KEY_LEFT ? -1 : code == GAME_BOARD_KEY_RIGHT;
-  if (key & GAME_BOARD_KEY_RELEASED) {
-    golf_turn_release(&golf_turn, direction);
+  const float step = golf_step_of(code);
+  if (step) {
+    if (key & GAME_BOARD_KEY_RELEASED) golf_board_release_turn(step);
+    else if (key & GAME_BOARD_KEY_HELD) golf_board_hold_turn(step);
+    else golf_board_press_turn(step);
     return 0;
   }
-  if (direction) {
-    golf_board_aim(golf_turn_press(&golf_turn, direction,
-      (key & GAME_BOARD_KEY_SENDS_RELEASE) != 0, golf_board_game()->clock_ms));
-  }
-  if (code == GAME_BOARD_KEY_UP || code == GAME_BOARD_KEY_DOWN) {
-    golf_board_aim(code == GAME_BOARD_KEY_UP ? -GOLF_AIM_FINE_STEP : GOLF_AIM_FINE_STEP);
-  }
-  return code == GAME_BOARD_KEY_OK ? golf_board_press() : 0;
+  const int pressed = !(key & (GAME_BOARD_KEY_RELEASED | GAME_BOARD_KEY_HELD));
+  return pressed && code == GAME_BOARD_KEY_OK ? golf_board_press() : 0;
+}
+
+static float golf_step_of(uint32_t code) {
+  if (code == GAME_BOARD_KEY_LEFT) return -GOLF_AIM_STEP;
+  if (code == GAME_BOARD_KEY_RIGHT) return GOLF_AIM_STEP;
+  if (code == GAME_BOARD_KEY_UP) return -GOLF_AIM_FINE_STEP;
+  return code == GAME_BOARD_KEY_DOWN ? GOLF_AIM_FINE_STEP : 0;
 }
 
 static const void *golf_state(void) {

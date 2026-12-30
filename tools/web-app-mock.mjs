@@ -344,6 +344,8 @@ const movePriority = (params) => {
   return {moved: true}
 }
 
+let channelScan = {stage: 'idle', frequencies_checked: 0, frequencies_total: 0, muxes_scanned: 0,
+  muxes_total: 0}
 const shownChannels = () => (process.env.MOCK_CHANNELS === 'none' ? [] : channels)
 
 const gridOf = (entries) => ({entries, total: entries.length, totalCount: entries.length})
@@ -761,7 +763,7 @@ const mockSettings = {
   ad_break_detection: true, skip_ad_breaks: false, play_next_episode: true,
   screensaver: true, screensaver_minutes: 10, screensaver_corner_goals: 'sometimes',
   menu_sounds: true, network_symbol_always: true, surround_sound: 'automatic',
-  four_three: 'bars', hide_scroll_bars: true,
+  four_three: 'bars', pip_focus_border: true, hide_scroll_bars: true,
   radio_move: 'every_minute', radio_dim: '5_minutes', radio_black: '15_minutes',
   radio_menu: true, kids_intro: true, kids_intro_music: true, scroll_bar_inset: 0,
   games_menu: true, games_free_play: true, game_fill_screen: false, game_background_effects: true,
@@ -1243,6 +1245,12 @@ const controlRoute = async (request, response, url) => {
   if (url.pathname === '/mock/fail-restart') {
     failures.restart = url.searchParams.get('on') === '1'
     return send(response, failures)
+  }
+  if (url.pathname === '/channels/scan') return send(response, channelScan)
+  if (url.pathname === '/mock/channel-scan') {
+    channelScan = Object.fromEntries([...url.searchParams].map(([name, value]) => [name,
+      name === 'stage' ? value : Number(value)]))
+    return send(response, channelScan)
   }
   if (url.pathname === '/restart' && failures.restart) {
     return sendStatus(response, 503, {error: 'Freetvbox could not restart'})

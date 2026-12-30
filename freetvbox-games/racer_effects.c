@@ -49,6 +49,13 @@
 #define LIP_UNITS 0.08f
 #define LIP_SIZE 0.04f
 #define GRAIN_CHUNK_SCALE 1.4f
+#define DOME_HALF 0.4527f
+#define DOME_BASE 0.884f
+#define DOME_RISE 0.804f
+#define DOME_WIDER 1.025f
+#define DOME_TALLER 1.171f
+#define DOME_LIFT 1.194f
+#define DOME_SQUARENESS 2.8f
 
 struct grit_style {
   int puffs;
@@ -67,6 +74,7 @@ struct painted {
   int ready;
   struct sprite_sheet sheet;
   const struct sprite_image *domes[RACER_DOME_LOOKS];
+  struct sprite_image fitted_domes[RACER_DOME_LOOKS];
   const struct sprite_image *dome_breaks[RACER_DOME_BREAK_LOOKS];
   const struct sprite_image *puffs[RACER_GRITS][PUFF_LOOKS];
   const struct sprite_image *chunks[CHUNK_KINDS][CHUNK_LOOKS];
@@ -109,6 +117,7 @@ const struct racer_grit_colours racer_grit_looks[RACER_GRITS] = {
   [RACER_GRIT_DIRT] = {0x9a7a58, 0x6b4a2e, 0xa7865c, 0x4f7a32},
   [RACER_GRIT_GRAVEL] = {0xa4a8ad, 0x6d7278, 0xc4c8cc, 0x4c5157},
   [RACER_GRIT_SNOW] = {0xf2f7fb, 0xdde8f1, 0xffffff, 0xb8c9d8},
+  [RACER_GRIT_SMOKE] = {0xe4e7ea, 0xe4e7ea, 0xe4e7ea, 0xe4e7ea},
 };
 
 static const struct grit_style styles[RACER_GRITS] = {
@@ -117,11 +126,13 @@ static const struct grit_style styles[RACER_GRITS] = {
   [RACER_GRIT_DIRT] = {4, 12, 500, 1.0f, 0.9f, 190, 0.4f, 0},
   [RACER_GRIT_GRAVEL] = {3, 12, 440, 0.8f, 0.9f, 170, 0.3f, 0},
   [RACER_GRIT_SNOW] = {4, 12, 540, 1.2f, 1.1f, 210, 0.3f, 1},
+  [RACER_GRIT_SMOKE] = {9, 0, 540, 1.0f, 1.0f, 230, 0.0f, 0},
 };
 
 static const char *const puff_names[RACER_GRITS] = {
   [RACER_GRIT_SAND] = "sand", [RACER_GRIT_SPRAY] = "spray", [RACER_GRIT_DIRT] = "dirt",
-  [RACER_GRIT_GRAVEL] = "gravel", [RACER_GRIT_SNOW] = "snow"};
+  [RACER_GRIT_GRAVEL] = "gravel", [RACER_GRIT_SNOW] = "snow",
+  [RACER_GRIT_SMOKE] = "gravel"};
 static const char *const chunk_names[CHUNK_KINDS] = {"rock", "asphalt", "earth", "granite"};
 static struct painted painted;
 static struct mask pebbles[PEBBLE_LOOKS];
@@ -134,6 +145,9 @@ static int masks_ready;
 static int cut_painted(const uint8_t *bytes, size_t size, const char *cells);
 static int find_painted(void);
 static void find_shields(void);
+static void fit_domes(void);
+static struct sprite_point dome_source(const struct sprite_image *from, struct sprite_point at);
+static float dome_bulge(float across, float up);
 static void kick_painted(const struct sprite_frame *frame, const struct racer_kick *kick);
 static int draw_painted_wall(const struct sprite_frame *frame, const struct racer_pit *pit);
 static void lip_painted(const struct sprite_frame *frame, const struct racer_pit *pit);
@@ -183,12 +197,16 @@ int racer_effects_load(const uint8_t *bytes, size_t size, const char *cells) {
   racer_effects_free();
   const int failed = !bytes || !cells || cut_painted(bytes, size, cells) || find_painted();
   if (!failed) find_shields();
+  if (!failed) fit_domes();
   if (failed) racer_effects_free();
   painted.ready = !failed;
   return failed;
 }
 
 void racer_effects_free(void) {
+  for (int look = 0; look < RACER_DOME_LOOKS; look++) {
+    sprite_image_free(&painted.fitted_domes[look]);
+  }
   sprite_sheet_free(&painted.sheet);
   memset(&painted, 0, sizeof painted);
 }
@@ -262,6 +280,34 @@ static void find_shields(void) {
     snprintf(name, sizeof name, "shield-break-%d", look + 1);
     painted.dome_breaks[look] = sprite_sheet_find(&painted.sheet, name);
   }
+}
+
+static void fit_domes(void) {
+  for (int look = 0; look < RACER_DOME_LOOKS; look++) {
+    const struct sprite_image *dome = painted.domes[look];
+    struct sprite_image *fitted = &painted.fitted_domes[look];
+    if (!dome) continue;
+    const int width = (int)lroundf((float)dome->width * DOME_WIDER);
+    const int height = (int)lroundf((float)dome->height * DOME_TALLER);
+    if (!sprite_image_warp(fitted, dome, width, height, dome_source)) painted.domes[look] = fitted;
+  }
+}
+
+static struct sprite_point dome_source(const struct sprite_image *from, struct sprite_point at) {
+  const float across = (at.x - 0.5f) / DOME_HALF;
+  const float below_top = at.y * DOME_TALLER;
+  const float base = DOME_BASE * DOME_LIFT;
+  const float up = (base - below_top) / (DOME_RISE * DOME_LIFT);
+  const float bulge = up > 0 ? dome_bulge(fabsf(across), up) : 1.0f;
+  const float down = up > 0 ? DOME_BASE - up * bulge * DOME_RISE : DOME_BASE + below_top - base;
+  return (struct sprite_point){(0.5f + across * bulge * DOME_HALF) * (float)from->width - 0.5f,
+    down * (float)from->height - 0.5f};
+}
+
+static float dome_bulge(float across, float up) {
+  const float squared = powf(powf(across, DOME_SQUARENESS) + powf(up, DOME_SQUARENESS),
+    1.0f / DOME_SQUARENESS);
+  return squared / hypotf(across, up);
 }
 
 int racer_effects_piece(const struct sprite_frame *frame, const struct racer_piece *piece) {

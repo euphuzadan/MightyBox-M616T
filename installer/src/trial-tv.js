@@ -4,6 +4,7 @@ export const TRIAL_PARTS = {
   liveTv: 'live TV',
   channelChange: 'the channel change',
   recording: 'playback of the test recording',
+  video: 'playback of the test video',
   remote: 'the remote',
 }
 
@@ -23,12 +24,26 @@ export const tryTv = async ({channels, recording, askBox, readPlayer, sleep = pa
   return parts.map(({uuid, isGone, ...part}) => part)
 }
 
+export const tryVideo = async ({recording, askBox, readPlayer, sleep = pause}) => {
+  const tools = {askBox, readPlayer, sleep}
+  const watchVideo = () => watch({target: {recording}, media: 'recording', tools})
+  const first = await watchVideo()
+  const {isGone, ...played} = first.result === 'unsure' ? await watchVideo() : first
+  await stopRecording(tools)
+  return [{part: TRIAL_PARTS.video, ...played}]
+}
+
+export const videoProblem = (parts) => {
+  const video = parts.find(({part}) => part === TRIAL_PARTS.video)
+  return video?.result === 'passed' ? null : `${TRIAL_PARTS.video}: ${video?.detail ?? 'did not run'}`
+}
+
 export const trialTvProblem = (parts) => {
   const failed = parts.find(({result}) => result === 'failed')
   return failed ? `${failed.part}: ${failed.detail}` : null
 }
 
-export const didTvWork = (parts) => Boolean(parts?.length) &&
+export const didTvWork = (parts) => Boolean(parts?.some(({part}) => part === TRIAL_PARTS.liveTv)) &&
   parts.every(({part, result}) => part === TRIAL_PARTS.remote || result === 'passed')
 
 export const remotePart = (lines) => {

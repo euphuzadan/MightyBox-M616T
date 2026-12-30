@@ -16,6 +16,8 @@ static int group_count;
 
 static int parse_group(char *line, struct ui_weak_group *out);
 static int find_group(uint32_t frequency_hz);
+static int find_near(uint32_t frequency_hz);
+static void drop_near(uint32_t frequency_hz);
 static int insertion_place(uint32_t frequency_hz);
 static struct ui_weak_group *open_group(uint32_t frequency_hz);
 static void copy_clean(char *out, size_t size, const char *text);
@@ -78,18 +80,24 @@ void weak_groups_name(uint32_t frequency_hz, const char *name, const char *names
 
 void weak_groups_remove(uint32_t frequency_hz) {
   pthread_mutex_lock(&weak_lock);
-  const int at = find_group(frequency_hz);
-  if (at >= 0) {
+  const int before = group_count;
+  drop_near(frequency_hz);
+  const int dropped = group_count < before;
+  pthread_mutex_unlock(&weak_lock);
+  if (dropped) save();
+}
+
+static void drop_near(uint32_t frequency_hz) {
+  for (int at = find_near(frequency_hz); at >= 0; at = find_near(frequency_hz)) {
     group_count--;
     memmove(&groups[at], &groups[at + 1], sizeof groups[0] * (size_t)(group_count - at));
   }
-  pthread_mutex_unlock(&weak_lock);
-  if (at >= 0) save();
 }
 
 static struct ui_weak_group *open_group(uint32_t frequency_hz) {
   const int known = find_group(frequency_hz);
   if (known >= 0) return &groups[known];
+  drop_near(frequency_hz);
   if (group_count == UI_WEAK_GROUPS) return NULL;
   const int at = insertion_place(frequency_hz);
   memmove(&groups[at + 1], &groups[at], sizeof groups[0] * (size_t)(group_count - at));
@@ -107,6 +115,13 @@ static int insertion_place(uint32_t frequency_hz) {
 
 static int find_group(uint32_t frequency_hz) {
   for (int i = 0; i < group_count; i++) if (groups[i].frequency_hz == frequency_hz) return i;
+  return -1;
+}
+
+static int find_near(uint32_t frequency_hz) {
+  for (int i = 0; i < group_count; i++) {
+    if (channel_scan_near(groups[i].frequency_hz, frequency_hz)) return i;
+  }
   return -1;
 }
 
@@ -129,7 +144,7 @@ static int parse_group(char *line, struct ui_weak_group *out) {
   out->channels = atoi(fields[5]);
   copy_clean(out->name, sizeof out->name, fields[6]);
   copy_clean(out->names, sizeof out->names, fields[7]);
-  return out->frequency_hz != 0 && find_group(out->frequency_hz) < 0;
+  return out->frequency_hz != 0 && find_near(out->frequency_hz) < 0;
 }
 
 static void save(void) {

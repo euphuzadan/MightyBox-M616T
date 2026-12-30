@@ -50,6 +50,7 @@ static int measure(struct contest *contest) {
     struct channel_scan_mux *mux = &contest->muxes[contest->copies[i]];
     memset(&mux->quality, 0, sizeof mux->quality);
     mux->quality.errors_last_hour = contest->hooks->errors_last_hour(mux->frequency_hz);
+    mux->quality.bursts_last_hour = contest->hooks->bursts_last_hour(mux->frequency_hz);
   }
   for (int round = 0; round < CHANNEL_SCAN_ROUND_LIMIT && !settled(contest, round); round++) {
     if (read_round(contest)) return 1;

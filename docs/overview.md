@@ -38,7 +38,7 @@ The box [updates itself](/updates) while nobody is using it.
 ## Requirements
 
 - A Fetch Mighty (model `M616T`) that [belongs to you](/faq#is-my-box-mine-to-change), with its hard drive inside.
-- A TV with HDMI, and the aerial cable that the Fetch box used.
+- A TV with HDMI, and the aerial cable that the Fetch box used. You can also [install without an aerial](/install#no-aerial).
 - For the install, a computer and a network cable from the box to your router.
 
 Once it's installed, TV, the guide and recordings work without the internet. You only need a connection for extras such as channel logos, programme pictures and updates.

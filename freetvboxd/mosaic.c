@@ -6,6 +6,7 @@
 #include <string.h>
 #include "maker_library.h"
 #include "mosaic.h"
+#include "nexus_sizes.h"
 #include "video_capture.h"
 #include "volume.h"
 
@@ -40,6 +41,7 @@ void NEXUS_VideoDecoder_Close(void *decoder);
 void NEXUS_VideoDecoder_GetDefaultStartSettings(void *settings);
 int NEXUS_VideoDecoder_Start(void *decoder, const void *settings);
 void NEXUS_VideoDecoder_Stop(void *decoder);
+int NEXUS_VideoDecoder_Flush(void *decoder);
 void NEXUS_PidChannel_GetDefaultSettings(void *settings);
 void *NEXUS_PidChannel_Open(unsigned parser_band, unsigned pid, const void *settings);
 void NEXUS_PidChannel_Close(void *pid_channel);
@@ -96,7 +98,16 @@ void NEXUS_AudioDecoder_Stop(void *decoder);
 #define DISPLAY_UPDATE_AUTO 0
 #define DISPLAY_UPDATE_MANUAL 1
 #define VIDEO_STATUS_WORDS 1024
+#define VIDEO_STATUS_STARTED 0
 #define VIDEO_STATUS_PTS 19
+#define VIDEO_STATUS_FIFO_DEPTH 23
+#define VIDEO_STATUS_FIFO_SIZE 24
+#define VIDEO_STATUS_DECODED 29
+#define VIDEO_STATUS_DISPLAYED 30
+#define VIDEO_STATUS_ERRORS 32
+#define VIDEO_STATUS_OVERFLOWS 33
+#define VIDEO_STATUS_UNDERFLOWS 38
+#define VIDEO_STATUS_WATCHDOGS 41
 
 struct tile {
   struct mosaic_tile_spec spec;
@@ -116,6 +127,8 @@ static struct tile tiles[PIP_PICTURES];
 static pthread_mutex_t decoders_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *parent_window;
 static int main_closed;
+static _Alignas(8) uint8_t main_start[OPAQUE_BYTES];
+static size_t main_start_bytes;
 static int opened;
 static const char *failed_at;
 static void *audio_channel;
@@ -292,6 +305,38 @@ int mosaic_restore_main_decoder(void) {
   return handle ? 0 : 2;
 }
 
+int mosaic_reopen_main_decoder(void) {
+  if (opened) return 1;
+  failed_at = NULL;
+  if (maker_handle(MAKER_VIDEO_DECODER)) close_main_decoder();
+  return mosaic_restore_main_decoder();
+}
+
+void mosaic_note_decoder_start(void *decoder, const void *settings) {
+  if (!settings || decoder != maker_handle(MAKER_VIDEO_DECODER) || settings == main_start) return;
+  const size_t bytes = nexus_size_bytes(NEXUS_SIZE_VIDEO_START, NULL);
+  main_start_bytes = bytes <= sizeof main_start ? bytes : 0;
+  memcpy(main_start, settings, main_start_bytes);
+}
+
+int mosaic_flush_main_decoder(void) {
+  pthread_mutex_lock(&decoders_lock);
+  void *decoder = maker_handle(MAKER_VIDEO_DECODER);
+  const int rc = decoder ? NEXUS_VideoDecoder_Flush(decoder) : -1;
+  pthread_mutex_unlock(&decoders_lock);
+  return rc;
+}
+
+int mosaic_start_main_decoder_again(void) {
+  pthread_mutex_lock(&decoders_lock);
+  void *decoder = maker_handle(MAKER_VIDEO_DECODER);
+  const int able = decoder && main_start_bytes;
+  if (able) NEXUS_VideoDecoder_Stop(decoder);
+  const int rc = able ? NEXUS_VideoDecoder_Start(decoder, main_start) : -1;
+  pthread_mutex_unlock(&decoders_lock);
+  return rc;
+}
+
 int mosaic_main_decoder_status(void *status) {
   pthread_mutex_lock(&decoders_lock);
   void *decoder = maker_handle(MAKER_VIDEO_DECODER);
@@ -327,6 +372,32 @@ uint32_t mosaic_tile_pts(int tile) {
   }
   pthread_mutex_unlock(&decoders_lock);
   return status[VIDEO_STATUS_PTS];
+}
+
+struct pip_look mosaic_tile_look(int tile) {
+  if (tile < 0 || tile >= PIP_PICTURES) return (struct pip_look){0};
+  word status[VIDEO_STATUS_WORDS] = {0};
+  pthread_mutex_lock(&decoders_lock);
+  const int started = tiles[tile].decoder && tiles[tile].started;
+  const int rc = started ? NEXUS_VideoDecoder_GetStatus(tiles[tile].decoder, status) : -1;
+  pthread_mutex_unlock(&decoders_lock);
+  return (struct pip_look){!rc, status[VIDEO_STATUS_DISPLAYED], status[VIDEO_STATUS_PTS]};
+}
+
+void mosaic_log_tile(int tile, int64_t still_ms) {
+  if (tile < 0 || tile >= PIP_PICTURES) return;
+  word status[VIDEO_STATUS_WORDS] = {0};
+  pthread_mutex_lock(&decoders_lock);
+  const int readable = tiles[tile].decoder && tiles[tile].started;
+  const int rc = readable ? NEXUS_VideoDecoder_GetStatus(tiles[tile].decoder, status) : -1;
+  pthread_mutex_unlock(&decoders_lock);
+  say("PIP HEALTH TILE=%d RC=%d STILL_MS=%lld STARTED=%u PTS=%u FIFO=%u/%u DECODED=%u "
+    "DISPLAYED=%u ERRORS=%u OVERFLOWS=%u UNDERFLOWS=%u WATCHDOGS=%u", tile, rc,
+    (long long)still_ms, status[VIDEO_STATUS_STARTED] & 0xff, status[VIDEO_STATUS_PTS],
+    status[VIDEO_STATUS_FIFO_DEPTH], status[VIDEO_STATUS_FIFO_SIZE],
+    status[VIDEO_STATUS_DECODED], status[VIDEO_STATUS_DISPLAYED], status[VIDEO_STATUS_ERRORS],
+    status[VIDEO_STATUS_OVERFLOWS], status[VIDEO_STATUS_UNDERFLOWS],
+    status[VIDEO_STATUS_WATCHDOGS]);
 }
 
 enum picture_source mosaic_tile_source(int tile) {

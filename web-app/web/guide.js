@@ -21,8 +21,6 @@ const MARK_FOLLOW_UP_MS = 5000
 const SEARCH_WAIT_MS = 250
 const SEARCH_KEEP_MS = 60 * 1000
 const CHANGED_ON_THE_BOX = [404, 409]
-const EMPTY_TEXT = {tv: 'No TV channels found. Scan for channels on the TV.',
-  radio: 'No radio stations found. Scan for channels on the TV.'}
 const PENDING = {'record': 'Scheduling…', 'record-series': 'Setting up…',
   'cancel': 'Cancelling…', 'stop': 'Stopping…', 'cancel-series': 'Cancelling…'}
 
@@ -124,7 +122,6 @@ export const timingClass = (event, now) => [
   event.start <= now && now < event.stop && 'on-now',
   event.mark].filter(Boolean).join(' ')
 
-export const EMPTY_GUIDE_TEXT = EMPTY_TEXT
 export const NO_INFORMATION = 'No programme information'
 export const GRID_PIXELS_PER_MINUTE = PIXELS_PER_MINUTE
 export const GUIDE_WIDE_SCREEN = WIDE_SCREEN

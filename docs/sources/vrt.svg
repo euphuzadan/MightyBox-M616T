@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="560" height="420" role="img" aria-label="A row of tall narrow houses with a musical note above the roofs">
+<rect width="320" height="240" fill="#0b1117"/>
+<g transform="translate(160 120) scale(0.85) translate(-160 -120)">
+<path d="M18 212H302" fill="none" stroke="#83919f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M40 209V104H54V88H68V72H88V88H102V104H116V209Z" fill="#f28c28"/>
+<path d="M124 209V96L162 58L200 96V209Z" fill="#3ba4ff"/>
+<path d="M208 209V112H222V96H236V80H256V96H270V112H284V209Z" fill="#f5c542"/>
+<g fill="#0b1117"><rect x="54" y="116" width="16" height="24"/><rect x="86" y="116" width="16" height="24"/><rect x="54" y="156" width="16" height="24"/><rect x="82" y="162" width="22" height="47"/><rect x="138" y="108" width="16" height="24"/><rect x="170" y="108" width="16" height="24"/><rect x="138" y="150" width="16" height="24"/><rect x="168" y="162" width="20" height="47"/><rect x="222" y="124" width="16" height="24"/><rect x="254" y="124" width="16" height="24"/><rect x="222" y="162" width="20" height="47"/><rect x="254" y="162" width="16" height="24"/></g>
+<path d="M214 52V18L248 10V44" fill="none" stroke="#e9eef3" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="205" cy="53" rx="11" ry="8" fill="#e9eef3"/><ellipse cx="239" cy="45" rx="11" ry="8" fill="#e9eef3"/>
+</g>
+</svg>

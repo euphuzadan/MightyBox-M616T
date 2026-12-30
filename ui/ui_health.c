@@ -16,6 +16,7 @@
 #define ENOUGH_MEGABITS 2
 #define HOURS_PER_MONTH 730.5
 #define TVHEADEND_PORT 9981
+#define GUIDE_GAPS_NOTE "You can still watch and record these channels."
 #define GUIDE_SCHEDULE_NOTE "Updates from the TV signal at 2am and 2pm"
 #define COPY_ADVICE "copy recordings you want to keep"
 
@@ -36,6 +37,9 @@ static void describe_tv_detail(const struct ui_sensors *sensors, int tv_power_co
 static void describe_temperature_detail(const struct ui_sensors *sensors,
   struct ui_health_detail *detail);
 static void describe_guide_detail(const struct ui_status *status, struct ui_health_detail *detail);
+static void describe_guide_gaps_detail(const struct ui_guide_gaps *gaps,
+  struct ui_health_detail *detail);
+static void name_guide_gaps(const struct ui_guide_gaps *gaps, char *out, size_t size);
 static void describe_unread(struct ui_health_detail *detail, const char *label, const char *value);
 static void describe_picture(const struct ui_sensors *sensors, char *out, size_t size);
 static void describe_current_temperatures(const struct ui_sensors *sensors, char *out, size_t size);
@@ -84,7 +88,15 @@ int ui_signal_weak(const struct ui_signal_group *group) {
 }
 
 int ui_signal_unsteady(const struct ui_signal_group *group) {
-  return !ui_signal_weak(group) && group->errors >= UI_SIGNAL_MANY_ERRORS;
+  return !ui_signal_weak(group) && ui_signal_breaks_up(group->errors, group->bursts);
+}
+
+int ui_signal_breaks_up(int errors, int bursts) {
+  return errors >= UI_SIGNAL_MANY_ERRORS && bursts >= UI_SIGNAL_MANY_BURSTS;
+}
+
+const char *ui_signal_unread_words(const struct ui_status *status) {
+  return status->no_tv_channels ? UI_NO_TV_CHANNELS : "Not read yet";
 }
 
 static void describe_signal(const struct ui_status *status, struct ui_health *health) {
@@ -107,7 +119,7 @@ static void describe_signal(const struct ui_status *status, struct ui_health *he
   }
   row->needs_attention = weak_count > 0;
   if (!checked) {
-    snprintf(row->value, sizeof row->value, "Not read yet");
+    snprintf(row->value, sizeof row->value, "%s", ui_signal_unread_words(status));
   } else if (weak_count) {
     name_groups("Weak", weak, weak_count, row);
   } else if (unsteady_count) {
@@ -294,8 +306,9 @@ static void describe_guide(const struct ui_status *status, struct ui_health *hea
   struct ui_health_row *row = add_row(health, "Guide");
   describe_guide_detail(status, start_detail(health, "Guide"));
   if (sensors->guide_days < 0) {
-    snprintf(row->value, sizeof row->value, "No programmes yet");
-    row->needs_attention = 1;
+    snprintf(row->value, sizeof row->value, "%s",
+      status->no_tv_channels ? UI_NO_TV_CHANNELS : "No programmes yet");
+    row->needs_attention = !status->no_tv_channels;
     return;
   }
   if (sensors->guide_programmes <= 0) {
@@ -303,6 +316,8 @@ static void describe_guide(const struct ui_status *status, struct ui_health *hea
     return;
   }
   row->needs_attention = sensors->guide_days < SHORT_GUIDE_DAYS;
+  if (!row->needs_attention &&
+    ui_health_describe_guide_gaps(&status->guide.gaps, row->value, sizeof row->value)) return;
   if (sensors->guide_days >= 2) {
     snprintf(row->value, sizeof row->value, "Programmes for the next %d days",
       (int)sensors->guide_days);
@@ -471,7 +486,7 @@ static void describe_guide_detail(const struct ui_status *status, struct ui_heal
   schedule->muted = 1;
   if (sensors->guide_days < 0) {
     describe_unread(detail, "Programmes", "None yet");
-    detail->rows[detail->count - 1].needs_attention = 1;
+    detail->rows[detail->count - 1].needs_attention = !status->no_tv_channels;
     return;
   }
   if (sensors->guide_programmes <= 0) {
@@ -485,6 +500,7 @@ static void describe_guide_detail(const struct ui_status *status, struct ui_heal
     snprintf(covered->value, sizeof covered->value, "%d of %d",
       status->guide.channels_with_programmes, status->guide.channels);
   }
+  describe_guide_gaps_detail(&status->guide.gaps, detail);
   if (status->now <= 0) return;
   struct ui_health_row *until = add_detail_row(detail, "Guide ends");
   const time_t last = (time_t)(status->now + sensors->guide_days * 86400);
@@ -492,6 +508,34 @@ static void describe_guide_detail(const struct ui_status *status, struct ui_heal
   localtime_r(&last, &local);
   strftime(until->value, sizeof until->value, "%A %-d %B", &local);
   until->needs_attention = sensors->guide_days < SHORT_GUIDE_DAYS;
+}
+
+static void describe_guide_gaps_detail(const struct ui_guide_gaps *gaps,
+  struct ui_health_detail *detail) {
+  if (!gaps->networks) return;
+  name_guide_gaps(gaps, add_detail_row(detail, "No guide for")->value, UI_LONG_TEXT);
+  snprintf(detail->footnote, sizeof detail->footnote, GUIDE_GAPS_NOTE);
+}
+
+int ui_health_describe_guide_gaps(const struct ui_guide_gaps *gaps, char *out, size_t size) {
+  if (!gaps->networks) return 0;
+  const int length = snprintf(out, size, "No guide for ");
+  name_guide_gaps(gaps, out + length, size - (size_t)length);
+  return 1;
+}
+
+static void name_guide_gaps(const struct ui_guide_gaps *gaps, char *out, size_t size) {
+  const int named = gaps->networks < UI_GUIDE_GAP_NAMES ? gaps->networks : UI_GUIDE_GAP_NAMES;
+  const int others = gaps->channels - named;
+  size_t used = 0;
+  for (int i = 0; i < named && used < size; i++) {
+    const int is_last = i > 0 && i == named - 1 && !others;
+    used += (size_t)snprintf(out + used, size - used, "%s%.24s", !i ? "" : is_last ? " and " : ", ",
+      gaps->names[i]);
+  }
+  if (others > 0 && used < size) {
+    snprintf(out + used, size - used, " and %d other%s", others, plural(others));
+  }
 }
 
 void ui_health_describe_check(int64_t now, int64_t then, char *out, size_t size) {
@@ -524,6 +568,12 @@ static long whole_months(const struct tm *from, const struct tm *to) {
   return to_second < from_second ? months - 1 : months;
 }
 
+int ui_health_describe_tv_control_down(const struct ui_sensors *sensors, char *out, size_t size) {
+  if (sensors->cec_down_seconds < UI_CEC_DOWN_SHOWN_SECONDS) return 0;
+  describe_duration(sensors->cec_down_seconds, out, size);
+  return 1;
+}
+
 void ui_health_describe_since(int64_t now, int64_t then, char *out, size_t size) {
   if (then <= 0 || now <= 0) {
     snprintf(out, size, "Not yet");
@@ -549,7 +599,10 @@ static void describe_tv_detail(const struct ui_sensors *sensors, int tv_power_co
   snprintf(power->value, sizeof power->value, "%s", tv_power_control
     ? "On · Freetvbox turns the TV on and off" : "Off · Freetvbox does not switch the TV");
   struct ui_health_row *cec = add_detail_row(detail, "HDMI-CEC");
-  snprintf(cec->value, sizeof cec->value, "%s", cec_reply_text(sensors->cec_reply));
+  char down[UI_TEXT];
+  if (ui_health_describe_tv_control_down(sensors, down, sizeof down)) {
+    snprintf(cec->value, sizeof cec->value, "Not working for %s", down);
+  } else snprintf(cec->value, sizeof cec->value, "%s", cec_reply_text(sensors->cec_reply));
   if (!sensors->cec_name[0]) return;
   struct ui_health_row *cec_name = add_detail_row(detail, "CEC name");
   snprintf(cec_name->value, sizeof cec_name->value, "%s", sensors->cec_name);
@@ -561,6 +614,7 @@ static const char *cec_reply_text(enum ui_cec_reply reply) {
   if (reply == UI_CEC_TV_TURNING_ON) return "Reply received · TV turning on";
   if (reply == UI_CEC_TV_TURNING_OFF) return "Reply received · TV going to standby";
   if (reply == UI_CEC_NO_REPLY) return "No reply";
+  if (reply == UI_CEC_OFF) return "Off in Settings";
   return "Not checked yet";
 }
 

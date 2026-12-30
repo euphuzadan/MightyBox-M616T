@@ -28,7 +28,7 @@ const SECRETS = {'wifi.conf': 'ssid=Home\npsk=SECRET-wifi\n', 'settings-lock': '
 const SETTINGS = 'clock=12\nmenu_title_name=\naway_from_home=0\nshare_tuners=0\nresolution=3\n' +
   'subtitles=0\nfollow_late_programmes=0\nlive_pause_hours=4\n' +
   'skip_back_seconds=30\nskip_forward_seconds=120\nkids_intro=1\nkids_intro_music=0\n' +
-  'network_symbol_always=0\n'
+  'network_symbol_always=0\npip_focus_border=0\n'
 
 const put = (name, text) => {
   fs.mkdirSync(path.dirname(path.join(box, name)), {recursive: true})
@@ -123,7 +123,7 @@ test('a backup holds the settings, favourites, series, order and remote keys', a
   assert.deepEqual(backup.settings, {clock: '12', menu_title_name: '', subtitles: '0',
     follow_late_programmes: '0', live_pause_hours: '4',
     skip_back_seconds: '30', skip_forward_seconds: '120', kids_intro: '1', kids_intro_music: '0',
-    network_symbol_always: '0'})
+    network_symbol_always: '0', pip_focus_border: '0'})
   assert.deepEqual(backup.favourites, [{uuid: abc.uuid, number: 2, name: 'ABC TV'}])
   assert.deepEqual(backup.series.map(({id, rule}) => [id, rule.name]),
     [[harbour.uuid, 'Harbour Patrol'], [bluey.uuid, 'Bluey']])
@@ -274,7 +274,7 @@ test('a restore replaces the series, places every file and restarts the box', as
   assert.equal(file('settings.conf'), 'away_from_home=0\nshare_tuners=0\nresolution=3\nclock=24\n' +
     'menu_title_name=Café télé\nsubtitles=1\nfollow_late_programmes=0\nlive_pause_hours=2\n' +
     'skip_back_seconds=10\nskip_forward_seconds=300\nkids_intro=0\nkids_intro_music=1\nnetwork_symbol_always=0\n' +
-    'from_a_later_version=3\n')
+    'pip_focus_border=0\nfrom_a_later_version=3\n')
   assert.equal(file('favourites.txt'),
     `${'b'.repeat(32)}\t3\tSBS ONE\n${'a'.repeat(32)}\t2\tABC TV\n`)
   assert.equal(file('recording-priority.txt'), `one-offs\n${vera.uuid}\n${harbour.uuid}\n`)

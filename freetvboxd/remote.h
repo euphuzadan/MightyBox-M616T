@@ -22,10 +22,14 @@ struct remote_signal {
   uint32_t code;
   int infrared;
   int repeated;
+  int fresh;
+  int releases;
+  int still_down;
   int64_t at_ms;
 };
 
 void remote_push_code(uint32_t code);
+void remote_push_pad_code(uint32_t code, int held);
 void remote_push_input(uint32_t code, uint32_t raw, int repeated);
 void remote_input_text(uint32_t code, uint32_t raw, char *out, size_t size);
 void remote_push_other_remote(uint32_t raw);
@@ -37,6 +41,8 @@ void remote_hold_keys(int held);
 int remote_push_key_name(const char *name);
 void remote_push_key(enum ui_key key);
 void remote_push_tv_key(enum ui_key key, int repeated);
+void remote_push_tv_still_down(enum ui_key key);
+void remote_push_tv_release(enum ui_key key);
 void remote_push_bluetooth_key(enum ui_key key, int released, int from_pad);
 int remote_code_is_release(uint32_t code);
 int remote_signal_is_no_button(const struct remote_signal *signal);

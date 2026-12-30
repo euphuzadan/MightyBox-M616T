@@ -3,6 +3,7 @@ export const BUG_REPORT = 'click “Copy the details for a bug report” and add
 const phrase = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
 
 const RULES = [
+  [/ To install without TV, add --without-tv\./, ''],
   [/ Guide: https:\S+/, ''],
   [/Service Mode again\. Then run install again\./, 'Service Mode again. Then click Search again.'],
   [/(minutes|Service Mode), then run install again\./, '$1, then click Search again.'],

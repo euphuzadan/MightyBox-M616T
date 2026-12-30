@@ -49,7 +49,6 @@
 #define CHIP_RADIUS_PX 6
 #define TEE_RADIUS_PX 8
 #define POLE_RADIUS_PX 1
-#define RING_BORDER_PX 2
 #define HALO_BORDER_PX 3
 #define HILL_BORDER_PX 2
 #define OK_HINT_DELAY_MS 1000
@@ -125,12 +124,8 @@ struct course {
 struct marks {
   int hole_age_ms;
   int clock_ms;
-  int ring_ms[GOLF_RINGS];
-  uint32_t ring_colours[GOLF_RINGS];
-  struct golf_spot ring_spots[GOLF_RINGS];
-  int next_ring;
   int aim_visible;
-  int shown_aim;
+  float shown_aim;
   struct golf_spot aim_from;
   struct golf_spot aim_dots[GOLF_AIM_DOTS];
   int aim_count;
@@ -161,6 +156,7 @@ static const char *const needed_cells[] = {"tee", "ball", "cup", "flag", "coin",
 static const uint32_t burst_colours[] = {BRAND_BLUE, BRAND_ORANGE, BRAND_YELLOW};
 
 static struct golf_game game;
+static struct golf_turn turn;
 static struct golf_art art;
 static struct course course = {-1, {0}, NULL, NULL, 0};
 static struct marks marks;
@@ -178,9 +174,7 @@ static int art_complete(void);
 static void free_art(void);
 static void free_files(struct golf_art_files *files);
 static void forget_hole_marks(void);
-static void clear_marks(void);
 static unsigned note_event(enum golf_event event);
-static void show_ring(uint32_t colour);
 static void build_course(void);
 static void draw_tubes(const struct sprite_frame *frame, const struct golf_hole *hole);
 static void draw_tube(const struct sprite_frame *frame, const struct golf_tunnel *tunnel);
@@ -209,7 +203,7 @@ static void draw_chevron(const struct sprite_frame *frame, float tip_x, float ti
 static void draw_tee(const struct sprite_frame *frame, const struct golf_hole *hole);
 static void draw_tunnels(const struct sprite_frame *frame, const struct golf_hole *hole);
 static void draw_solids(const struct sprite_frame *frame, const struct golf_hole *hole);
-static void draw_ghosts(const struct sprite_frame *frame, const struct golf_hole *hole);
+static void draw_paths(const struct sprite_frame *frame, const struct golf_hole *hole);
 static struct golf_wall blocker_sweep(const struct golf_blocker *blocker);
 static void draw_cup(const struct sprite_frame *frame, const struct golf_hole *hole);
 static void drop_ball(void);
@@ -239,7 +233,6 @@ static void felt_over(const struct sprite_frame *frame, const struct sprite_imag
 static uint32_t add_grain(uint32_t pixel, uint32_t felt, uint32_t mean);
 static uint32_t mean_colour(const struct sprite_image *image);
 static void advance_marks(int elapsed_ms);
-static void advance_rings(int elapsed_ms);
 static void advance_aim(void);
 static void draw_marks(const struct sprite_frame *frame);
 static void draw_movers(const struct sprite_frame *frame);
@@ -248,7 +241,6 @@ static void draw_windmill(const struct sprite_frame *frame);
 static void draw_sails(const struct sprite_frame *frame, const struct golf_windmill *windmill,
   float degrees);
 static void draw_coin(const struct sprite_frame *frame);
-static void draw_rings(const struct sprite_frame *frame);
 static void draw_aim(const struct sprite_frame *frame);
 static int ball_inside_tunnel(void);
 static void draw_tunnel_dot(const struct sprite_frame *frame);
@@ -329,6 +321,7 @@ int golf_board_start(int width, int height, struct golf_art_files *files) {
 }
 
 void golf_board_restart(void) {
+  golf_board_end_turn();
   golf_start(&game);
   course.hole = -1;
   forget_hole_marks();
@@ -341,14 +334,27 @@ void golf_board_start_hole(int hole) {
   forget_hole_marks();
 }
 
-void golf_board_aim(int degrees) {
-  golf_aim(&game, degrees);
+void golf_board_press_turn(float step) {
+  golf_turn_press(&turn, &game, step);
+}
+
+void golf_board_hold_turn(float step) {
+  golf_turn_hold(&turn, step);
+}
+
+void golf_board_release_turn(float step) {
+  golf_turn_release(&turn, step);
+}
+
+void golf_board_end_turn(void) {
+  golf_turn_end(&turn);
 }
 
 unsigned golf_board_press(void) {
   if (game.phase == GOLF_PROGRESS) return note_event(golf_continue(&game));
   if (golf_hit(&game) != GOLF_HIT) return 0;
-  clear_marks();
+  golf_board_end_turn();
+  marks.shown_aim = -1;
   golf_effects_hit(&game);
   return 1u << GOLF_HIT;
 }
@@ -356,6 +362,7 @@ unsigned golf_board_press(void) {
 unsigned golf_board_advance(int elapsed_ms) {
   unsigned events = 0;
   if (card.wait_ms > 0) card.wait_ms -= elapsed_ms;
+  golf_turn_advance(&turn, &game, elapsed_ms);
   for (int left = elapsed_ms; left > 0; left -= GOLF_FRAME_MS) {
     events |= note_event(golf_advance(&game, left < GOLF_FRAME_MS ? left : GOLF_FRAME_MS));
   }
@@ -499,18 +506,11 @@ static void forget_hole_marks(void) {
   marks.drop_ms = -1;
   marks.aim_visible = 1;
   marks.clock_ms = game.clock_ms;
-  clear_marks();
-}
-
-static void clear_marks(void) {
-  memset(marks.ring_ms, 0, sizeof marks.ring_ms);
-  marks.next_ring = 0;
   marks.shown_aim = -1;
 }
 
 static unsigned note_event(enum golf_event event) {
   if (event == GOLF_NOTHING) return 0;
-  if (event == GOLF_WALL || event == GOLF_BUMPER) show_ring(TEXT_1);
   if (event == GOLF_SPLASH) golf_effects_splash(&game);
   if (event == GOLF_HOLED) drop_ball();
   if (event == GOLF_HOLED || event == GOLF_CAPPED) build_hole_card();
@@ -518,14 +518,6 @@ static unsigned note_event(enum golf_event event) {
   if (event == GOLF_PROGRESS_SHOWN) progress.shown = 1;
   if (event == GOLF_NEXT_HOLE) forget_hole_marks();
   return 1u << event;
-}
-
-static void show_ring(uint32_t colour) {
-  const int slot = marks.next_ring % GOLF_RINGS;
-  marks.next_ring++;
-  marks.ring_ms[slot] = GOLF_MARK_FADE_MS;
-  marks.ring_colours[slot] = colour;
-  marks.ring_spots[slot] = (struct golf_spot){game.impact_x, game.impact_y};
 }
 
 static void build_course(void) {
@@ -543,7 +535,7 @@ static void build_course(void) {
   draw_solids(&frame, hole);
   const int laned = !mark_lane(hole);
   if (laned) mark_zones(hole);
-  if (!art.ready || !laned) draw_ghosts(&frame, hole);
+  if (!art.ready || !laned) draw_paths(&frame, hole);
   if (art.ready && laned) paint_course(&frame, hole);
   draw_cup(&frame, hole);
   course.image.opaque = 1;
@@ -818,20 +810,25 @@ static void paint_rails(const struct sprite_frame *frame, const struct golf_hole
   }
 }
 
-static void draw_ghosts(const struct sprite_frame *frame, const struct golf_hole *hole) {
+static void draw_paths(const struct sprite_frame *frame, const struct golf_hole *hole) {
   for (int i = 0; i < golf_blocker_count(hole); i++) {
     const struct golf_wall sweep = blocker_sweep(&hole->blockers[i]);
-    draw_wall(frame, &sweep, BRAND_ORANGE, GOLF_GHOST_OPA, field_px(2 * sweep.radius), 1);
+    draw_wall(frame, &sweep, BRAND_ORANGE, GOLF_PATH_OPA, field_px(2 * sweep.radius), 1);
   }
   if (!golf_has_windmill(hole)) return;
   const struct golf_windmill *windmill = &hole->windmill;
   draw_ring(frame, circle_at(windmill->pivot.x, windmill->pivot.y,
     windmill->arm + GOLF_WINDMILL_RADIUS), (float)field_px(2 * GOLF_WINDMILL_RADIUS),
-    BRAND_ORANGE, GOLF_GHOST_OPA);
+    BRAND_ORANGE, GOLF_PATH_OPA);
 }
 
 static struct golf_wall blocker_sweep(const struct golf_blocker *blocker) {
   const struct golf_wall start = blocker->wall;
+  if (start.x1 == start.x2 && blocker->travel_y == 0) {
+    const float middle = (start.y1 + start.y2) / 2;
+    return (struct golf_wall){start.x1, middle, start.x1 + blocker->travel_x, middle, start.radius,
+      start.kind};
+  }
   const struct golf_spot ends[4] = {
     {start.x1, start.y1}, {start.x2, start.y2},
     {start.x1 + blocker->travel_x, start.y1 + blocker->travel_y},
@@ -968,7 +965,7 @@ static void draw_plain_cup(const struct sprite_frame *frame, const struct golf_h
 
 static void paint_course(const struct sprite_frame *frame, const struct golf_hole *hole) {
   paint_felt(frame);
-  draw_ghosts(frame, hole);
+  draw_paths(frame, hole);
   paint_hazards(frame, hole);
   paint_objects(frame, hole);
 }
@@ -1140,7 +1137,6 @@ static void advance_marks(int elapsed_ms) {
   marks.hole_age_ms += elapsed_ms;
   marks.clock_ms = game.clock_ms;
   golf_effects_advance(&game, elapsed_ms, game.phase == GOLF_ROLLING && !ball_inside_tunnel());
-  advance_rings(elapsed_ms);
   advance_aim();
   if (marks.burst_ms) count_down(&marks.burst_ms, elapsed_ms);
   if (marks.drop_ms >= 0) marks.drop_ms += elapsed_ms;
@@ -1150,12 +1146,6 @@ static void drop_ball(void) {
   marks.burst_ms = GOLF_BURST_MS + GOLF_BURST_FADE_MS;
   marks.drop_ms = 0;
   golf_effects_drop();
-}
-
-static void advance_rings(int elapsed_ms) {
-  for (int i = 0; i < GOLF_RINGS; i++) {
-    if (marks.ring_ms[i]) count_down(&marks.ring_ms[i], elapsed_ms);
-  }
 }
 
 static void advance_aim(void) {
@@ -1181,7 +1171,6 @@ static void draw_marks(const struct sprite_frame *frame) {
   draw_coin(frame);
   draw_flag_now(frame);
   golf_effects_draw_air(frame);
-  draw_rings(frame);
   draw_aim(frame);
   draw_tunnel_dot(frame);
   draw_burst(frame);
@@ -1252,16 +1241,6 @@ static void draw_coin(const struct sprite_frame *frame) {
   const struct circle coin = circle_at(hole->coin.x, hole->coin.y, GOLF_COIN_RADIUS);
   draw_disc(frame, coin, BRAND_YELLOW, SPRITE_FULL_OPACITY);
   draw_ring(frame, coin, (float)GOLF_COIN_RIM, GOLF_COIN_RIM_COLOUR, SPRITE_FULL_OPACITY);
-}
-
-static void draw_rings(const struct sprite_frame *frame) {
-  for (int i = 0; i < GOLF_RINGS; i++) {
-    if (!marks.ring_ms[i]) continue;
-    const int opacity = GOLF_RING_OPA;
-    const struct golf_spot spot = marks.ring_spots[i];
-    draw_ring(frame, circle_at(spot.x, spot.y, GOLF_RING_RADIUS), (float)ui_px(RING_BORDER_PX),
-      marks.ring_colours[i], opacity);
-  }
 }
 
 static void draw_aim(const struct sprite_frame *frame) {
@@ -1481,7 +1460,6 @@ static void freeze_progress(const struct sprite_frame *frame) {
   golf_effects_draw_ground(&still);
   draw_coin(&still);
   draw_flag_now(&still);
-  draw_rings(&still);
   draw_tunnel_dot(&still);
   draw_burst(&still);
   if (card_visible()) sprite_draw(&still, &card.image, card.x, card.y, SPRITE_FULL_OPACITY);

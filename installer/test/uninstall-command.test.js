@@ -83,10 +83,26 @@ test('no terminal and no --yes stops before the network search', async () => {
 test('a box with a newer Freetvbox is left alone', async () => {
   const choose = async () => ({...TARGET, version: '0.140.0'})
   const remove = () => assert.fail('it went on')
-  await assert.rejects(run({choose, remove}), (error) => /newer than this command/.test(error.message) &&
+  const readNewest = async () => '0.140.0'
+  await assert.rejects(run({choose, remove, readNewest}), (error) => /newer than this command/.test(error.message) &&
     /freetvbox update/.test(error.advice))
-  await assert.rejects(run({choose, remove, env: {FREETVBOX_RUN_ONCE: '1'}}),
+  await assert.rejects(run({choose, remove, readNewest, env: {FREETVBOX_RUN_ONCE: '1'}}),
     (error) => /newest uninstall command/.test(error.advice))
+})
+
+test('a box with a newer Freetvbox is left alone when the newest release is unknown', async () => {
+  await assert.rejects(run({choose: async () => ({...TARGET, version: '0.140.0'}),
+    remove: () => assert.fail('it went on'), readNewest: async () => null}), /newer than this command/)
+})
+
+test('a version above the newest release is another version, and the uninstall goes on', async () => {
+  const removed = []
+  await run({choose: async () => ({...TARGET, version: '2.0.0'}), readNewest: async () => '0.140.0',
+    remove: async ({host}) => {
+      removed.push(host)
+      return {mac: MAC, level: 'b'}
+    }})
+  assert.deepEqual(removed, [TARGET.host])
 })
 
 test('the end says what the box does and what to do after "Uninstall stopped"', async () => {

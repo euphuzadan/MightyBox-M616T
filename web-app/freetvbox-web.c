@@ -66,7 +66,9 @@ static void print_usage(void);
 
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
-  if (argc == 3 && !strcmp(argv[1], AUDIO_SCAN_FLAG)) return audio_scan_main(argv[2]);
+  if ((argc == 3 || argc == 4) && !strcmp(argv[1], AUDIO_SCAN_FLAG)) {
+    return audio_scan_main(argv[2], argv[3]);
+  }
   if (argc == 6 && !strcmp(argv[1], PICTURE_MAKER_FLAG)) {
     return picture_maker_main(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]));
   }

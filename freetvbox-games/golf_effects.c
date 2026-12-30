@@ -66,7 +66,6 @@
 #define RIPPLE_FIRST 0.15f
 #define WAKE_HOLD_MS 1400
 #define WATER_MS (RIPPLE_START_MS + (RIPPLES - 1) * RIPPLE_GAP_MS + RIPPLE_MS)
-#define GHOST_SHADE 0.72f
 #define GRAINS 6
 #define DUST_GRAINS 8
 #define GRAIN_RADIUS 1.6f
@@ -103,12 +102,10 @@ struct puff {
 struct effects {
   struct golf_effects_view view;
   struct golf_roll roll;
-  struct golf_ghosts ghosts;
   struct golf_spot ball_at;
   struct golf_spot ball_before;
   struct sprite_image base;
   struct sprite_image ball;
-  struct sprite_image ghost;
   struct sprite_image rolled;
   struct sprite_image sink[SINK_FRAMES];
   struct sprite_image shadow;
@@ -150,6 +147,7 @@ static void free_sink_frames(void);
 static void draw_sinking_ball(const struct sprite_frame *frame);
 static void draw_bubbles(const struct sprite_frame *frame);
 static void draw_plain_crown(const struct sprite_frame *frame);
+static struct golf_spot heading_between(struct golf_spot from, struct golf_spot to);
 static struct golf_spot water_point(float ahead);
 static uint32_t dimpled(uint32_t pixel, float u, float v);
 static uint32_t lit_share(uint32_t pixel, float share);
@@ -166,7 +164,6 @@ static void draw_groove(const struct sprite_frame *frame);
 static void draw_water(const struct sprite_frame *frame);
 static void draw_ripples(const struct sprite_frame *frame);
 static void draw_wake(const struct sprite_frame *frame);
-static void draw_ghosts(const struct sprite_frame *frame);
 static void draw_puff(const struct sprite_frame *frame, const struct puff *puff);
 static void draw_painted_puff(const struct sprite_frame *frame, const struct puff *puff, float t,
   int opacity);
@@ -198,7 +195,6 @@ int golf_effects_start(const struct golf_effects_view *view, const struct golf_h
 }
 
 void golf_effects_hit(const struct golf_game *game) {
-  golf_ghosts_clear(&fx.ghosts);
   fx.ball_at = (struct golf_spot){game->ball_x, game->ball_y};
 }
 
@@ -212,7 +208,7 @@ void golf_effects_advance(const struct golf_game *game, int elapsed_ms, int roll
 
 void golf_effects_splash(const struct golf_game *game) {
   const struct golf_spot impact = {game->impact_x, game->impact_y};
-  fx.water_heading = golf_ghosts_heading(&fx.ghosts, impact);
+  fx.water_heading = heading_between(fx.ball_at, impact);
   fx.water_at = (struct golf_spot){impact.x + fx.water_heading.x * ENTRY_INSET,
     impact.y + fx.water_heading.y * ENTRY_INSET};
   fx.water_ms = 0;
@@ -241,7 +237,6 @@ void golf_effects_draw_ground(const struct sprite_frame *frame) {
 }
 
 void golf_effects_draw_air(const struct sprite_frame *frame) {
-  draw_ghosts(frame);
   for (int i = 0; i < PUFFS; i++) draw_puff(frame, &fx.puffs[i]);
   draw_splash(frame);
 }
@@ -261,7 +256,6 @@ void golf_effects_draw_ball(const struct sprite_frame *frame, float x, float y, 
 void golf_effects_stop(void) {
   sprite_image_free(&fx.base);
   sprite_image_free(&fx.ball);
-  sprite_image_free(&fx.ghost);
   sprite_image_free(&fx.rolled);
   sprite_image_free(&fx.shadow);
   free_sink_frames();
@@ -277,7 +271,6 @@ static int make_base(void) {
   const int size = (int)lroundf(field_at(2 * GOLF_BALL_RADIUS));
   const int failed = painted ? copy_painted_base(painted) : make_plain_base(size);
   return failed || sprite_image_make(&fx.ball, fx.base.width, fx.base.height) ||
-    sprite_image_make(&fx.ghost, fx.base.width, fx.base.height) ||
     sprite_image_make(&fx.rolled, fx.base.width, fx.base.height) || make_shadow();
 }
 
@@ -370,11 +363,9 @@ static void render_ball(void) {
       const uint32_t rolled = pixel >> 24 && fx.rolls ? dimpled(pixel, u, v) : pixel;
       fx.ball.pixels[y * width + x] = rolled;
       fx.rolled.pixels[y * width + x] = rolled;
-      fx.ghost.pixels[y * width + x] = lit_share(rolled, GHOST_SHADE);
     }
   }
   sprite_image_prepare(&fx.ball);
-  sprite_image_prepare(&fx.ghost);
 }
 
 static uint32_t dimpled(uint32_t pixel, float u, float v) {
@@ -433,13 +424,9 @@ static int zone_at(struct golf_spot spot) {
 }
 
 static void roll_ball(const struct golf_game *game, int elapsed_ms, int rolling) {
-  if (!rolling) {
-    golf_ghosts_clear(&fx.ghosts);
-    return;
-  }
+  if (!rolling) return;
   const float frames = (float)elapsed_ms / GOLF_FRAME_MS;
   golf_roll_turn(&fx.roll, game->speed_x * frames, game->speed_y * frames);
-  golf_ghosts_note(&fx.ghosts, fx.ball_at);
   fx.ball_dirty = fx.rolls;
 }
 
@@ -585,6 +572,12 @@ static void draw_bubbles(const struct sprite_frame *frame) {
   }
 }
 
+static struct golf_spot heading_between(struct golf_spot from, struct golf_spot to) {
+  const float length = hypotf(to.x - from.x, to.y - from.y);
+  if (length <= 0) return (struct golf_spot){1, 0};
+  return (struct golf_spot){(to.x - from.x) / length, (to.y - from.y) / length};
+}
+
 static struct golf_spot water_point(float ahead) {
   return (struct golf_spot){fx.water_at.x + fx.water_heading.x * ahead,
     fx.water_at.y + fx.water_heading.y * ahead};
@@ -631,17 +624,6 @@ static void draw_ripples(const struct sprite_frame *frame) {
     }
     ring_within(frame, fx.water_at, field_at(PLAIN_RIPPLE_RADIUS) * grown, line_px(PLAIN_LINE),
       WATER_FOAM, FOAM_OPA * opacity / 255);
-  }
-}
-
-static void draw_ghosts(const struct sprite_frame *frame) {
-  struct golf_ghost ghosts[GOLF_GHOSTS];
-  const int count = golf_ghosts_pick(&fx.ghosts, fx.ball_at, ghosts);
-  if (fx.ball_dirty) render_ball();
-  for (int i = count - 1; i >= 0; i--) {
-    const struct sprite_turn turn = {field_at(ghosts[i].spot.x), field_at(ghosts[i].spot.y),
-      ghosts[i].scale, 0};
-    sprite_draw_turned(frame, &fx.ghost, turn, (int)lroundf(255 * ghosts[i].opacity));
   }
 }
 

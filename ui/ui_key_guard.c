@@ -21,5 +21,5 @@ static int always_acts(enum ui_key key) {
 static int message_holds_keys(void) {
   return ui_notice_holds_keys() || ui_clash_prompt_holds_keys() ||
     ui_live_clash_holds_keys() || ui_update_prompt_holds_keys() || ui_pair_holds_keys() ||
-    ui_up_next_holds_keys();
+    ui_up_next_holds_keys() || ui_resolution_confirm_holds_keys();
 }

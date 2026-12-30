@@ -158,6 +158,7 @@ enum own_streams_answer own_streams_change(const char *id, const char *name,
   char folded[UI_TEXT] = "";
   if (name) own_stream_fold_text(name, folded, sizeof folded);
   if (name && !folded[0]) return OWN_STREAMS_BAD_NAME;
+  if (address && own_stream_address_long(address)) return OWN_STREAMS_LONG_ADDRESS;
   if (address && !own_stream_address_good(address)) return OWN_STREAMS_BAD_ADDRESS;
   pthread_mutex_lock(&streams_lock);
   const int at = find(id);
@@ -391,6 +392,7 @@ static int64_t moment_in(const cJSON *item, const char *name) {
 static enum own_streams_answer check_wish(const struct own_stream_wish *wish,
   struct own_stream *out) {
   memset(out, 0, sizeof *out);
+  if (own_stream_address_long(wish->address)) return OWN_STREAMS_LONG_ADDRESS;
   if (!own_stream_address_good(wish->address)) return OWN_STREAMS_BAD_ADDRESS;
   own_stream_fold_text(wish->name, out->name, sizeof out->name);
   if (!out->name[0]) return OWN_STREAMS_BAD_NAME;

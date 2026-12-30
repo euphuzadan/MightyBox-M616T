@@ -189,7 +189,7 @@ static void finish(struct kit_download *download, int failed) {
 
 static int install(struct kit_download *download) {
   uint8_t key[ED25519_PUBLIC_KEY_BYTES];
-  if (updates_read_public_key(key)) return fail(download, "key");
+  if (updates_read_kit_key(key)) return fail(download, "key");
   char incoming[PATH_TEXT];
   incoming_directory(download, incoming, sizeof incoming);
   if (kit_remove_tree(incoming) || mkdir(incoming, 0755)) return fail(download, "folder");

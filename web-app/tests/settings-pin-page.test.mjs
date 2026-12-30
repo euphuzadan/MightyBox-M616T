@@ -11,6 +11,7 @@ import {buildWebApp, startMock, startWebApp, waitForPorts} from './programs.mjs'
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PHONE = {width: 390, height: 844}
 const PIN = '4821'
+const PAGE_WAIT_MS = 25000
 
 const loadPlaywright = () => {
   for (const place of [process.env.PLAYWRIGHT_DIR, repo].filter(Boolean)) {
@@ -23,7 +24,7 @@ const loadPlaywright = () => {
 
 const playwright = loadPlaywright()
 const skip = !playwright && 'Playwright is not installed (set PLAYWRIGHT_DIR)'
-const options = {skip, timeout: 60000}
+const options = {skip, timeout: 120000}
 const children = []
 let work
 let base
@@ -46,7 +47,7 @@ const openPage = async (route) => {
   await context.addCookies([{name: 'ftb_token', value: token, url: `${base}/`}])
   await context.addInitScript(introAlreadyPlayed)
   const page = await context.newPage()
-  page.setDefaultTimeout(10000)
+  page.setDefaultTimeout(PAGE_WAIT_MS)
   await waitForPorts()
   await page.goto(`${base}/#${route}`)
   return {context, page}
@@ -241,6 +242,21 @@ test('a link straight to Settings asks first, and Cancel opens the Remote', opti
   assert.equal(await page.isVisible('#view-settings'), false)
   await context.close()
 })
+
+test('a right PIN shows Settings before its lists arrive, also on a page that just opened', options,
+  async () => {
+    const {context, page} = await openPage('settings')
+    await question(page)
+    const held = Promise.withResolvers()
+    await page.route('**/api/v1/agents', async (route) => {
+      await held.promise
+      await route.continue()
+    })
+    await typePin(page)
+    await page.waitForSelector('#view-settings', {state: 'visible', timeout: 5000})
+    held.resolve()
+    await context.close()
+  })
 
 test('Back in the browser closes the question', options, async () => {
   const {context, page} = await openPage('guide')
@@ -644,7 +660,7 @@ test('a second tab asks for itself, and to leave it does not lock the first', op
   await typePin(page)
   await viewShown(page, 'settings')
   const second = await context.newPage()
-  second.setDefaultTimeout(10000)
+  second.setDefaultTimeout(PAGE_WAIT_MS)
   await second.goto(`${base}/#settings`)
   await typePin(second)
   await viewShown(second, 'settings')

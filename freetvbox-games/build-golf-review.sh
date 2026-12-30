@@ -63,7 +63,7 @@ reference() {
   done
   shots=$board/golf
   label_tile $shots/golf-sprites-art-720p-hole-17-aim.png "Aim - hole 17" "aim dots drawn, mound r3-golf-effects"
-  label_tile $shots/golf-sprites-art-720p-hole-07-roll.png "Putt - hole 7" "ghosts of the ball, bumpers r3-golf-objects"
+  label_tile $shots/golf-sprites-art-720p-hole-07-roll.png "Putt - hole 7" "bumpers r3-golf-objects"
   label_tile $shots/golf-sprites-art-720p-hole-16-holed.png "Sink - hole in one" "confetti r3-golf-effects, title end-titles"
   label_tile $shots/golf-sprites-art-720p-hole-18-roll.png "Windmill - hole 18" "hub and sails r3-golf-objects, bar drawn"
   label_tile $shots/golf-sprites-art-720p-hole-13-roll.png "Tunnel - hole 13" "mouth and exit $objects"

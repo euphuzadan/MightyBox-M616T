@@ -44,7 +44,6 @@ static lv_obj_t *digit_labels[PAIR_PIN_DIGITS];
 static lv_obj_t *countdown_label;
 static lv_obj_t *lead_label;
 static lv_obj_t *qr_tile;
-static lv_obj_t *qr_code;
 static lv_obj_t *hint_bar;
 static lv_timer_t *tick_timer;
 
@@ -251,14 +250,8 @@ static void build_pin_tiles(lv_obj_t *parent) {
 }
 
 static void build_qr_tile(lv_obj_t *parent) {
-  qr_tile = lv_obj_create(parent);
-  lv_obj_remove_style_all(qr_tile);
-  lv_obj_set_size(qr_tile, QR_TILE, QR_TILE);
-  lv_obj_remove_flag(qr_tile, LV_OBJ_FLAG_SCROLLABLE);
+  qr_tile = ui_qr_create(parent);
   lv_obj_set_style_margin_right(qr_tile, QR_GAP - GROUP_GAP, 0);
-  qr_code = lv_qrcode_create(qr_tile);
-  lv_qrcode_set_dark_color(qr_code, lv_color_hex(COLOUR_TEXT_1));
-  lv_qrcode_set_light_color(qr_code, lv_color_hex(COLOUR_BG));
 }
 
 static void fill_qr(void) {
@@ -292,10 +285,7 @@ static void fill_qr(void) {
   if (!with_code) return;
   char link[LINK_TEXT];
   snprintf(link, sizeof link, "http://%s/#pair=%s", address, shown_pin);
-  const int modules = ui_qr_modules(strlen(link));
-  lv_qrcode_set_size(qr_code, modules * (QR_TILE / modules));
-  lv_qrcode_update(qr_code, link, (uint32_t)strlen(link));
-  lv_obj_center(qr_code);
+  ui_qr_set(qr_tile, link, &(struct ui_qr_size){.largest_box = QR_TILE});
 }
 
 static void build_tile_group(lv_obj_t *parent, int first) {

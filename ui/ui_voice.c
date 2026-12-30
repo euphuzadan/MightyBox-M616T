@@ -149,6 +149,8 @@ static const struct place_name place_names[UI_PLACE_COUNT] = {
   [UI_PLACE_MENU_TITLE_FADE] = {"Fade to grey", "Settings › Picture and sound › Menu title"},
   [UI_PLACE_RADIO_SETTINGS] = {"Radio", "Settings › Channels"},
   [UI_PLACE_PICTURE] = {"Picture", "Settings › Picture and sound"},
+  [UI_PLACE_PIP_FOCUS_BORDER] = {"Show picture in picture focus border",
+    "Settings › Picture and sound › Picture"},
   [UI_PLACE_SOUND] = {"Sound", "Settings › Picture and sound"},
   [UI_PLACE_RECORDING_SPACE] = {"Disk space", "Settings › Recordings"},
   [UI_PLACE_PLAYBACK] = {"Playback", "Settings › Recordings"},

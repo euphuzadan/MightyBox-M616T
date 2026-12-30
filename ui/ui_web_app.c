@@ -4,11 +4,8 @@
 
 #define WEB_APP_X ui_px(4)
 #define INTRO_GAP ui_px(24)
-#define TILE_SIZE ui_px(232)
-#define TILE_PAD ui_px(12)
-#define TILE_RADIUS ui_px(16)
-#define CODE_SIZE (TILE_SIZE - 2 * TILE_PAD)
-#define CODE_LARGEST TILE_SIZE
+#define TILE_SIZE ui_px(248)
+#define QUIET_MODULES 3
 #define COLUMN_GAP ui_px(40)
 #define COLUMN_WIDTH (CONTENT_WIDTH - WEB_APP_X - TILE_SIZE - COLUMN_GAP - ROW_INSET)
 #define COLUMN_LINE_GAP ui_px(4)
@@ -27,7 +24,6 @@ static const char *const uses[] = {
 };
 
 static lv_obj_t *tile;
-static lv_obj_t *code;
 static lv_obj_t *tile_note;
 static lv_obj_t *column;
 static lv_obj_t *prompt;
@@ -73,18 +69,8 @@ static int build_intro(lv_obj_t *page, int y) {
 }
 
 static void build_tile(lv_obj_t *page, int y) {
-  tile = lv_obj_create(page);
-  lv_obj_remove_style_all(tile);
-  lv_obj_set_size(tile, TILE_SIZE, TILE_SIZE);
-  lv_obj_set_pos(tile, WEB_APP_X, y);
-  lv_obj_set_style_radius(tile, TILE_RADIUS, 0);
-  lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-  lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-  code = lv_qrcode_create(tile);
-  lv_qrcode_set_size(code, CODE_SIZE);
-  lv_qrcode_set_dark_color(code, lv_color_hex(COLOUR_TEXT_1));
-  lv_qrcode_set_light_color(code, lv_color_hex(COLOUR_BG));
-  lv_obj_align(code, LV_ALIGN_LEFT_MID, 0, 0);
+  tile = ui_qr_create(page);
+  lv_obj_set_y(tile, y);
   tile_note = ui_text(tile, ui_fonts.body, COLOUR_TEXT_3, "No network");
   lv_obj_center(tile_note);
 }
@@ -145,10 +131,8 @@ static lv_obj_t *build_line(lv_obj_t *parent, const lv_font_t *font, uint32_t co
 static void show_connected(const char *address) {
   char link[LINK_TEXT];
   snprintf(link, sizeof link, "http://%s", address);
-  const int modules = ui_qr_modules(strlen(link));
-  lv_qrcode_set_size(code, modules * (CODE_LARGEST / modules));
-  lv_obj_align(code, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_qrcode_update(code, link, (uint32_t)strlen(link));
+  const struct ui_qr_size size = {TILE_SIZE, QUIET_MODULES};
+  lv_obj_set_x(tile, WEB_APP_X - ui_qr_set(tile, link, &size));
   show_tile(COLOUR_BG, 1);
   ui_set_wrapped_text(prompt, "Scan the code, or type this address in a browser:");
   set_hidden(prompt, 0);
@@ -159,6 +143,8 @@ static void show_connected(const char *address) {
 }
 
 static void show_offline(void) {
+  lv_obj_set_size(tile, TILE_SIZE, TILE_SIZE);
+  lv_obj_set_x(tile, WEB_APP_X);
   show_tile(COLOUR_SURFACE_1, 0);
   set_hidden(prompt, 1);
   lv_label_set_text(address_label, "Not connected");
@@ -168,27 +154,19 @@ static void show_offline(void) {
   place_column();
 }
 
-int ui_qr_modules(size_t length) {
-  static const unsigned char capacities[] = {14, 26, 42, 62, 84, 106, 122, 152, 180};
-  int version = 1;
-  for (size_t i = 0; i < sizeof capacities; i++) version += length > capacities[i];
-  return 17 + 4 * version;
-}
-
 const char *ui_web_app_address(void) {
   return shown_address;
 }
 
 static void show_tile(uint32_t colour, int with_code) {
   lv_obj_set_style_bg_color(tile, lv_color_hex(colour), 0);
-  set_hidden(code, !with_code);
+  set_hidden(ui_qr_code(tile), !with_code);
   set_hidden(tile_note, with_code);
 }
 
 static void place_column(void) {
   lv_obj_update_layout(column);
-  const int code_shown = !lv_obj_has_flag(code, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_align_to(column, code_shown ? code : tile, LV_ALIGN_OUT_RIGHT_MID, COLUMN_GAP, 0);
+  lv_obj_align_to(column, tile, LV_ALIGN_OUT_RIGHT_MID, COLUMN_GAP, 0);
 }
 
 static void set_hidden(lv_obj_t *object, int hidden) {

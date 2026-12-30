@@ -23,6 +23,7 @@
 #define QUIT_WAIT_MS 1500
 #define QUIT_STEP_MS 20
 #define TAP_HOLD_MS 140
+#define LIFT_MS 40
 #define SAVES_MODE 0755
 #define BOARD_STALL_MS 1000
 #define BOARD_POLL_US 200
@@ -33,12 +34,15 @@ _Static_assert(GAME_BOARD_EVENTS == UI_BOARD_EVENTS, "One advance can take every
 
 struct held_key {
   uint32_t button;
+  int64_t from_ms;
   int64_t release_ms;
 };
 
 static struct game_shared *shared;
 static pid_t runner = -1;
 static struct held_key held[GAME_SESSION_BUTTONS];
+static uint32_t lifted_button;
+static int64_t lifted_ms;
 static uint32_t pad_held;
 static uint32_t shown_serial;
 static uint32_t frame_copy[GAME_FRAME_WIDTH * GAME_FRAME_HEIGHT];
@@ -53,9 +57,12 @@ static int board_height;
 static uint32_t board_frames_checked;
 static int64_t board_frames_moved_ms;
 static int64_t board_started_ms;
+static uint32_t board_state_refresh;
+static uint32_t board_state_keys;
 static uint32_t board_refresh_sent;
 static int64_t board_refresh_sent_ms;
 
+static struct held_key *held_slot(uint32_t button);
 static int runner_path(char *out, size_t size);
 static pid_t spawn(const char *program, char *const *arguments);
 static int take_front(struct game_board_frame *frame);
@@ -105,6 +112,8 @@ int game_session_start_board(const char *game, int width, int height, int best,
   board_frames_moved_ms = monotonic_ms();
   board_started_ms = board_frames_moved_ms;
   board_refresh_sent = 0;
+  board_state_refresh = 0;
+  board_state_keys = 0;
   board_refresh_sent_ms = board_frames_moved_ms;
   printf("FREETVBOXD GAME BOARD START PID=%d GAME=%s WIDTH=%d HEIGHT=%d ART=%d\n", (int)child,
     game, width, height, art_directory != NULL);
@@ -162,8 +171,19 @@ int game_session_board_state(void *out, size_t size) {
   if (before & 1) return 0;
   __sync_synchronize();
   memcpy(out, shared->board.state, size);
+  const uint32_t refresh = shared->board.state_refresh;
+  const uint32_t keys = shared->board.state_keys;
   __sync_synchronize();
-  return shared->board.state_serial == before;
+  if (shared->board.state_serial != before) return 0;
+  board_state_refresh = refresh;
+  board_state_keys = keys;
+  return 1;
+}
+
+void game_session_board_timing(int *refreshes, int *keys_waiting) {
+  if (!shared) return;
+  *refreshes = (int)(shared->board.refresh - board_state_refresh);
+  *keys_waiting = (int)(shared->board.keys_written - board_state_keys);
 }
 
 uint32_t game_session_board_events_written(void) {
@@ -259,15 +279,32 @@ enum game_place game_session_stop(void) {
 
 void game_session_press(uint32_t button) {
   if (!shared || !button) return;
-  const int64_t release = monotonic_ms() + TAP_HOLD_MS;
-  int slot = -1;
-  for (int i = 0; i < GAME_SESSION_BUTTONS; i++) {
-    if (held[i].button == button || (slot < 0 && !held[i].button)) slot = i;
-    if (held[i].button == button) break;
-  }
-  if (slot < 0) return;
-  held[slot] = (struct held_key){button, release};
-  shared->buttons |= button;
+  struct held_key *slot = held_slot(button);
+  if (!slot) slot = held_slot(0);
+  if (!slot) return;
+  const int64_t now = monotonic_ms();
+  const int lifted = button == lifted_button && now - lifted_ms < LIFT_MS;
+  const int64_t from_ms = lifted ? lifted_ms + LIFT_MS : now;
+  const int64_t tap_end_ms = from_ms + TAP_HOLD_MS;
+  const int longer_hold = slot->button == button && slot->release_ms > tap_end_ms;
+  *slot = (struct held_key){button, from_ms, longer_hold ? slot->release_ms : tap_end_ms};
+  if (!lifted) shared->buttons |= button;
+}
+
+int game_session_hold_until(uint32_t button, int64_t until_ms) {
+  struct held_key *slot = shared && button ? held_slot(button) : NULL;
+  if (!slot) return 0;
+  slot->release_ms = until_ms;
+  return 1;
+}
+
+void game_session_lift(uint32_t button) {
+  struct held_key *slot = shared && button ? held_slot(button) : NULL;
+  if (!slot) return;
+  slot->button = 0;
+  lifted_button = button;
+  lifted_ms = monotonic_ms();
+  shared->buttons &= ~button;
 }
 
 void game_session_hold(uint32_t buttons) {
@@ -281,7 +318,7 @@ void game_session_release_due(void) {
   for (int i = 0; i < GAME_SESSION_BUTTONS; i++) {
     if (!held[i].button) continue;
     if (now >= held[i].release_ms) held[i].button = 0;
-    else still |= held[i].button;
+    else if (now >= held[i].from_ms) still |= held[i].button;
   }
   shared->buttons = still | pad_held;
 }
@@ -312,6 +349,10 @@ int game_session_frame(struct game_frame *frame) {
   return 1;
 }
 
+int game_session_drawn(void) {
+  return shared && shared->state == GAME_STATE_RUNNING && shared->frame_serial > 1;
+}
+
 int game_session_failed(void) {
   if (runner <= 0) return 0;
   int status = 0;
@@ -323,6 +364,13 @@ int game_session_failed(void) {
     return 1;
   }
   return shared && shared->state == GAME_STATE_FAILED;
+}
+
+static struct held_key *held_slot(uint32_t button) {
+  for (int i = 0; i < GAME_SESSION_BUTTONS; i++) {
+    if (held[i].button == button) return &held[i];
+  }
+  return NULL;
 }
 
 static int runner_path(char *out, size_t size) {
@@ -357,6 +405,7 @@ static pid_t spawn(const char *program, char *const *arguments) {
   seen_width = 0;
   seen_height = 0;
   memset(held, 0, sizeof held);
+  lifted_button = 0;
   pad_held = 0;
   shown_serial = 0;
   return child;

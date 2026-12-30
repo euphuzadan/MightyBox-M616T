@@ -10,15 +10,19 @@
 typedef int (*freetvboxd_given_up_fn)(void);
 
 void freetvboxd_live_given_up_source(freetvboxd_given_up_fn given_up);
-int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t **module);
-int freetvboxd_live_claim_from_guide_grab(uint32_t frequency_hz, uint32_t **module);
-int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t **module);
+int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module);
+int freetvboxd_live_claim_from_guide_grab(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module);
+int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t bandwidth_mhz,
+  uint32_t **module);
 void freetvboxd_live_release(int tag);
 
 enum freetvboxd_signal_state {
   FREETVBOXD_SIGNAL_NO_TUNER,
   FREETVBOXD_SIGNAL_NO_LOCK,
   FREETVBOXD_SIGNAL_LOCKED,
+  FREETVBOXD_SIGNAL_HALF_LOCK,
 };
 
 #define FREETVBOXD_SIGNAL_UNREADABLE -1
@@ -31,6 +35,8 @@ struct freetvboxd_signal {
 };
 
 struct freetvboxd_signal freetvboxd_check_signal(uint32_t frequency_hz, uint32_t bandwidth_mhz);
+
+void freetvboxd_cut_signal_checks(int cut);
 
 int freetvboxd_frequency_in_use(uint32_t frequency_hz);
 int freetvboxd_frequency_streams(uint32_t frequency_hz);

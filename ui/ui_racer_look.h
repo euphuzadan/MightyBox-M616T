@@ -38,9 +38,6 @@
 #define RACER_PLAIN_SHADOW_OPA 200
 #define RACER_PLAIN_MOON_SHADOW_OPA 90
 #define RACER_CHIP_SIZE 80.0f
-#define RACER_TILT_PER_CURVE 250.0f
-#define RACER_STEER_TILT 3.0f
-#define RACER_MOST_TILT 4.0f
 #define RACER_LEAN_PER_TILT 2.5f
 #define RACER_CRASH_TILT 9.0f
 #define RACER_CRASH_LEAN 30.0f
@@ -101,9 +98,16 @@
 #define RACER_PRIZE_NAVY 0x1b2a4a
 #define RACER_SHIELD_STEP_MS 80
 #define RACER_SHIELD_FRAMES 4
-#define RACER_SHIELD_WIDE 1.08f
+#define RACER_SHIELD_SIDES 6
+#define RACER_SHIELD_ARCS 4
+#define RACER_SHIELD_ARC_LINES 4
+#define RACER_SHIELD_LINES (RACER_SHIELD_SIDES + RACER_SHIELD_ARCS * RACER_SHIELD_ARC_LINES)
+#define RACER_SHIELD_SPARKS 6
+#define RACER_SHIELD_LINE_SHARE 0.014f
 #define RACER_PRIZE_SCALE 1.4f
-#define RACER_DOME_FOOT 0.96f
+#define RACER_DOME_FOOT 0.966f
+#define RACER_DOME_BREAK_SCALE 1.1f
+#define RACER_SHIELD_BODY 0x1fd0ff
 #define RACER_FLAME_WIDTH 0.13f
 #define RACER_FLAME_LENGTH 0.5f
 #define RACER_FLAME_GLOW 1.8f
@@ -111,6 +115,10 @@
 #define RACER_FLAME_CORE 0.55f
 #define RACER_FLAME_TIP 0.25f
 #define RACER_BRAKE_GLOW_OPA 170
+#define RACER_SMOKE_COLOUR 0xe4e7ea
+#define RACER_SMOKE_PUFFS 3
+#define RACER_SMOKE_MS 420
+#define RACER_SMOKE_OPA 220
 #define RACER_HILL_COUNT 10
 #define RACER_STAR_COUNT 7
 
@@ -177,5 +185,24 @@ float racer_cap_left(void);
 float racer_rate_left(void);
 const char *racer_rate_text(int gear);
 int racer_shield_frame(int clock_ms);
+
+struct racer_shield_point {
+  float across;
+  float up;
+};
+
+struct racer_shield_line {
+  struct racer_shield_point from;
+  struct racer_shield_point to;
+  int arc;
+};
+
+struct racer_shield_spark {
+  struct racer_shield_point place;
+  float size;
+};
+
+void racer_shield_lines(int clock_ms, struct racer_shield_line lines[RACER_SHIELD_LINES]);
+void racer_shield_sparks(int clock_ms, struct racer_shield_spark sparks[RACER_SHIELD_SPARKS]);
 
 #endif

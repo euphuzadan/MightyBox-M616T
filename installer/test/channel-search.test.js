@@ -48,9 +48,21 @@ test('weak, late and mixed signals are all found, and weak ones are judged alone
   const after = await search({signals})
   assert.deepEqual(after.frequencies, before.frequencies)
   assert.deepEqual(after.weakFrequencies, before.weakFrequencies)
-  assert.deepEqual(after.weakInMegahertz, [536.5, 571.5, 599.5])
+  assert.deepEqual(after.weakInMegahertz, [536.5, 599.5])
+  assert.deepEqual([after.faintFrequencies, before.faintFrequencies], [[571.5e6], [571.5e6]])
   const alone = after.box.asked.filter((asked) => asked.length === 1).map(([one]) => one.frequency)
   assert.deepEqual(new Set(alone), new Set([536.5e6, 571.5e6, 599.5e6]))
+})
+
+test('a frequency with half a lock is searched 125 kHz beside its centre too', async () => {
+  const after = await search({signals: {...SYDNEY, 205.75: {}}, halfLocks: [205.625, 529.5]})
+  assert.deepEqual(after.inMegahertz, [177.5, 184.5, 191.5, 219.5, 226.5, 205.75])
+  assert.deepEqual(after.tunings.at(-1), {frequency: 205750000, bandwidth: 7})
+  assert.deepEqual(after.unchecked, [])
+  const plain = await search({signals: SYDNEY})
+  assert.equal(after.box.commands - plain.box.commands, 1)
+  const crowded = await search({signals: SYDNEY, halfLocks: plan.map(({frequency}) => frequency / 1e6)})
+  assert.equal(crowded.box.commands - plain.box.commands, 3)
 })
 
 test('errors that come only beside other tuners do not make a frequency weak', async () => {
@@ -75,7 +87,7 @@ test('a tuner that somebody uses leaves no frequency unchecked', async () => {
 })
 
 test('a weak frequency that loses its lock when it is judged stays in the weak list', async () => {
-  const after = await search({signals: {...SYDNEY, 529.5: {strength: 30, onlyOnTuner: 1}}})
+  const after = await search({signals: {...SYDNEY, 529.5: {strength: 30, errors: 3, onlyOnTuner: 1}}})
   assert.ok(after.weakInMegahertz.includes(529.5))
   const lost = await findSignals({plan: plan.slice(0, 2), tuners: 2,
     readAll: async (tunings) => tunings.map(({frequency}) => ({frequency, locked: true,

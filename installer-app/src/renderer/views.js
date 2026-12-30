@@ -12,8 +12,11 @@ import {addressFromLastTime, DARK_TV, LOOKING, macEnd, NEARBY_BOX} from '../../.
 import {FRIENDLY_TIME} from '../../../installer/src/friendly-time.js'
 import {isInstallKey, BRING_IN_TITLE, RESTART_NOTE, answersFor, hasSourceToOffer, isFileMissing}
   from '../../../installer/src/source-choice.js'
-import {tvStep} from '../../../installer/src/finish-words.js'
+import {OTHER_DEVICE} from '../../../installer/src/other-device.js'
+import {phoneUses, tvStep} from '../../../installer/src/finish-words.js'
 import {OLDER_BOX, STILL_IN_SERVICE_MODE, olderBoxSteps} from '../../../installer/src/older-box-words.js'
+import {READY_WITHOUT_TV} from '../../../installer/src/scan-words.js'
+import {NO_SIGNAL} from '../../../installer/src/no-signal-words.js'
 import {isBackInPart, readyTitle} from '../../../installer/src/came-back.js'
 import {CLEAR_KEEPS, CLEAR_TITLE, CLEAR_WARNING, CLEAR_WORD, bringInFirst, clearSummary, freeLine,
   isClearAgreed, otherFetchLine} from '../../../installer/src/clear-fetch-words.js'
@@ -29,7 +32,7 @@ const RUN_STEPS = {update: 'Update', repair: 'Repair', 'bring-in': 'Bring in', '
 const SCAN_PHASE = 'Find TV channels'
 
 export const renderParts = (state) => {
-  const screen = SSH_SCREENS[state.sshStop?.stage] ?? SCREENS[state.screen]
+  const screen = SSH_SCREENS[state.sshStop?.stage] ?? questionScreen(state) ?? SCREENS[state.screen]
   return {
     steps: stepsHtml(state),
     view: screen.view(state),
@@ -40,7 +43,7 @@ export const renderParts = (state) => {
 }
 
 const overlayHtml = ({prompt, ownershipOpen, ownershipTicked}) => {
-  if (prompt?.kind === 'ssh-stop') return ''
+  if (['ssh-stop', NO_SIGNAL].includes(prompt?.kind)) return ''
   if (prompt) return promptHtml(prompt)
   return ownershipOpen ? ownershipHtml({ticked: Boolean(ownershipTicked)}) : ''
 }
@@ -130,17 +133,19 @@ const findTheBox = (state) => {
   const {searching, boxes = [], chosen, notice, checking, connecting, reaching, isNearby, flow,
     cleaned, leftoverAddress, platform, isAddressOpen, addressNotice, hiddenNotice,
     isFinding} = state
-  const isTyping = !boxes.length || isAddressOpen || Boolean(addressNotice)
+  const own = boxes.filter(({isOther}) => !isOther)
+  const isTyping = !own.length || isAddressOpen || Boolean(addressNotice)
   return `
   <section${searching ? ' aria-busy="true"' : ''}>
     <h1>Find the box</h1>
     ${isQuietSearch(state) ? '' : `<div class="searching">
       ${searching || checking ? '<div class="progress is-busy"><span></span></div>' : ''}
       <span>${searchLine({searching, checking, connecting, reaching, isFinding, isNearby,
-    count: boxes.length})}</span>
+    count: own.length})}</span>
     </div>`}
     ${notice && !checking ? noticeHtml(notice) : ''}
     ${checking ? '' : lockedHtml(boxes.find(({host}) => host === chosen))}
+    ${checking || notice ? '' : otherDeviceHtml(boxes.find(({host}) => host === chosen))}
     ${cleaned ? noticeHtml({kind: 'good', text: CLEANED_TEXT}) : ''}
     ${boxes.length ? `<ul class="table" role="radiogroup" aria-label="Boxes">
       ${boxes.map((box) => boxChoice({box, flow, checked: box.host === chosen,
@@ -150,7 +155,7 @@ const findTheBox = (state) => {
       which? On each TV, Settings › Network shows its IP address.</p>` : ''}
     ${isTyping ? addressPanel(state) : openAddress(checking)}
     ${isTyping && flow !== 'manage' ? hiddenBoxPanel(state) : ''}
-    ${isTyping && !boxes.length && !searching && !addressNotice && !hiddenNotice && !isNearby &&
+    ${isTyping && !own.length && !searching && !addressNotice && !hiddenNotice && !isNearby &&
     flow !== 'manage' ? noBoxHelp({platform, checking}) : ''}
     ${leftoverAddress ? leftoverHtml({address: leftoverAddress, platform}) : ''}
   </section>`
@@ -169,6 +174,10 @@ const lockedHtml = (box) => {
       text: 'To update, repair or uninstall it, or to copy a report, open the installer on that ' +
         'computer.'})
 }
+
+const otherDeviceHtml = (box) => box?.isOther
+  ? noticeHtml({kind: 'warning', title: OTHER_DEVICE.warning, text: curlyQuotes(OTHER_DEVICE.advice)})
+  : ''
 
 const openAddress = (checking) => `<p class="hint"><button type="button" class="link is-inline"
   data-action="show-address"${checking ? ' disabled' : ''}>My box isn’t in the list</button></p>`
@@ -253,7 +262,7 @@ const leftoverHtml = ({address, platform}) => {
 }
 
 export const isQuietSearch = ({flow, boxes = [], checking, isNearby}) =>
-  flow !== 'manage' && !boxes.length && !checking && !isNearby
+  flow !== 'manage' && boxes.every(({isOther}) => isOther) && !checking && !isNearby
 
 export const searchLine = ({searching, checking, connecting, reaching, isFinding, isNearby,
   count}) => {
@@ -378,7 +387,7 @@ const ownershipHtml = ({ticked}) => {
 export const keepDatesTogether = (text) => escapeHtml(text)
   .replace(FRIENDLY_TIME, '<span class="no-wrap">$&</span>')
 
-const progress = ({phases, failed, action, musicAudible, showSteps, isSlow, trial, lastRun, drive}) => {
+const progress = ({phases, failed, action, musicAudible, showSteps, isSlow, trial, lastRun, drive, box}) => {
   const music = {audible: Boolean(musicAudible)}
   const current = phases.findIndex(({status}) => ['running', 'failed'].includes(status))
   const buttons = failed ? labelsOf(stoppedActions({action, phases, trial})) : []
@@ -388,7 +397,7 @@ const progress = ({phases, failed, action, musicAudible, showSteps, isSlow, tria
     music: action === 'install' && phase.title === SCAN_PHASE ? music : null})
   return `
   <section>
-    <h1>${progressTitle({failed, action})}</h1>
+    <h1>${progressTitle({failed, action, box})}</h1>
     ${failed ? '' : overallHtml({phases, action, current})}
     ${isSlow && !failed ? slowHtml({action, index: current}) : ''}
     ${INSTALLS.includes(action) && !failed && !isSlow ? leaveHtml(current) : ''}
@@ -467,7 +476,8 @@ const sshRemoved = ({removal: {message, advice}}) => `
       screen.</p>
   </section>`
 
-const progressTitle = ({failed, action}) => {
+const progressTitle = ({failed, action: started, box}) => {
+  const action = started === 'update' && box?.isAnotherVersion ? 'install' : started
   if (UNINSTALLS.includes(action)) {
     return failed ? 'The uninstall stopped' : 'Uninstalling Freetvbox'
   }
@@ -489,6 +499,7 @@ const progressTitle = ({failed, action}) => {
 const done = (state) => {
   const {action, result} = state
   if (UPDATED[action]) return updated(state)
+  if (result.isWithoutTv) return doneWithoutTv(state)
   if (!isBackInPart(result.across)) return `
   <section>
     <h1>${readyTitle(result.across)}</h1>
@@ -510,6 +521,17 @@ const done = (state) => {
   </section>`
 }
 
+const doneWithoutTv = ({result}) => `
+  <section>
+    <h1>${READY_WITHOUT_TV}</h1>
+    ${withoutTvHtml(result)}
+    ${packagesWarning(result)}
+    ${nextSteps(result)}
+  </section>`
+
+const withoutTvHtml = ({withoutTv = []}) => withoutTv
+  .map((line) => noticeHtml({kind: 'plain', ...line})).join('')
+
 const UPDATED = {update: 'Freetvbox is updated', repair: 'Freetvbox is repaired'}
 
 const updated = ({action, result}) => `
@@ -517,6 +539,7 @@ const updated = ({action, result}) => `
     <h1>${UPDATED[action]}</h1>
     <p class="lead">Your recordings, channels and settings are as they were.${
   result.welcomeWaits ? ` ${tvStep(result)}` : ''}</p>
+    ${withoutTvHtml(result)}
     ${weakChannelsWarning(result)}
     ${packagesWarning(result)}
   </section>`
@@ -525,8 +548,8 @@ const nextSteps = (result) => `
     <ul class="next-steps">
       ${nextThing({icon: 'tv', title: 'On the TV', html: tvStep(result)})}
       ${nextThing({icon: 'phone', title: 'On your phone', html: `Open
-        ${withExactText(`\`${result.webApp}\``)} to record, browse the guide or use your phone as
-        a remote. The page asks for a six-digit code from the TV. Your phone has to be on your home
+        ${withExactText(`\`${result.webApp}\``)} ${phoneUses(result)}. The page asks for
+        a six-digit code from the TV. Your phone has to be on your home
         Wi-Fi.`})}
       ${nextThing({icon: 'cable', title: 'The network cable', html: result.wifiAddress
     ? 'The box is on Wi-Fi now, so you can unplug the cable.'
@@ -556,6 +579,7 @@ const installed = ({box, version, chosen, boxFacts: facts, notice, checking: dis
     <h1>Freetvbox ${escapeHtml(box.version ?? '')} is on this box</h1>
     ${boxCard(box)}
     ${notice ? noticeHtml(notice) : ''}
+    ${box.isAnotherVersion && !notice ? noticeHtml(anotherVersionNotice({version})) : ''}
     ${box.isSilent && !notice ? noticeHtml(silentNotice({box, version})) : ''}
     ${box.action === 'newer' && chosen !== 'report' ? warningHtml(`This box has a newer Freetvbox. Download the newest
       installer to ${chosen === 'uninstall' ? 'uninstall' : 'repair'} it.`) : ''}
@@ -563,7 +587,7 @@ const installed = ({box, version, chosen, boxFacts: facts, notice, checking: dis
       ${box.action === 'newer' ? '' : optionRow({id: 'keep', chosen, disabled,
     title: keepTitle({box, version}), detail: keepDetail({box, version})})}
       ${canBringIn({box, facts}) ? optionRow({id: 'bring-in', chosen, disabled, title: BRING_IN_TITLE,
-    detail: escapeHtml(facts.summary ?? BRING_IN_UNKNOWN)}) : ''}
+    detail: escapeHtml(facts.needsScan ? BRING_IN_NEEDS_SCAN : facts.summary ?? BRING_IN_UNKNOWN)}) : ''}
       ${canClearFetch({box, facts}) ? optionRow({id: 'clear-fetch', chosen, disabled, title: CLEAR_TITLE,
     danger: true, detail: `${clearSummary(facts.fetchFiles)} ${freeLine(facts.fetchFiles)}`}) : ''}
       ${optionRow({id: 'report', chosen, disabled, title: 'Copy a report',
@@ -573,6 +597,11 @@ const installed = ({box, version, chosen, boxFacts: facts, notice, checking: dis
     </ul>
   </section>`
 
+const anotherVersionNotice = ({version}) => ({kind: 'plain', title: ANOTHER_VERSION_TITLE,
+  text: `It isn’t a standard release. You can install Freetvbox ${version} over it.`})
+
+const ANOTHER_VERSION_TITLE = 'This box has another version of Freetvbox'
+
 const silentNotice = ({box, version}) => ({kind: 'plain', title: SILENT_TITLE,
   text: box.action === 'newer' ? '' : `Choose ${keepTitle({box, version})} to fix it.`})
 
@@ -580,16 +609,22 @@ const SILENT_TITLE = 'Freetvbox is on this box, but nothing shows on the TV.'
 
 const BRING_IN_UNKNOWN = 'Look for recordings and settings that are still on the hard drive.'
 
+const BRING_IN_NEEDS_SCAN = 'Needs TV channels first.'
+
 const canBringIn = ({box, facts}) => Boolean(facts) && box.action !== 'newer' &&
   (!facts.sources || hasSourceToOffer(facts.sources))
 
 const canClearFetch = ({box, facts}) => box.action !== 'newer' && facts?.fetchFiles?.recordings > 0
 
-const keepTitle = ({box, version}) => box.action === 'repair' ? 'Repair' : `Update to ${version}`
+const keepTitle = ({box, version}) => {
+  if (box.isAnotherVersion) return `Install Freetvbox ${version}`
+  return box.action === 'repair' ? 'Repair' : `Update to ${version}`
+}
 
 const keepDetail = ({box, version}) => box.action === 'repair'
   ? `Install ${version} again over the top. Recordings, channels and settings stay.`
-  : 'Recordings, channels and settings stay. The box restarts during the update.'
+  : `Recordings, channels and settings stay. The box restarts during the ${
+    box.isAnotherVersion ? 'install' : 'update'}.`
 
 const bringIn = ({box, boxFacts: facts, sources, source, answers = {}, notice, checking}) => `
   <section class="confirm bring-in">
@@ -953,6 +988,24 @@ const sshStop = ({sshStop: {page: {title, message, tvLine, cause, kept}}}) => `
     ${noticeHtml({kind: 'warning', title: kept[0], text: kept.slice(1).join(' ')})}
   </section>`
 
+const questionScreen = ({prompt}) => prompt?.kind === NO_SIGNAL ? {view: noSignal, actions: noSignalActions} : null
+
+const noSignal = ({prompt: {page}}) => `
+  <section class="no-signal">
+    <h1>${page.title}</h1>
+    <p class="lead">${page.message}</p>
+    ${noticeHtml({kind: 'plain', title: page.isRepair ? 'No aerial at the moment?' : 'No aerial?',
+    text: page.without})}
+    ${page.later ? noticeHtml({kind: 'plain', title: 'Recordings and settings', text: page.later}) : ''}
+    ${page.untested ? noticeHtml({kind: 'warning', title: 'TV isn’t tested', text: page.untested}) : ''}
+  </section>`
+
+const noSignalActions = ({prompt: {page}}) => ({
+  quiet: [page.backLabel && {label: page.backLabel, action: 'signal-stop'},
+    {label: page.continueLabel, action: 'signal-continue'}].filter(Boolean),
+  primary: {label: 'Try again', action: 'signal-again'}
+})
+
 const withPortTogether = (text) => text.replaceAll('port 22', 'port\u00a022')
 
 const sshStopActions = ({prompt}) => {
@@ -1006,7 +1059,7 @@ const installedPrimary = ({box, version, chosen}) => {
   if (chosen === 'uninstall') return {label: 'Next', action: 'choose-uninstall'}
   if (chosen === 'bring-in') return {label: 'Next', action: 'choose-bring-in'}
   if (chosen === 'clear-fetch') return {label: 'Next', action: 'choose-clear-fetch'}
-  return {label: box.action === 'repair' ? 'Repair' : `Update to ${version}`, action: 'update'}
+  return {label: keepTitle({box, version}), action: 'update'}
 }
 
 const promptHtml = ({kind, title, detail, yesLabel, noLabel, options = [], chosen = 0, code,
@@ -1113,6 +1166,7 @@ const runStepName = ({action, chosen, box, screen}) => {
   if (UNINSTALL_SCREENS.includes(screen)) return 'Uninstall'
   if (screen === 'report') return RUN_CHOICES.report
   if (RUN_STEPS[action] && screen !== 'installed' && screen !== 'find-the-box') return RUN_STEPS[action]
+  if (chosen === 'keep' && box?.isAnotherVersion) return 'Install'
   if (chosen === 'keep' && box?.action === 'update') return 'Update'
   return RUN_CHOICES[chosen] ?? 'Repair or uninstall'
 }
@@ -1202,13 +1256,14 @@ const boxChoice = ({box, flow, checked, disabled}) => {
   const isInstalled = box.kind === 'installed'
   const isUnfinished = box.kind === 'unfinished'
   const isLocked = box.kind === 'locked'
-  const isReady = !(disabled && checked) && !isInstalled && !isUnfinished && !isLocked && !box.problem && !box.isOlder
+  const isReady = !(disabled && checked) && !isInstalled && !isUnfinished && !isLocked && !box.problem && !box.isOlder && !box.isOther
   const title = isInstalled ? `Freetvbox ${escapeHtml(box.version ?? '')}`.trim()
     : isUnfinished ? UNINSTALL_TITLES[box.uninstall]
-      : isLocked ? 'Fetch Mighty with Freetvbox' : 'Fetch Mighty in Service Mode'
+      : isLocked ? 'Fetch Mighty with Freetvbox' : box.isOther ? OTHER_DEVICE.title
+        : 'Fetch Mighty in Service Mode'
   const side = disabled && checked ? 'Checking…' : box.problem ? escapeHtml(box.problem) : isInstalled ? hasFreetvboxWords(flow) : isUnfinished
     ? UNINSTALL_SIDES[box.uninstall] : isLocked ? 'Saved password not on this computer'
-      : box.isOlder ? 'Can’t install yet' : 'Ready to install'
+      : box.isOlder ? 'Can’t install yet' : box.isOther ? OTHER_DEVICE.side : 'Ready to install'
   return `<li class="row">
   <button type="button" class="choice" role="radio" aria-checked="${checked}"
     data-action="choose-box" data-host="${escapeHtml(box.host)}"${disabled ? ' disabled' : ''}>
@@ -1229,8 +1284,8 @@ const boxCard = (box, isAnswering = true) => `<div class="box-card">
 </div>`
 
 const phaseRow = ({title, status, detail, error, advice, music, isLive}) => {
-  const icon = {done: lineIcon('check'), failed: lineIcon('cross')}[status] ?? ''
-  const label = {done: 'Done', failed: 'Stopped', running: '', waiting: ''}[status]
+  const icon = {done: lineIcon('check'), skipped: '–', failed: lineIcon('cross')}[status] ?? ''
+  const label = {done: 'Done', skipped: 'Skipped', failed: 'Stopped', running: '', waiting: ''}[status]
   const liveHtml = status === 'running' && isLive ? `<div class="live">
     <span class="live-main" data-live="main">${withExactText(detail ?? '')}</span>
     <span class="live-side number" data-live="side"></span>

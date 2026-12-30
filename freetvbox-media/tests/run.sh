@@ -33,7 +33,7 @@ docker run --rm -v "$PWD":/v freetvbox-re arm-linux-gnueabihf-gcc -static -std=g
   /v/freetvbox-media/tests/address_test.c /v/freetvbox-media/address_rules.c
 docker run --rm --platform "$platform" -v "$PWD":/v "$(docker images -q "freetvbox-media-$(echo "$platform" | tr / -)" | head -1)" \
   sh -c 'cd /v/freetvbox-media && lib=/v/build/media/$1 && gcc -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -O1 -static \
-    -I. -I$lib/include -o /tmp/tail-test tests/tail_test.c text_lines.c web_address.c \
+    -I. -I$lib/include -o /tmp/tail-test tests/tail_test.c text_lines.c web_address.c part_cipher.c \
     $lib/lib/libavformat.a $lib/lib/libavcodec.a $lib/lib/libswresample.a $lib/lib/libavutil.a \
     -lmbedtls -lmbedx509 -lmbedcrypto -lz -lm && /tmp/tail-test' sh "$(echo "$platform" | tr / -)"
 docker network create "$network" > /dev/null
@@ -53,14 +53,21 @@ docker exec "$server" sh -c "echo 0 > /proc/sys/net/ipv6/conf/all/disable_ipv6
   ip -6 addr add $home6/64 dev eth0
   ip -6 route add 2a0e:1c00:0:2a00::/56 dev eth0"
 docker exec "$server" sh /v/freetvbox-media/tests/make-certificate.sh /v/build/media/secure
-docker exec -d "$server" python3 /v/freetvbox-media/tests/stream_server.py \
+docker exec -d "$server" python3 -B /v/freetvbox-media/tests/stream_server.py \
   "$address" "$own" "$public" "$public6" "$home6" \
   /v/build/media/secure/server.pem /v/build/media/secure/server.key
-docker exec -d "$server" python3 /v/freetvbox-media/tests/server.py "$own"
-docker exec -d "$server" python3 /v/freetvbox-media/tests/home_server.py "$address"
-docker run --rm --init --privileged --security-opt seccomp=freetvbox-media/tests/no-getrandom.json \
-  --network "$network" --platform "$platform" -v "$PWD":/v -e SERVER="$address" -e PUBLIC="$public" \
-  -e PROGRAM="$program" "$box" sh /v/freetvbox-media/tests/secure.sh
-docker run --rm --init --privileged --network "$network" --ip "$own" --platform "$platform" -v "$PWD":/v \
-  -e SERVER="$address" -e OWN="$own" -e PUBLIC="$public" -e PUBLIC6="$public6" -e HOME6="$home6" -e OWN6="$own6" -e PROGRAM="$program" -e ROUNDS="${ROUNDS:-40}" \
-  "$box" sh /v/freetvbox-media/tests/inside.sh
+docker exec -d "$server" python3 -B /v/freetvbox-media/tests/server.py "$own"
+docker exec -d "$server" python3 -B /v/freetvbox-media/tests/home_server.py "$address"
+in_box() {
+  docker run --rm --init --privileged --network "$network" --ip "$own" --platform "$platform" -v "$PWD":/v \
+    -e SERVER="$address" -e OWN="$own" -e PUBLIC="$public" -e PUBLIC6="$public6" -e HOME6="$home6" -e OWN6="$own6" -e PROGRAM="$program" -e ROUNDS="${ROUNDS:-40}" \
+    "$box" sh "/v/freetvbox-media/tests/$1.sh"
+}
+without_random() {
+  docker run --rm --init --privileged --security-opt seccomp=freetvbox-media/tests/no-getrandom.json \
+    --network "$network" --platform "$platform" -v "$PWD":/v -e SERVER="$address" -e PUBLIC="$public" \
+    -e PROGRAM="$program" "$box" sh /v/freetvbox-media/tests/secure.sh
+}
+for part in ${PARTS:-secure inside redirects playlists locked}; do
+  if [ "$part" = secure ]; then without_random; else in_box "$part"; fi
+done

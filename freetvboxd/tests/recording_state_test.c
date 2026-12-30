@@ -282,6 +282,10 @@ void ad_scan_forget(const char *recording_path) {
   (void)recording_path;
 }
 
+void ad_scan_release(const char *recording_path) {
+  (void)recording_path;
+}
+
 void recording_pictures_release(const char *recording_path) {
   (void)recording_path;
 }

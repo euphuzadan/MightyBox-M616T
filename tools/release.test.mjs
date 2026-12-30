@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {readFileSync} from 'node:fs'
+import crypto from 'node:crypto'
+import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {KITS, KIT_DESCRIPTOR_BYTES_LIMIT, KIT_FILE_LIMIT, gameArtName, gameArtPaths, gameArtTag,
-  kitDescriptorFor, manifestFor} from './release.mjs'
+  kitDescriptorFor, manifestFor, publicKeyHex, signManifest} from './release.mjs'
+import {isUpdateKeyAllowed} from './update-key-allowed.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const UPDATE_NAME_LIMIT = 31
@@ -67,4 +70,36 @@ test('the game-art descriptor lists every pack file with its size', () => {
   assert.ok(descriptor.files.every(({bytes}) => bytes > 0))
   assert.ok(Buffer.byteLength(kitDescriptorFor({kind: 'game-art', tag, files})) <=
     KIT_DESCRIPTOR_BYTES_LIMIT, 'the box reads descriptors up to 40960 bytes')
+})
+
+const newKey = () => {
+  const pem = crypto.generateKeyPairSync('ed25519').privateKey.export({format: 'pem', type: 'pkcs8'})
+  return {pem, hex: publicKeyHex(pem)}
+}
+
+const releaseFolder = ({signer, isChanged = false}) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'freetvbox-release-'))
+  const files = [{name: 'freetvboxd', data: Buffer.from('build')}]
+  const manifest = manifestFor({version: '1.2.3', files})
+  writeFileSync(path.join(folder, 'freetvboxd'), isChanged ? 'changed' : 'build')
+  if (!signer) return folder
+  writeFileSync(path.join(folder, 'manifest.json'), manifest)
+  writeFileSync(path.join(folder, 'manifest.sig'), signManifest({manifest, privateKeyPem: signer.pem}))
+  return folder
+}
+
+test('only a signed release, or the holder of the signing key, puts the update key in an installer', async () => {
+  const [ours, theirs] = [newKey(), newKey()]
+  const allowed = (release, key) => {
+    const folder = releaseFolder(release)
+    const signingKeyFile = key && path.join(folder, 'key.pem')
+    if (key) writeFileSync(signingKeyFile, key.pem)
+    return isUpdateKeyAllowed({folder, publicKey: ours.hex, signingKeyFile})
+  }
+  assert.equal(await allowed({signer: ours}), true)
+  assert.equal(await allowed({signer: null}), false)
+  assert.equal(await allowed({signer: theirs}), false)
+  assert.equal(await allowed({signer: ours, isChanged: true}), false)
+  assert.equal(await allowed({signer: null}, theirs), false)
+  assert.equal(await allowed({signer: null}, ours), true)
 })
