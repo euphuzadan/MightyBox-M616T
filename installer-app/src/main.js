@@ -4,9 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
-import {createController} from './controller.js'
-import {realCore, reachCore} from './core.js'
-import {createFakeCore} from './fake-core.js'
 import {finishNotice, stopNotice} from './finish-notice.js'
 import {closeWords, signalCloseWords, sshCloseWords} from './renderer/stopped-words.js'
 import {createRunLog, NEW_DISCUSSION, ownName} from '../../installer/src/run-log.js'
@@ -15,17 +12,16 @@ import {createLaunchGuard} from './launch-guard.js'
 import {createStartWatch, isOneColour, relaunchArgs, relaunchedRung} from './start-watch.js'
 import {createInstallAccessRecord, grantSandboxReadAccess} from './install-access.js'
 import {REPAIR_LABEL} from '../../installer/src/ownership.js'
-import {STATE_ROOT} from '../../installer/src/state.js'
 
 const LINKS = {
-  help: 'https://furey.github.io/freetvbox/install',
-  command: 'https://furey.github.io/freetvbox/install#via-the-command-line',
-  ownership: 'https://furey.github.io/freetvbox/faq#is-my-box-mine-to-change',
-  drive: 'https://furey.github.io/freetvbox/hard-drive',
-  memorySetting: 'https://furey.github.io/freetvbox/troubleshooting#no-memory-setting',
-  serviceMode: 'https://furey.github.io/freetvbox/service-mode',
-  discussions: 'https://github.com/furey/freetvbox/discussions',
-  newest: 'https://github.com/furey/freetvbox/releases/latest'
+  help: 'https://github.com/euphuzadan/MightyBox-M616T#readme',
+  command: 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/installer/README.md',
+  ownership: 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/faq.md#is-my-box-mine-to-change',
+  drive: 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/hard-drive.md',
+  memorySetting: 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/troubleshooting.md#no-memory-setting',
+  serviceMode: 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/service-mode.md',
+  discussions: 'https://github.com/euphuzadan/MightyBox-M616T/discussions',
+  newest: 'https://github.com/euphuzadan/MightyBox-M616T/releases'
 }
 const DRAW_WAIT_MS = 10000
 const PICTURE_WAIT_MS = 5000
@@ -50,20 +46,29 @@ const state = {window: null, controller: null, log: null, startWatch: null, rung
   drawTimer: null, processStops: 0, run: null, isQuitting: false, isReloadOffered: false,
   blocker: null, closingAfterRun: false, isErrorShown: false, notification: null, faultReady: null}
 
-const main = () => {
+const main = async () => {
+  if (!usesFakeBox()) {
+    dialog.showErrorBox('MightyBox source preview',
+      'Installation and device management are disabled in this preview. No box was contacted.')
+    return app.quit()
+  }
   if (process.env.FREETVBOX_USER_DATA) app.setPath('userData', process.env.FREETVBOX_USER_DATA)
   if (!app.requestSingleInstanceLock()) return app.quit()
-  state.log = createRunLog({folder: path.join(STATE_ROOT, 'logs'), version: APP_VERSION})
+  // The inherited installer resolves its credential directory at import time.
+  // Keep simulated log rotation and all installer state under Electron's profile.
+  const simulatorState = path.join(app.getPath('userData'), 'simulator-state')
+  process.env.FREETVBOX_HOME = simulatorState
+  state.log = createRunLog({folder: path.join(simulatorState, 'logs'), version: APP_VERSION})
   state.log.start('app')
   catchStrayErrors({log: state.log.write, onError: tellStrayError})
   beginLaunch()
   repairInstallFolderAccess()
   app.enableSandbox()
   app.setAboutPanelOptions({
-    applicationName: 'Freetvbox Installer',
+    applicationName: 'MightyBox Installer',
     applicationVersion: APP_VERSION,
     copyright: 'Free and open source under the GPL-3.0-or-later licence.',
-    credits: 'Freetvbox is an independent project. It is not made, endorsed, or supported by ' +
+    credits: 'MightyBox is a fork of James Furey’s Freetvbox. It is not made, endorsed, or supported by ' +
       'Fetch TV. The Figtree font is under the SIL Open Font Licence 1.1. ' +
       'The music of the channel search is “Local Forecast – Elevator” by Kevin MacLeod ' +
       '(incompetech.com), licensed under CC BY 4.0.'
@@ -77,15 +82,18 @@ const main = () => {
   app.on('quit', () => state.log.finish())
   app.on('child-process-gone', (_event, details) => onChildProcessGone(details))
   app.on('web-contents-created', (_event, contents) => lockDownContents(contents))
-  app.whenReady().then(start)
+  const [{createController}, {createFakeCore}] = await Promise.all([
+    import('./controller.js'), import('./fake-core.js')
+  ])
+  app.whenReady().then(() => start(createController, createFakeCore))
 }
 
-const start = () => {
+const start = (createController, createFakeCore) => {
   nativeTheme.themeSource = 'dark'
   blockRemoteRequests()
   Menu.setApplicationMenu(buildMenu())
   const controller = createController({
-    core: usesFakeBox() ? createFakeCore() : {...realCore, ...reachCore},
+    core: createFakeCore(),
     appVersion: APP_VERSION,
     emit: (event) => {
       send('run:event', event)
@@ -110,7 +118,7 @@ const createWindow = (controller) => {
     height: 820,
     minWidth: 760,
     minHeight: 640,
-    title: 'Freetvbox Installer',
+    title: 'MightyBox Installer (simulation)',
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#0b1117',
@@ -273,7 +281,7 @@ const offerCommandLine = async () => {
 const ask = async ({message, detail, buttons}) => {
   state.log.write(`Dialog: ${message} [${buttons.join(' / ')}]`)
   const response = testAnswer() ?? (await dialog.showMessageBox({type: 'warning',
-    title: 'Freetvbox Installer', message, detail, buttons, defaultId: 0,
+    title: 'MightyBox Installer', message, detail, buttons, defaultId: 0,
     cancelId: buttons.length - 1, noLink: true})).response
   if (state.isQuitting) return null
   state.log.write(`Dialog answer: ${buttons[response]}.`)
@@ -448,7 +456,7 @@ const callBack = (notice) => {
 const pickBackupFile = async () => {
   const {canceled, filePaths} = await dialog.showOpenDialog(state.window, {
     title: 'Choose a backup file', properties: ['openFile'],
-    filters: [{name: 'Freetvbox backup', extensions: ['json']}]})
+    filters: [{name: 'MightyBox backup', extensions: ['json']}]})
   return canceled ? null : filePaths[0]
 }
 
@@ -462,9 +470,10 @@ const pickReportFile = async () => {
 
 const shownFolder = () => {
   const home = os.homedir()
-  return process.platform !== 'win32' && STATE_ROOT.startsWith(`${home}/`)
-    ? STATE_ROOT.replace(home, '~')
-    : STATE_ROOT
+  const folder = path.dirname(state.log.folder)
+  return process.platform !== 'win32' && folder.startsWith(`${home}/`)
+    ? folder.replace(home, '~')
+    : folder
 }
 
 const textOrNull = (value) => (typeof value === 'string' ? value : null)
@@ -589,4 +598,4 @@ const buildMenu = () => Menu.buildFromTemplate([
   ]}
 ])
 
-main()
+await main()

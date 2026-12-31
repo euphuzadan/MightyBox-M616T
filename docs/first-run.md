@@ -1,9 +1,11 @@
 ---
 title: First-run setup
-description: The first things to set on the TV after Freetvbox is installed.
+description: Historical first-run setup for Freetvbox on the Fetch Mighty.
 ---
 
 # First-run setup
+
+> **Freetvbox reference only.** These steps follow an upstream Freetvbox installation. MightyBox RC3 is a [source preview](preview.md) with no supported installer. Leave your current software in place.
 
 Once the install finishes you can watch and record straight away. The TV shows **Freetvbox is ready** and stays there until you pick up the remote, or it asks you to set up your remote first.
 

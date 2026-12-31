@@ -36,6 +36,8 @@ static pthread_mutex_t published_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct output_state published;
 static int started;
 static int game_rate_restore = -1;
+static int pip_restore = -1;
+static int game_active, pip_active;
 static struct output_choice choice = {UI_RESOLUTION_COUNT, UI_PICTURE_RATE_COUNT};
 static struct output_choice tried;
 static struct output_trial trial;
@@ -55,6 +57,7 @@ static void look_at_tv(int64_t now);
 static void read_tv_again(int hotplug, int64_t now);
 static void use_tv(const char *reason);
 static int game_keeps_format(void);
+static int pip_keeps_format(void);
 static void choose_and_apply(const char *reason, int base);
 static void keep_current(const char *reason);
 static int apply_tv_system(int tv_system);
@@ -139,7 +142,7 @@ void display_output_poll(void) {
     return;
   }
   look_at_tv(now);
-  if (choice_due && !game_keeps_format()) use_tv("CONNECTED");
+  if (choice_due && !game_keeps_format() && !pip_keeps_format()) use_tv("CONNECTED");
 }
 
 void display_output_try(enum ui_resolution wanted) {
@@ -204,6 +207,7 @@ void display_output_cancel_trial(void) {
 }
 
 void display_output_set_game_rate(int sixty_hertz) {
+  game_active = sixty_hertz;
   end_4k_trial("GAME");
   if (!sixty_hertz) {
     if (game_rate_restore < 0) return;
@@ -212,6 +216,7 @@ void display_output_set_game_rate(int sixty_hertz) {
       if (game_rate_restore < 0) return;
     }
     const int failed = apply_tv_system(game_rate_restore);
+    if (failed) output_revert_start(&revert, game_rate_restore, monotonic_ms());
     printf("FREETVBOXD OUTPUT GAME RATE RESTORED TO=%s FAILED=%d\n",
       output_format_name(game_rate_restore), failed);
     game_rate_restore = -1;
@@ -226,10 +231,59 @@ void display_output_set_game_rate(int sixty_hertz) {
     output_format_name(target), known && supported);
   if (!known || !supported) return;
   if (apply_tv_system(target)) {
-    apply_tv_system(before);
+    if (apply_tv_system(before)) output_revert_start(&revert, before, monotonic_ms());
     return;
   }
   game_rate_restore = before;
+}
+
+void display_output_set_pip(int open, int needs_full_hd) {
+  pip_active = open;
+  if (open) end_4k_trial("PIP");
+  if (!open) {
+    if (pip_restore < 0) return;
+    if (choice_due && !resting) {
+      use_tv("PIP_CLOSED");
+      if (pip_restore < 0) return;
+    }
+    const int format = pip_restore;
+    pip_restore = -1;
+    if (rested_from != NOT_RESTING) {
+      rested_from = format;
+      return;
+    }
+    const int failed = apply_tv_system(format);
+    printf("FREETVBOXD OUTPUT PIP RESTORED TO=%s FAILED=%d\n", output_format_name(format), failed);
+    if (failed) output_revert_start(&revert, format, monotonic_ms());
+    return;
+  }
+  if (!needs_full_hd || pip_restore >= 0 || trial.active || revert.active) return;
+  const int before = current_tv_system();
+  const int target = output_format_for_pip(before);
+  if (target < 0) return;
+  const int failed = apply_tv_system(target);
+  printf("FREETVBOXD OUTPUT PIP FROM=%s TO=%s FAILED=%d\n", output_format_name(before),
+    output_format_name(target), failed);
+  if (!failed) pip_restore = before;
+  else if (apply_tv_system(before)) output_revert_start(&revert, before, monotonic_ms());
+}
+
+int display_output_in_4k(void) {
+  return output_format_for_pip(current_tv_system()) >= 0;
+}
+
+void display_banner_format(char *out, size_t size, char *brief, size_t capacity, unsigned width, unsigned height) {
+  pthread_mutex_lock(&published_lock);
+  const struct output_state state = published;
+  pthread_mutex_unlock(&published_lock);
+  const enum ui_picture_rate rate = output_format_rate_of(state.tv_system);
+  if (!width || !height || state.width <= 0 || state.height <= 0 || !output_rate_chosen(rate)) {
+    brief[0] = out[0] = 0;
+    return;
+  }
+  snprintf(brief, capacity, "%u to %s", height, output_format_name(state.tv_system));
+  snprintf(out, size, "%ux%u to %dx%d @ %d Hz", width, height, state.width, state.height,
+    rate == UI_PICTURE_RATE_60 ? 60 : 50);
 }
 
 void display_output_describe_json(char *out, size_t size) {
@@ -282,7 +336,9 @@ static void take_4k_request(int64_t now) {
 static const char *trial_4k_refusal(int tv_system) {
   if (listing_of(tv_system) != TV_LISTING_YES) return "tv-does-not-list-it";
   if (trial.active || revert.active) return "other-change-running";
-  if (game_rate_restore >= 0) return "game";
+  if (pip_active) return "pip";
+  if (game_active) return "game";
+  if (!hdmi_connected()) return "disconnected";
   if (resting || rested_from != NOT_RESTING) return "standby";
   return current_tv_system() < 0 ? "format-unknown" : NULL;
 }
@@ -313,7 +369,7 @@ static void try_choice(struct output_choice wanted, enum output_question questio
   if (!started || trial.active || revert.active) return;
   struct tv_formats tv;
   read_tv_formats(&tv);
-  const int before = current_tv_system();
+  const int before = pip_restore >= 0 ? pip_restore : current_tv_system();
   const int target = output_format_wanted(wanted, &tv, before);
   printf("FREETVBOXD OUTPUT TRY SETTING=%s HZ=%d FROM=%s TO=%s\n",
     output_setting_key(wanted.resolution),
@@ -326,6 +382,7 @@ static void try_choice(struct output_choice wanted, enum output_question questio
     show_setting();
     return;
   }
+  pip_restore = -1;
   if (question == OUTPUT_QUESTION_RESOLUTION) settings_set_resolution_offered();
   if (apply_tv_system(target)) {
     const int restored = apply_tv_system(before);
@@ -392,12 +449,18 @@ static void use_tv(const char *reason) {
   const int base = standing_tv_system();
   rested_from = NOT_RESTING;
   game_rate_restore = -1;
+  pip_restore = -1;
   choose_and_apply(reason, base);
   show_setting();
 }
 
 static int game_keeps_format(void) {
   return game_rate_restore >= 0 &&
+    tv_listing_of(&watch.tv.formats, current_tv_system()) != TV_LISTING_NO;
+}
+
+static int pip_keeps_format(void) {
+  return pip_restore >= 0 &&
     tv_listing_of(&watch.tv.formats, current_tv_system()) != TV_LISTING_NO;
 }
 
@@ -452,6 +515,7 @@ static void rest_picture(void) {
   if (before < 0 || before == resting) return;
   if (apply_tv_system(resting)) {
     const int restored = apply_tv_system(before);
+    if (restored) output_revert_start(&revert, before, monotonic_ms());
     printf("FREETVBOXD OUTPUT REST FAILED FROM=%s RESTORE_FAILED=%d\n", output_format_name(before),
       restored);
     return;
@@ -517,7 +581,8 @@ static void show_setting(void) {
 
 static int standing_tv_system(void) {
   if (rested_from != NOT_RESTING) return rested_from;
-  return game_rate_restore >= 0 ? game_rate_restore : current_tv_system();
+  if (game_rate_restore >= 0) return game_rate_restore;
+  return pip_restore >= 0 ? pip_restore : current_tv_system();
 }
 
 static void publish_now(void) {

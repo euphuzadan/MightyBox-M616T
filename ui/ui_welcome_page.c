@@ -65,7 +65,7 @@ static void build_page(void) {
   page = ui_splash_page(holder);
   ui_splash_chips(page);
   title_font = ui_splash_title_font();
-  ui_splash_words(page, title_font, COLOUR_TEXT_1, "Freetvbox is ready",
+  ui_splash_words(page, title_font, COLOUR_TEXT_1, "MightyBox is ready",
     has_video ? video_note : no_video_note);
   lv_obj_t *hints = ui_hint_bar(page, LV_SIZE_CONTENT, 0);
   ui_key_hint(hints, "OK", "Start");

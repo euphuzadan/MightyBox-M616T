@@ -19,7 +19,7 @@ export const BRING_IN_TITLE = 'Bring in recordings or settings'
 export const RESTART_NOTE = 'If settings change, the box restarts at the end, so wait until ' +
   'nothing’s recording.'
 export const OTHERS_STAY = 'Choose one. The others aren’t deleted.'
-export const FILE_QUESTION = 'Have a Freetvbox backup file?'
+export const FILE_QUESTION = 'Have a backup file?'
 export const FILE_CONTENTS = 'It has settings, favourites and series recordings. It doesn’t have ' +
   'recordings.'
 export const LOCK_AGAIN = 'If you used a parental lock or Settings PIN, set it again on the TV.'

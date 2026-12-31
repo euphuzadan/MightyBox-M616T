@@ -17,7 +17,7 @@ test('the build step names the measured size, in the installer and in the preten
 test('the guides name the total of the downloads', () => {
   const total = Object.values(MEASURED_MB).reduce((sum, size) => sum + size, 0)
   const rounded = Math.ceil(total / 10) * 10
-  for (const file of ['README.md', 'docs/install.md']) {
+  for (const file of ['README-upstream.md', 'docs/install.md']) {
     assert.match(read(file), new RegExp(`about ${rounded}&nbsp;MB of downloads`), file)
   }
 })

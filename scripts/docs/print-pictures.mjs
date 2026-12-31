@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { delay, withChromePage } from './chrome-page.mjs'
 
-const baseUrl = process.argv[2] ?? 'http://localhost:4173/freetvbox/'
+const baseUrl = process.argv[2] ?? 'http://localhost:4173/MightyBox/'
 const outFolder = process.argv[3] ?? fileURLToPath(new URL('../../docs/public/diagrams', import.meta.url))
 const icons = JSON.parse(readFileSync(new URL('../diagrams/lucide-icons.json', import.meta.url), 'utf8'))
 

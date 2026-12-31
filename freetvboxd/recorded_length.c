@@ -261,8 +261,13 @@ static int write_store_lines(FILE *file) {
 
 #ifdef __linux__
 static struct store_stamp stamp_of_store(void) {
+#if defined(SYS_stat64) && !defined(__USE_TIME_BITS64)
   struct stat64 info;
   if (syscall(SYS_stat64, store_path, &info)) return (struct store_stamp){-1, -1, -1};
+#else
+  struct stat info;
+  if (stat(store_path, &info)) return (struct store_stamp){-1, -1, -1};
+#endif
   return (struct store_stamp){info.st_size, info.st_mtim.tv_sec, info.st_mtim.tv_nsec};
 }
 #else

@@ -3,7 +3,7 @@
 #include <unistd.h>
 #include "disk_notice.h"
 
-#define COPY_HELP "To copy recordings, ask the person who set up Freetvbox."
+#define COPY_HELP "To copy recordings, ask the person who set up MightyBox."
 
 static const char *seen_path;
 static struct disk_notice_seen seen;

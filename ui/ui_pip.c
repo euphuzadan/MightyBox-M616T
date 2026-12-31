@@ -1,8 +1,9 @@
 #include <stdio.h>
 #include "ui_internal.h"
 
-#define WINDOW_WIDTH ui_px(UI_PIP_WIDTH)
-#define WINDOW_HEIGHT ui_px(UI_PIP_HEIGHT)
+#define WINDOW_WIDTH ui_px(small_window ? UI_PIP_SMALL_WIDTH : UI_PIP_WIDTH)
+#define WINDOW_HEIGHT ui_px(small_window ? UI_PIP_SMALL_HEIGHT : UI_PIP_HEIGHT)
+#define LABEL_WIDTH ui_px(UI_PIP_WIDTH)
 #define OUTLINE_WIDTH ui_px(2)
 #define SPAN_GAP ui_px(24)
 #define MARK_SIZE ui_px(40)
@@ -12,7 +13,7 @@
 #define LABEL_PAD ui_px(16)
 #define LABEL_ROW_GAP ui_px(10)
 #define LABEL_HINT_GAP ui_px(20)
-#define LABEL_INNER_WIDTH (WINDOW_WIDTH - 2 * LABEL_PAD)
+#define LABEL_INNER_WIDTH (LABEL_WIDTH - 2 * LABEL_PAD)
 #define HINT_COLUMN_WIDTH ((LABEL_INNER_WIDTH - LABEL_HINT_GAP) / 2)
 #define SHADOW_WIDTH ui_px(40)
 #define SHADOW_SPREAD ui_px(6)
@@ -24,6 +25,7 @@
 
 static lv_obj_t *side_bars[SIDE_BARS];
 static int narrow_picture;
+static int small_window;
 static lv_obj_t *shadow;
 static lv_obj_t *frame;
 static lv_obj_t *mark;
@@ -49,6 +51,8 @@ static lv_obj_t *speaker_disc(lv_obj_t *screen, lv_obj_t **glyph);
 static void place_big_mark(void);
 static int big_focus_drawn(void);
 static void place(void);
+static void size_window(void);
+static int label_x(void);
 static void style_frame(void);
 static void set_covered(int solid);
 static void fill_label(void);
@@ -98,6 +102,16 @@ void ui_pip_set_window_bars(int narrow) {
   lv_obj_invalidate(lv_screen_active());
 }
 
+void ui_pip_set_small(int small) {
+  if (small_window == (small != 0)) return;
+  small_window = small != 0;
+  if (!frame) return;
+  place();
+  ui_pip_refresh(label_wanted);
+  ui_pip_changed();
+  lv_obj_invalidate(lv_screen_active());
+}
+
 void ui_pip_cover_window(void) {
   set_covered(1);
 }
@@ -137,7 +151,7 @@ int ui_pip_span_shift(int bottom) {
   const int side = ui_pip_side(bottom);
   if (!side) return 0;
   const int span_left = side < 0
-    ? window_x() + WINDOW_WIDTH + OUTLINE_WIDTH + SPAN_GAP
+    ? window_x() + ui_px(UI_PIP_WIDTH) + OUTLINE_WIDTH + SPAN_GAP
     : SCREEN_PAD;
   return span_left + ui_px(UI_PIP_SPAN_WIDTH) / 2 - SCREEN_WIDTH / 2;
 }
@@ -177,7 +191,6 @@ static void build(lv_obj_t *screen) {
   build_side_bars(screen);
   shadow = lv_obj_create(screen);
   lv_obj_remove_style_all(shadow);
-  lv_obj_set_size(shadow, WINDOW_WIDTH, WINDOW_HEIGHT);
   lv_obj_set_style_shadow_width(shadow, SHADOW_WIDTH, 0);
   lv_obj_set_style_shadow_offset_y(shadow, SHADOW_OFFSET, 0);
   lv_obj_set_style_shadow_spread(shadow, SHADOW_SPREAD, 0);
@@ -186,7 +199,6 @@ static void build(lv_obj_t *screen) {
   lv_obj_remove_flag(shadow, LV_OBJ_FLAG_SCROLLABLE);
   frame = lv_obj_create(screen);
   lv_obj_remove_style_all(frame);
-  lv_obj_set_size(frame, WINDOW_WIDTH + 2 * OUTLINE_WIDTH, WINDOW_HEIGHT + 2 * OUTLINE_WIDTH);
   lv_obj_set_style_border_width(frame, OUTLINE_WIDTH, 0);
   lv_obj_remove_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_style_bg_color(frame, lv_color_hex(COLOUR_BG), 0);
@@ -199,7 +211,6 @@ static void build_side_bars(lv_obj_t *screen) {
   for (int i = 0; i < SIDE_BARS; i++) {
     side_bars[i] = lv_obj_create(screen);
     lv_obj_remove_style_all(side_bars[i]);
-    lv_obj_set_size(side_bars[i], SIDE_BAR_WIDTH, WINDOW_HEIGHT);
     lv_obj_set_style_bg_color(side_bars[i], lv_color_black(), 0);
     lv_obj_set_style_bg_opa(side_bars[i], LV_OPA_COVER, 0);
     lv_obj_remove_flag(side_bars[i], LV_OBJ_FLAG_SCROLLABLE);
@@ -264,7 +275,7 @@ static void build_mark(lv_obj_t *screen) {
 }
 
 static void build_label(lv_obj_t *screen) {
-  label = ui_card(screen, WINDOW_WIDTH, LV_SIZE_CONTENT);
+  label = ui_card(screen, LABEL_WIDTH, LV_SIZE_CONTENT);
   lv_obj_set_style_pad_all(label, LABEL_PAD, 0);
   lv_obj_set_style_radius(label, ROW_RADIUS, 0);
   label_hints = lv_obj_create(label);
@@ -277,7 +288,20 @@ static void build_label(lv_obj_t *screen) {
   lv_obj_set_style_pad_row(label_hints, LABEL_ROW_GAP, 0);
 }
 
+static void size_window(void) {
+  lv_obj_set_size(shadow, WINDOW_WIDTH, WINDOW_HEIGHT);
+  lv_obj_set_size(frame, WINDOW_WIDTH + 2 * OUTLINE_WIDTH, WINDOW_HEIGHT + 2 * OUTLINE_WIDTH);
+  for (int i = 0; i < SIDE_BARS; i++) {
+    lv_obj_set_size(side_bars[i], SIDE_BAR_WIDTH, WINDOW_HEIGHT);
+  }
+}
+
+static int label_x(void) {
+  return on_left() ? SCREEN_PAD : SCREEN_WIDTH - SCREEN_PAD - LABEL_WIDTH;
+}
+
 static void place(void) {
+  size_window();
   place_big_mark();
   place_side_bars();
   const int x = window_x();
@@ -287,10 +311,10 @@ static void place(void) {
   lv_obj_set_pos(mark, x + WINDOW_WIDTH - MARK_INSET - MARK_SIZE,
     y + WINDOW_HEIGHT - MARK_INSET - MARK_SIZE);
   if (!on_bottom()) {
-    lv_obj_align(label, LV_ALIGN_TOP_LEFT, x, y + WINDOW_HEIGHT + OUTLINE_WIDTH + LABEL_GAP);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, label_x(), y + WINDOW_HEIGHT + OUTLINE_WIDTH + LABEL_GAP);
     return;
   }
-  lv_obj_align(label, LV_ALIGN_BOTTOM_LEFT, x, y - OUTLINE_WIDTH - LABEL_GAP - SCREEN_HEIGHT);
+  lv_obj_align(label, LV_ALIGN_BOTTOM_LEFT, label_x(), y - OUTLINE_WIDTH - LABEL_GAP - SCREEN_HEIGHT);
 }
 
 static void style_frame(void) {

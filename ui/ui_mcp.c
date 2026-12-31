@@ -18,7 +18,7 @@
 #define GUIDE_NAME_Y ui_px(240)
 #define GUIDE_Y ui_px(272)
 #define ADD_KEYS_TEXT "Add keys in the web app"
-#define NO_ADDRESS_TEXT "Connect Freetvbox to your home network to see its address"
+#define NO_ADDRESS_TEXT "Connect MightyBox to your home network to see its address"
 #define DATE_TEXT 32
 
 enum server_row { ROW_OFF, ROW_ON, ROW_KEYS, ROW_DELETE, SERVER_ROWS };
@@ -217,7 +217,7 @@ static void build_api_page(lv_obj_t *page) {
   reference_name = build_text(page, ui_fonts.body, COLOUR_TEXT_2, REFERENCE_NAME_Y);
   reference_label = build_text(page, ui_fonts.section, COLOUR_TEXT_1, REFERENCE_Y);
   lv_obj_t *guide = build_text(page, ui_fonts.body, COLOUR_TEXT_2, GUIDE_NAME_Y);
-  ui_set_wrapped_text(guide, "Guide with examples:");
+  ui_set_wrapped_text(guide, "Freetvbox API guide");
   lv_obj_t *guide_link = build_text(page, ui_fonts.section, COLOUR_TEXT_1, GUIDE_Y);
   lv_label_set_text(guide_link, "furey.github.io/freetvbox/http-api");
 }

@@ -74,8 +74,8 @@ const SettingRow = {
     </label>
     <label v-else class="setting-row switch-row">
       <setting-text :label="row.label" :note="row.note" />
-      <input class="switch" type="checkbox" role="switch" :checked="Boolean(value)"
-        :disabled="saving" @change="flip($event.target)">
+      <input class="switch" type="checkbox" role="switch" :checked="!row.disabled && Boolean(value)"
+        :disabled="row.disabled || saving" @change="flip($event.target)">
     </label>
   `,
   setup(props) {
@@ -201,7 +201,7 @@ const StatusCards = {
         <p class="detail"><exact-text :text="away.detail" /></p>
       </page-card>
       <page-card page="status" title="Software">
-        <info-row label="Freetvbox" :value="box?.version || noResponse" />
+        <info-row label="MightyBox" :value="box?.version || noResponse" />
         <info-row label="Recorder" :value="recorder" />
         <button v-if="canRestore(box?.update)" class="button quiet" type="button"
           @click="confirmRestore(box.update)">Restore previous version</button>
@@ -331,7 +331,7 @@ const developerStateText = (developer, count, address) => {
   }
   if (!developer.ready) {
     return 'On, but developer keys do not work because this box has no maintenance key. ' +
-      'Run the Freetvbox installer again with an SSH key.'
+      'Ask the MightyBox maintainer about recovery for this build.'
   }
   return count
     ? `On. ${countText(count, 'key')} added. Sign in with ${sshCommand(address)}.`

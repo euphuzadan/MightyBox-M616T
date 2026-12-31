@@ -57,6 +57,15 @@ static void test_window_rects(void) {
   expect(rect_is(pip_full_rect(1920, 1080), 0, 0, 1920, 1080), test, "full screen");
 }
 
+static void test_separate_windows(void) {
+  const char *test = "separate windows";
+  expect(pip_needs_separate_windows(3840) && !pip_needs_separate_windows(1920), test, "only in 4K");
+  expect(rect_is(pip_window_rect(PIP_TOP_RIGHT, 3840, 2160), 2700, 180, 960, 540), test,
+    "top right in 4K");
+  expect(rect_is(pip_window_rect(PIP_BOTTOM_LEFT, 3840, 2160), 180, 1440, 960, 540), test,
+    "bottom left in 4K");
+}
+
 static void test_sizes(void) {
   const char *test = "decode sizes";
   const struct pip_size sd = pip_decode_size("MPEG2VIDEO");
@@ -118,6 +127,7 @@ static void test_ui_rules(void) {
 
 int main(void) {
   test_window_rects();
+  test_separate_windows();
   test_arrivals();
   test_sizes();
   test_tuners();

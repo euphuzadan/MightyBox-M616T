@@ -304,7 +304,7 @@ configure_dlna() {
   cat > $root/etc/minidlna.base.conf <<'DLNA'
 media_dir=V,/var/lib/freetvbox-shared
 wide_links=yes
-model_name=Freetvbox
+model_name=MightyBox M616T
 db_dir=/var/lib/minidlna
 log_dir=/var/log
 port=8200
@@ -385,7 +385,7 @@ video_missed() {
 wanted_name() {
   name=
   [ -f $name_file ] && IFS= read -r name < $name_file
-  printf '%s' "${name:-Freetvbox}"
+  printf '%s' "${name:-MightyBox}"
 }
 write_config() {
   { cat /etc/minidlna.base.conf; printf 'friendly_name=%s\n' "$1"; } > /etc/minidlna.conf.new

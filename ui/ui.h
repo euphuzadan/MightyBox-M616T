@@ -420,6 +420,7 @@ enum ui_resolution {
   UI_RESOLUTION_1080P,
   UI_RESOLUTION_1080I,
   UI_RESOLUTION_720P,
+  UI_RESOLUTION_2160P,
   UI_RESOLUTION_COUNT,
 };
 
@@ -897,6 +898,7 @@ struct ui_settings_handlers {
   void (*pair_game_pad)(const char *address);
   void (*cancel_game_pad_search)(void);
   void (*forget_game_pad)(void);
+  void (*select_game_pad)(int, struct ui_game_pad *);
   void (*set_game_tips_seen)(int seen);
   void (*set_game_choices)(int game, const struct ui_game_choices *choices);
   void (*play_game)(int game);
@@ -1006,6 +1008,10 @@ struct ui_game_thumbs {
   struct ui_cover_picture simple;
 };
 
+void ui_open_file_options(void);
+void ui_cheat_sink(void (*send)(unsigned,const char*));
+void ui_file_controls(void (*send)(unsigned,unsigned));
+void ui_file_result(const char *text);
 struct ui_games_handlers {
   void (*play_file)(const struct ui_game_file *file);
   void (*pause_file)(int paused);
@@ -1082,6 +1088,7 @@ struct ui_updates {
   char previous[UI_VERSION_TEXT];
   char source[UI_UPDATE_SOURCE_TEXT];
   int64_t last_check;
+  int preview;
 };
 
 struct ui_settings_actions {
@@ -1263,6 +1270,8 @@ void ui_intro_skip(void);
 enum ui_install_cover { UI_INSTALL_NONE, UI_INSTALL_RUNNING, UI_INSTALL_STOPPED };
 void ui_set_install_hold(enum ui_install_cover wanted);
 int ui_install_hold_showing(void);
+int ui_live_format_visible(void);
+void ui_live_format(const char *text, const char *brief);
 void ui_set_player_handlers(ui_play_fn play, ui_stop_fn stop, ui_pause_fn pause);
 void ui_set_pip_handlers(const struct ui_pip_handlers *handlers);
 void ui_set_pip_corner(int corner);
@@ -1270,6 +1279,7 @@ void ui_set_pip_focus_border(int shown);
 int ui_pip_open(void);
 int ui_pip_sync(const struct ui_pip_truth *truth);
 void ui_pip_set_window_bars(int narrow_picture);
+void ui_pip_set_small(int small);
 void ui_pip_cover_window(void);
 void ui_pip_show_window_picture(void);
 void ui_set_speed_handler(ui_speed_fn speed);

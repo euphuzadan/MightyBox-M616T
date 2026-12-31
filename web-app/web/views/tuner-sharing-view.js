@@ -43,7 +43,7 @@ const TunerSharingView = {
         add&nbsp;a&nbsp;tuner.</p>
       <p class="detail"><strong>Jellyfin:</strong> open Dashboard, then Live TV, and add a
         tuner&nbsp;device.</p>
-      <p class="detail">Record on Freetvbox, not in these apps. A recording in Plex or Jellyfin also
+      <p class="detail">Schedule recordings on MightyBox. A recording in Plex or Jellyfin
         stops when the box needs&nbsp;the&nbsp;tuner.</p>
     </section>
   `,

@@ -9,6 +9,8 @@
 
 #define GAME_SESSION_BUTTONS 8
 
+int game_network_save_directory(const char *root, const char *path, char *out, size_t size);
+
 struct game_frame {
   const uint32_t *pixels;
   int width;
@@ -49,6 +51,10 @@ void game_session_next_stage(void);
 enum game_place game_session_stop(void);
 enum game_place game_session_place(void);
 void game_session_press(uint32_t button);
+void game_session_cheats(unsigned mask,const char *code);
+void game_session_menu(unsigned action,unsigned flags);
+uint32_t game_quick_notice(void);
+void game_session_second(uint32_t buttons);
 int game_session_hold_until(uint32_t button, int64_t until_ms);
 void game_session_lift(uint32_t button);
 void game_session_hold(uint32_t buttons);

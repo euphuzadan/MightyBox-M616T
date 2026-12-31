@@ -304,6 +304,7 @@ test('boot.sh runs the uninstall before the update step and never starts Freetvb
   const main = text.slice(text.indexOf('main() {'), text.indexOf('\n}\n', text.indexOf('main() {')))
   assert.ok(main.indexOf('uninstall_requested && uninstall_boot') < main.indexOf('update_step boot'))
   const body = text.slice(text.indexOf('uninstall_boot() {'))
+  assert.match(body, /mount_data \|\| stop .*\n  sh \$home\/uninstall\.sh check/)
   assert.match(body.slice(0, body.indexOf('\n}\n')), /sh \$home\/uninstall\.sh run\n  stop /)
 })
 
@@ -479,12 +480,12 @@ test('review 6: a failures count that cannot be written stops at once, with no r
   assert.equal(box.reboots(), 0)
 })
 
-test('"Uninstall stopped" on the TV names the page with the one-line command', () => {
+test('"Uninstall stopped" on the TV names the matching build and fork', () => {
   const box = makeBox({envToolFails: true})
   requestOk(box, 'b')
   for (let attempt = 0; attempt < 3 && boot(box).status !== 2; attempt++);
   assert.match(screen(box), /^Uninstall stopped$/m)
-  assert.match(screen(box), /uninstall again from a computer: furey\.github\.io\/freetvbox\/uninstall\.$/m)
+  assert.match(screen(box), /uninstall again from a computer using the same MightyBox build\. See github\.com\/euphuzadan\/MightyBox-M616T\.$/m)
   assert.doesNotMatch(screen(box), /--finish/)
 })
 

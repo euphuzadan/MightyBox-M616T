@@ -1,11 +1,13 @@
 ---
 title: Settings
-description: Where to find each Freetvbox setting on the TV, what it's for and which ones are worth changing.
+description: Where to find MightyBox TV settings and what changes in the source preview.
 ---
 
 # Settings
 
-You don't have to change anything here to use Freetvbox, but there's plenty to play with if you like things a certain way. You can change most of it from your phone too, in the [web app](/using-web-app).
+> **MightyBox RC3 is a [source preview](preview.md).** Installation and recovery are unverified. The screenshots and linked Freetvbox guides show the original project. Do not use upstream installers or recovery tools on a MightyBox installation.
+
+The TV groups settings by purpose. Many of these controls also appear in the [web app](/using-web-app).
 
 ![The Settings groups: System, Channels, Recordings, Picture and sound, Power and remote, Network, Games and Kids.](/screens/settings.png)
 
@@ -19,13 +21,13 @@ If you only look at a few, try these:
 
 | Setting           | What it's for                                                                                                 |
 | ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| About             | Shows the version, plays the welcome video again, and has [Uninstall](/uninstall) on Red ●                    |
-| Updates           | [Updates](/updates) install by themselves. You can check for one now, or go back to the previous version      |
+| About             | Shows the version and credits. Red ● opens the uninstall screen. Removal is unverified in this preview.      |
+| Updates           | Online updates are disabled. Restore previous version appears only when the box lists a local backup.         |
 | Status            | Checks the signal, the hard drive and the network. Look here first when [something's wrong](/troubleshooting) |
 | Clock             | 12-hour or 24-hour time                                                                                       |
 | Parental controls | Blocks programmes and channels, and locks Settings with a PIN. See [Parental controls](#parental-controls)    |
 | Developer         | SSH access, MCP server and HTTP API, for [AI apps, scripts and tinkering](/developer-tools)                   |
-| Restart and reset | Restart Freetvbox, or [Reset settings](/reset-settings), which also clears your game saves and scores         |
+| Restart and reset | Restart MightyBox, or [Reset settings](/reset-settings), which also clears your game saves and scores         |
 
 ### Parental controls
 
@@ -115,9 +117,10 @@ To keep a recording whatever happens, press Info on it in Recordings and protect
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
 | Subtitles and audio | Subtitles and how they look, and audio description for people who are blind or have low vision       |
 | Picture             | See [Picture settings](#picture-settings)                                                            |
+| Picture adjustments | Experimental brightness, contrast, saturation, hue, sharpness and colour temperature controls. Requires an M616T with factory firmware 1.0.2622. |
 | Sound               | Surround sound. Change it to Stereo only if some channels have no sound                              |
 | Screensaver         | When it starts, and how often there's confetti                                                       |
-| Menu title          | Swap Freetvbox at the top of the menu for a greeting or your own title, such as the name of the room |
+| Menu title          | Replace MightyBox at the top of the menu with a greeting or your own title, such as the room name    |
 | Play menu sounds    | A soft click as you move around. Off by default                                                      |
 | Scroll bars         | Show them always, or only while you scroll                                                           |
 
@@ -158,7 +161,7 @@ Show picture in picture focus border puts a teal border around whichever [pictur
 | IP address                 | Keep the box at the [same address](#fixed-ip-address)                                                                                                                                         |
 | Web app                    | Shows the code to scan to get the [web app](/using-web-app) on your phone                                                                                                                     |
 | Away from home             | Use the web app when you're out, [through Tailscale](/away-from-home)                                                                                                                         |
-| Paired computers           | The computers that can update, repair and uninstall Freetvbox, and how to [add another](/install#another-computer). They have full control of the box, so remove any you don't use with Red ● |
+| Paired computers           | Paired computers have full control of MightyBox. Remove any you no longer trust with Red ●.                                                                                                   |
 | Always show network symbol | The Ethernet or Wi-Fi symbol near the clock. When this is off, it shows for a moment when the connection changes, and for as long as there's no connection                                    |
 
 If you're looking for the box in your router's list of devices, its name starts with `freetvbox-`.

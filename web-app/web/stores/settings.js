@@ -50,7 +50,8 @@ export const canRestore = (update) => Boolean(update?.previous) && update.state 
 
 export const confirmRestore = (update) => askToConfirm({
   title: `Restore version ${update.previous}?`,
-  body: 'Restoring restarts Freetvbox. Recordings and settings stay.',
+  body: 'Rollback restarts MightyBox. Recovery has not been verified for this preview. ' +
+    'Back up your recordings and settings first.',
   action: 'Restore',
   onConfirm: async () => {
     await api('POST', 'update/revert')

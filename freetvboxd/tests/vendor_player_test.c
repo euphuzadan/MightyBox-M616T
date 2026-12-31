@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include "timeshift_readers.h"
+#include "vendor_player_2622.h"
 
 static void *pretend_dlsym(void *library, const char *name);
 #define dlsym pretend_dlsym
@@ -458,6 +459,20 @@ static void test_the_length_grows(void) {
   expect(vendor_grow(PRETEND_LENGTH + 9999, PRETEND_TOTAL_MS) == VENDOR_REFUSED,
     "an unknown library is left alone");
   expect(!memcmp(&length, library_stream + STREAM_LENGTH, sizeof length), "with no write");
+  fill_library_stream();
+  told_length = PRETEND_LENGTH;
+  expect(!vendor_file_length(&bytes) && !vendor_requires_reopen(), "direct layout validated");
+  const int64_t invalid = 0;
+  put_in_library(STREAM_LAST_PICTURE, &invalid, sizeof invalid);
+  expect(vendor_grow(PRETEND_LENGTH + 1880, PRETEND_TOTAL_MS) == VENDOR_REFUSED &&
+    vendor_requires_reopen(), "an invalidated last picture cancels the direct update");
+  fill_library_stream();
+  expect(!vendor_file_length(&bytes) && !vendor_requires_reopen(), "validated again");
+  told_length = -1;
+  expect(vendor_file_length(&bytes) && vendor_requires_reopen(), "a failed length clears approval");
+  expect(vendor_grow(PRETEND_LENGTH + 1880, PRETEND_TOTAL_MS) == VENDOR_REFUSED,
+    "a failed probe cannot leave an old stream writable");
+  told_length = PRETEND_LENGTH;
 }
 
 static void test_a_read_that_hangs_does_not_hold_the_growth(void) {
@@ -499,6 +514,24 @@ static void test_the_code_with_the_place_of_the_lock(void) {
   FILE *library = fopen(LIBRARY_PATH, "rb");
   if (!library) {
     printf("vendor player: code of the library skipped, no %s\n", LIBRARY_PATH);
+    return;
+  }
+  char digest[2 * SHA256_BYTES + 1];
+  if (sha256_file_hex(LIBRARY_PATH, digest, NULL)) {
+    fclose(library);
+    expect(0, "the vendor library is readable");
+    return;
+  }
+  /* Only the exact M616T library has an alternate expected profile.
+   * Retain the original positive signature test for the direct layout. */
+  if (!strcmp(digest, LIBRARY_2622_SHA256)) {
+    const int read = !fseek(library, LENGTH_2622_ADDRESS, SEEK_SET) &&
+      fread(code, 1, sizeof code, library) == sizeof code;
+    fclose(library);
+    expect(read && length_mode(code) == VENDOR_GROWTH_REOPEN_2622 &&
+      !vendor_length_code_known(code), "1.0.2622 uses public API reopening only");
+    code[18]++;
+    expect(length_mode(code) == VENDOR_GROWTH_UNKNOWN, "different code is not 1.0.2622");
     return;
   }
   const int read = !fseek(library, LENGTH_CODE_ADDRESS, SEEK_SET) &&

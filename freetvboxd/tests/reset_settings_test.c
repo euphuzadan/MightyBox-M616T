@@ -215,14 +215,22 @@ static void test_clears_and_keeps(void) {
 
 static void test_late_saves_are_cleared(void) {
   fill_box();
+  put("alpine/var/lib/mighty-games/storage.conf");
+  put("alpine/var/lib/mighty-games/.storage-abc123");
+  put("alpine/var/lib/mighty-games/server.pem");
   reset_settings_request(box, VERSION);
   reset_settings_revoke(box);
+  expect(!present("alpine/var/lib/mighty-games/storage.conf"), "SMB", "login revoked");
+  expect(!present("alpine/var/lib/mighty-games/.storage-abc123"), "SMB", "temp removed");
+  put("alpine/var/lib/mighty-games/storage.conf");
   put("settings.conf");
   put("web/tokens.txt");
   put("reminders.txt.new");
   put("ssh/maintenance_keys");
   expect(reset_settings_finish(box, VERSION) == 0, "late saves", "finished");
   check_cleared_and_kept("late saves");
+  expect(!present("alpine/var/lib/mighty-games/storage.conf"), "SMB", "late login cleared");
+  expect(present("alpine/var/lib/mighty-games/server.pem"), "SMB", "HTTPS cert kept");
   expect(!present("reminders.txt.new"), "late saves", "a half-written save is cleared");
 }
 

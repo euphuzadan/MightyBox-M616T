@@ -11,7 +11,7 @@ import {goodBackup} from '../../backup-fixtures.js'
 
 const HOST = '127.0.0.1'
 const AUTHORISED = '/root/.ssh/authorized_keys'
-const OUR_SOURCE = 'https://github.com/furey/freetvbox/releases'
+const OUR_SOURCE = 'https://github.com/euphuzadan/MightyBox-M616T/releases'
 const OUR_KEY = fs.readFileSync('/v/boot-hook/update-key.pub', 'utf8')
 const [SEVEN, NINE] = [177500000, 191500000]
 const RECORDING = '/recordings/Family show.ts'

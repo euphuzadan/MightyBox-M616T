@@ -310,6 +310,38 @@ test('recording from the Guide keeps the row, every channel card and the scroll 
       rowKept: true, scheduled: true})
   })
 
+test('the intro spells MightyBox and leaves the remote usable', {skip}, async () => {
+  const {context, page} = await openPage('remote')
+  await page.waitForSelector('#view-remote')
+  await page.emulateMedia({reducedMotion: 'no-preference'})
+  const word = await page.evaluate(async () => {
+    const {startIntro} = await import('/intro.js')
+    sessionStorage.removeItem('freetvbox.introPlayed')
+    const done = startIntro()
+    const title = document.querySelector('.intro-word')?.textContent
+    await done
+    return title
+  })
+  assert.equal(word, 'MightyBox')
+  assert.equal(await page.locator('.intro').count(), 0)
+  assert.ok(await page.isVisible('#view-remote'))
+  await context.close()
+})
+
+test('an old update preference cannot enable updates in the preview', {skip}, async () => {
+  const {context, page} = await openPage('settings/system')
+  await page.route('**/api/v1/settings', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({response, json: {...await response.json(), auto_update: true}})
+  })
+  await page.reload()
+  const updates = page.locator('#settings-group .switch-row', {hasText: 'Automatic updates'})
+  await updates.waitFor()
+  assert.equal(await updates.locator('input').isDisabled(), true)
+  assert.equal(await updates.locator('input').isChecked(), false)
+  await context.close()
+})
+
 test('switching a setting keeps every row and the scroll position', {skip}, async () => {
   const {context, page} = await openPage('settings/picture-and-sound')
   await page.waitForSelector('#settings-group .switch-row input')
@@ -376,6 +408,7 @@ test('the programme sheet keeps its title and buttons when its details arrive', 
 test('the desktop Status dashboard keeps its tiles on a revisit', {skip}, async () => {
   const {context, page} = await openPage('settings/status', DESKTOP)
   await page.waitForSelector('#settings-dashboard .tile.software')
+  assert.match(await page.textContent('#settings-dashboard .tile.software .tile-figure'), /^MightyBox\b/)
   await page.evaluate(() => { location.hash = '#remote' })
   await settle(page)
   await watchNodes(page, {root: '#settings-dashboard'})
@@ -388,7 +421,7 @@ test('the desktop Status dashboard keeps its tiles on a revisit', {skip}, async 
 
 test('the Status page says why nothing plays, on a phone and a desktop', {skip}, async () => {
   const stopped = {restart: 'after_recording', title: "TV, radio and video can't be played",
-    detail: 'Freetvbox restarts when the recording ends, at 9:30pm.'}
+    detail: 'MightyBox restarts when the recording ends, at 9:30pm.'}
   for (const [name, viewport, place] of [['phone', PHONE, '#settings-cards'],
     ['desktop', DESKTOP, '#settings-dashboard']]) {
     const {context, page} = await openPage('settings/status', viewport)
@@ -468,7 +501,7 @@ test('a message shows above every open dialog', {skip}, async () => {
     const question = await page.locator('.restore-sheet[open]').innerText()
     await context.close()
     assert.ok(seen, `restore sheet at ${viewport.width}`)
-    assert.match(question, /Recordings stay\.\s+Freetvbox restarts\./)
+    assert.match(question, /MightyBox restarts\.\s+Restore is unverified in this preview\./)
   }
 })
 
@@ -483,14 +516,14 @@ test('a restore that changed series names them until Done', {skip}, async () => 
   const open = await page.locator('.restore-sheet[open]').count()
   await context.close()
   assert.deepEqual(lines, ['1 series recording not restored: Harbour Patrol.',
-    'Paused: Night Sky.', 'Kept from this box: Garden Life.', 'Freetvbox is restarting.'])
+    'Paused: Night Sky.', 'Kept from this box: Garden Life.', 'MightyBox is restarting.'])
   assert.equal(open, 0)
 })
 
 test('a restore with nothing to name shows a message', {skip}, async () => {
   const {context, page} = await openPage('settings/backup')
   await restoreWith(page, {restored: true, restarting: true, series_left_out: []})
-  await page.waitForSelector('#toast:text-is("Backup restored. Freetvbox is restarting.")')
+  await page.waitForSelector('#toast:text-is("Backup restored. MightyBox is restarting.")')
   const open = await page.locator('.restore-sheet[open]').count()
   await context.close()
   assert.equal(open, 0)

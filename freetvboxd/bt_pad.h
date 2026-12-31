@@ -17,6 +17,8 @@ struct bt_pad_sinks {
 
 void bt_pad_init(const char *run_directory, const char *data_directory,
   bt_pad_address_test *is_remote, const struct bt_pad_sinks *sinks);
+int bt_pad_owns(const uint8_t *address);
+int bt_pad_pairing_busy(void);
 void bt_pad_restore(void);
 int bt_pad_is_command(const char *command);
 void bt_pad_command(const char *command, int bluetooth_available, int remote_pairing);

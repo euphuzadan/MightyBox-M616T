@@ -113,6 +113,7 @@ static void test_names(void) {
   fresh_box();
   agent_access_set_enabled(1);
   static const char *const refused[] = {"", "   ", "\n", "Freetvbox", "FREE TV BOX", "Fr\303\251etvb0x",
+    "MightyBox", "MIGHTY BOX", "MightyBox update", "MightyB\xe2\x80\x8box",
     "The box", "Settings", "Freetvbox update", "\xe2\x80\x8b",
     "\xd0\xa1laude Fr\xd0\xb5\xd0\xb5tvbox", "\xe2\xa0\x80",
     "Ƒreetvbox", "Codex 🎬", "Jose\xcc\x81"};

@@ -292,7 +292,7 @@ const firstStatusCheck = async (name) => {
 }
 
 const showBoxName = (status) => {
-  const name = status?.freetvboxd?.box_name || 'Freetvbox'
+  const name = status?.freetvboxd?.box_name || 'MightyBox'
   document.title = name
   document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', name)
   return status
@@ -539,7 +539,7 @@ const uploadGames = async (event) => {
       toast(megabytes
         ? `${file.name} is too big. Files of this type can be up to ` +
           `${sizeText(megabytes * MEGABYTE)}`
-        : `${file.name}: Freetvbox cannot play this type of file`)
+        : `${file.name}: MightyBox cannot play this type of file`)
       await new Promise((done) => setTimeout(done, 3000))
       continue
     }

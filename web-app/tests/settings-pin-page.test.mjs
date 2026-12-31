@@ -156,7 +156,7 @@ test('the Settings tab asks, and Cancel stays on the tab before', options, async
   assert.deepEqual(await question(page),
     ['Type the Settings PIN', 'Settings are locked with a PIN.'])
   assert.equal(await page.textContent('#pin-ask-forgot'),
-    'Forgot the PIN? Run freetvbox reset-pin on the computer that installed Freetvbox.')
+    'Forgot the PIN? Ask the MightyBox maintainer for help with this build.')
   assert.equal(await page.isVisible('#view-settings'), false)
   await keepPicture(page, 'web-1-settings-asks')
   await page.click('#pin-ask-cancel')

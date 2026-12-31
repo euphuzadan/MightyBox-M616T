@@ -33,7 +33,7 @@ static const char *const subtitle_colours[] = {"white", "yellow"};
 static const char *const subtitle_backgrounds[] = {
   "box", "rounded_see_through", "outline", "see_through", "rounded_box",
 };
-static const char *const resolutions[] = {"automatic", "1080p", "1080i", "720p"};
+static const char *const resolutions[] = {"automatic", "1080p", "1080i", "720p", "2160p"};
 static const char *const four_three_choices[] = {"bars", "fill", "stretch"};
 static const char *const surround_sounds[] = {"automatic", "stereo_only"};
 static const char *const radio_moves[] = {"every_minute", "every_5_minutes", "every_15_minutes"};

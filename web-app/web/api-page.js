@@ -62,7 +62,7 @@ const operationBody = (spec, operation) => {
   const authText = operation.auth.needsToken
     ? 'Send the pairing token as Authorization: Bearer <token>.'
     : operation.auth.label === 'Box only'
-      ? 'No token. Works only from the box itself (over SSH, with SSH access on).'
+      ? 'No token. Works only from the box itself, for example through an authorised SSH session.'
       : 'No token needed.'
   return element('div', 'op-body',
     ...prose(operation.description),
@@ -98,7 +98,7 @@ const render = () => {
   const spec = state.documents[state.spec.id]
   const operations = operationsOf(spec).filter((operation) => matchesQuery(operation, state.query))
   const groups = groupByTag(spec, operations)
-  document.title = `${spec.info.title} | Freetvbox`
+  document.title = spec.info.title
   document.getElementById('api-intro').replaceChildren(
     element('h1', '', spec.info.title),
     element('p', 'lead', ...inline(spec.info.summary || '')),

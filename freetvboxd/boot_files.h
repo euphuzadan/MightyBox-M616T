@@ -35,6 +35,7 @@ int boot_files_install_script(const char *path, const char *trial, const char *t
   size_t size);
 int boot_files_install_update_script(const struct update_script_paths *paths, const char *text,
   size_t size);
-void boot_files_start(boot_files_healthy_fn healthy);
+/* Returns 1 if started, 0 if suppressed, BOOT_FILES_FAILED on thread failure. */
+int boot_files_start(const char *version, boot_files_healthy_fn healthy);
 
 #endif

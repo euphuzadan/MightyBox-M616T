@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define main static __attribute__((unused)) freetvboxd_main
 #include "display.h"
 #include "sensors.h"

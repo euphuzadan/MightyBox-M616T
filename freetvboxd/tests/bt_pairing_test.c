@@ -677,7 +677,8 @@ static void test_paired_remote_without_its_key(void) {
   handle_command("pair");
   run_pairing(monotonic_ms());
   fake_link_fails(remote, HID_SECURITY_FAILED);
-  const long long later = monotonic_ms() + PAIR_RETRY_MS + 50;
+  /* Saving a new bond can take longer than a retry interval. Advance from each event. */
+  long long later = monotonic_ms() + PAIR_RETRY_MS;
   const int aborts = fake.aborts;
   run_pairing(later);
   expect(!fake_slot_of_address(remote), test, "the old bond leaves the stack");
@@ -694,6 +695,7 @@ static void test_paired_remote_without_its_key(void) {
   fake_link_closes(fake_device_of_address(remote)->handle);
   handle_command("pair");
   fake_link_fails(remote, HID_SECURITY_FAILED);
+  later = monotonic_ms() + PAIR_RETRY_MS;
   run_pairing(later);
   run_pairing(bt.deadline);
   expect(result_is("not_found") && bt.paired, test, "with no advert the search ends as usual");
@@ -708,6 +710,7 @@ static void test_paired_remote_without_its_key(void) {
   expect(restarts == 1, test, "once");
   handle_command("pair");
   fake_link_fails(remote, HID_SECURITY_FAILED);
+  later = monotonic_ms() + PAIR_RETRY_MS;
   run_pairing(later);
   remote = second_remote;
   see("FTV", 1);
@@ -721,6 +724,7 @@ static void test_paired_remote_without_its_key(void) {
   begin();
   fake_link_closes(pair_remote());
   fake_link_fails(remote, HID_SECURITY_FAILED);
+  later = monotonic_ms() + PAIR_RETRY_MS;
   run_pairing(later);
   expect(bt.phase == PAIR_IDLE && fake_slot_of_address(remote), test, "with no Pair nothing goes");
 }

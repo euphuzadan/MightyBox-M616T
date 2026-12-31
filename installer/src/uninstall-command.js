@@ -67,7 +67,7 @@ const requireCurrentCommand = async ({target, version, env, readNewest}) => {
   if (isAnotherVersion({version: target.version, newest: await readNewest()})) return
   throw withAdvice(new Error(`The box has Freetvbox ${target.version}, which is newer than this ` +
     `command (${version}). Nothing was changed.`), env.FREETVBOX_RUN_ONCE
-    ? 'Run the newest uninstall command from furey.github.io/freetvbox/uninstall.'
+    ? 'Check the recovery notes for this MightyBox build before using the newest uninstall command.'
     : 'Run "freetvbox update", then try again.')
 }
 

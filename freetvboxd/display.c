@@ -18,6 +18,7 @@
 #include "maker_library.h"
 #include "media_screen.h"
 #include "monotonic.h"
+#include "mosaic.h"
 #include "ui.h"
 #include "agent_api.h"
 #include "agent_standby.h"
@@ -2245,12 +2246,12 @@ static void apply_update_notices(void) {
 static void show_update_notice(enum update_notice notice, const char *version) {
   char message[UI_LONG_TEXT];
   if (notice == UPDATE_NOTICE_ROLLED_BACK) {
-    snprintf(message, sizeof message, "Update failed. Freetvbox restored to version %s.", version);
+    snprintf(message, sizeof message, "Update failed. MightyBox restored to version %s.", version);
   }
   else if (notice == UPDATE_NOTICE_REVERTED) {
-    snprintf(message, sizeof message, "Freetvbox restored to version %s.", version);
+    snprintf(message, sizeof message, "MightyBox restored to version %s.", version);
   }
-  else snprintf(message, sizeof message, "Freetvbox updated to %s", version);
+  else snprintf(message, sizeof message, "MightyBox updated to %s", version);
   ui_show_message(message);
 }
 
@@ -3383,6 +3384,7 @@ static void play_media(enum ui_media media, int index) {
   media_screen_stop();
   leave_recording();
   const struct ui_channel *channel = &library_view.channels[index];
+  ui_live_format("", "");
   playing_stream[0] = 0;
   end_stream_trial(channel->uuid);
   if (own_stream_is_id(channel->uuid)) {
@@ -3646,6 +3648,8 @@ static void stop_media(void) {
 
 static void show_pip_window(int index, int corner) {
   if (kids_control() || index < 0 || index >= library_view.channel_count) return;
+  display_output_set_pip(1, mosaic_separate_refused());
+  ui_pip_set_small(display_output_in_4k());
   pip_sent_id = player_pip_show(library_view.channels[index].service, corner);
 }
 
@@ -3690,6 +3694,7 @@ static void apply_pip(const struct player_pip_view *pip) {
   cover_pip_window(pip);
   if (pip->settled < pip_sent_id) return;
   pip_sent_id = pip->settled;
+  if (!pip->open) display_output_set_pip(0, 0);
   if (pip->open && pip->window_picture) ui_pip_show_window_picture();
   const struct ui_pip_truth truth = {
     pip->open, channel_index_of_service(pip->big_service),
@@ -3924,13 +3929,22 @@ static void apply_captions(void) {
 }
 
 static void measure_picture(void) {
-  if (picture_measured || !picture_request || picture_request != player_request) return;
+  if (!picture_request || picture_request != player_request) return;
+  if (ui_live_format_visible()) {
+    unsigned width = 0;
+    const unsigned lines = player_state_shown == UI_PLAYER_PLAYING
+      ? player_live_picture_size(&width, picture_request) : 0;
+    char text[80], brief[40];
+    display_banner_format(text, sizeof text, brief, sizeof brief, width, lines);
+    ui_live_format(text, brief);
+  }
+  if (picture_measured) return;
   if (player_state_shown != UI_PLAYER_PLAYING) {
     picture_playing_seconds = 0;
     return;
   }
   if (++picture_playing_seconds < PICTURE_SETTLE_SECONDS) return;
-  const unsigned height = player_live_picture_height(picture_request);
+  const unsigned height = player_live_picture_size(NULL, picture_request);
   if (!height) return;
   picture_measured = 1;
   if (!channel_heights_note(picture_service, height)) return;

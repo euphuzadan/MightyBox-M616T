@@ -136,6 +136,8 @@ static void test_picture_hertz(void) {
   expect(picture_hertz_of(7) == 50, "picture hertz", "1080i50");
   expect(picture_hertz_of(13) == 50, "picture hertz", "1080p50");
   expect(picture_hertz_of(6) == 60, "picture hertz", "720p60");
+  expect(picture_hertz_of(17) == 50, "picture hertz", "2160p50");
+  expect(picture_hertz_of(18) == 60, "picture hertz", "2160p60");
 }
 
 static void test_tv_name(void) {
@@ -194,7 +196,7 @@ static void test_healthy_rows(void) {
   expect(health.details[5].rows[4].muted, "network detail", "web app muted");
   expect_text(health.details[6].rows[0].value, "Panasonic TH-55", "tv model");
   expect_text(health.details[6].rows[1].value, "HD 720p, 50 Hz", "tv picture");
-  expect_text(health.details[6].rows[2].value, "On · Freetvbox turns the TV on and off",
+  expect_text(health.details[6].rows[2].value, "On · MightyBox turns the TV on and off",
     "tv power control");
   expect_text(health.details[6].rows[3].value, "Not checked yet", "cec not checked");
   expect(health.details[1].shows_space_chart, "space detail", "donut");
@@ -243,7 +245,7 @@ static void test_healthy_rows(void) {
     expect(health.details[i].count > 0, "every row", health.rows[i].label);
   }
   ui_health_describe(&status, 0, &health);
-  expect_text(health.details[6].rows[2].value, "Off · Freetvbox does not switch the TV",
+  expect_text(health.details[6].rows[2].value, "Off · MightyBox does not switch the TV",
     "tv power control off");
   status.sensors.cec_reply = UI_CEC_TV_STANDBY;
   snprintf(status.sensors.cec_name, sizeof status.sensors.cec_name, "VIERA");

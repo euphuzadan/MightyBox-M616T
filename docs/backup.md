@@ -5,6 +5,8 @@ description: Save your Freetvbox settings, favourites and series recordings in a
 
 # Back up and restore
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 A backup saves you from setting up the box all over again after a [new hard drive](/hard-drive), a reset or a fresh install. It's a small file that you download from the [web app](/using-web-app) and keep on your phone or computer.
 
 Your recordings aren't in it, so [download](/using-web-app#downloads) the ones you want to keep.

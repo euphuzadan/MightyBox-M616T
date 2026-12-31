@@ -4,9 +4,9 @@ static const char *const boxed_sentences[] = {
   "Web app: on a phone or computer, open {address}, choose Games, then Add games.",
   "Use these details in a TVHeadend app, such as Freetvarr or Kodi.\n"
     "They work on your home network only.\nMore: `furey.github.io/freetvbox/freetvarr`",
-  "This box needs the Freetvbox installer on a computer to uninstall. The steps are at "
-    "`furey.github.io/freetvbox/uninstall`.",
-  "Forgot the PIN? Run `freetvbox reset-pin` on the computer that installed Freetvbox.",
+  "Use a computer and the recovery instructions saved with this `MightyBox` build. "
+    "If you don't have them, stop here.",
+  "This `MightyBox` preview has no PIN reset tool. Keep your PIN safe.",
   "The computer at `192.168.1.31 (Sarah-MacBook-Air)` gets full control of the box.",
   "Two names (`Games` and `Music`), and no address.",
 };

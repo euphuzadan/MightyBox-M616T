@@ -456,10 +456,15 @@ static int scan_folder(const char *folder, int on_usb, const char *saves,
     game_file_display_name(entry->d_name, found->name, sizeof found->name);
     found->on_usb = on_usb;
     char save[GAME_PATH_LIMIT * 2];
-    game_file_save_path(found->path, saves, "state", save, sizeof save);
-    found->saved = access(save, F_OK) == 0;
-    game_file_save_path(found->path, saves, "sav", save, sizeof save);
-    found->progress = found->saved || access(save, F_OK) == 0;
+    static const char *const suffixes[] = {GAME_SAVE_SUFFIXES};
+    found->saved = found->progress = 0;
+    for (size_t i = 0; i < sizeof suffixes / sizeof suffixes[0]; i++) {
+      game_file_save_path(found->path, saves, suffixes[i], save, sizeof save);
+      if (access(save, F_OK)) continue;
+      found->saved = !strcmp(suffixes[i], "state");
+      found->progress = 1;
+      break;
+    }
     count++;
   }
   closedir(directory);
@@ -584,7 +589,7 @@ static void remove_cue_tracks(const char *folder, const char *cue_path) {
 }
 
 static void remove_saves(const char *saves, const char *game_path) {
-  static const char *const suffixes[] = {"state", "sav"};
+  static const char *const suffixes[] = {GAME_SAVE_SUFFIXES};
   for (size_t i = 0; i < sizeof suffixes / sizeof suffixes[0]; i++) {
     char path[GAME_PATH_LIMIT * 2];
     game_file_save_path(game_path, saves, suffixes[i], path, sizeof path);
@@ -607,4 +612,8 @@ static void write_left_out_note(char *out, size_t size, int (*allowed)(enum game
     used += (size_t)wrote;
   }
   if (count && used + 1 < size) snprintf(out + used, size - used, " games.");
+}
+
+enum game_system game_file_extension_system(const char *name) {
+  return system_of_extension(name);
 }

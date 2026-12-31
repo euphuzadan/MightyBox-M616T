@@ -4,7 +4,6 @@ set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 installer=$repo/installer
 dist=$repo/dist
-repository=furey/freetvbox
 sums=freetvbox-installer-SHA256SUMS.txt
 scripts="install.sh install.ps1 uninstall.sh uninstall.ps1"
 targets="bun-darwin-arm64:freetvbox-installer-macos-arm64
@@ -14,6 +13,8 @@ bun-linux-arm64:freetvbox-installer-linux-arm64
 bun-windows-x64-baseline:freetvbox-installer-windows-x64.exe"
 
 fail() { printf 'build-installer-release: %s\n' "$*" >&2; exit 1; }
+
+fail "Installer signing is disabled for the MightyBox source preview."
 
 command -v bun > /dev/null 2>&1 || fail "bun is not installed (https://bun.sh)."
 command -v node > /dev/null 2>&1 || fail "node is not installed."
@@ -83,13 +84,3 @@ node "$repo/tools/installer-signing.mjs" sign "$dist/$sums"
 
 printf '\nBuilt Freetvbox installer %s in %s:\n' "$version" "$dist"
 ls -l "$dist"
-cat <<EOF
-
-Publish (adds the installer to the release for v$version; the release must be the latest):
-  gh release create v$version --repo $repository --title 'Freetvbox $version' --notes 'Freetvbox $version' dist/freetvbox-installer-* dist/install.sh dist/install.ps1 dist/uninstall.sh dist/uninstall.ps1
-If release v$version already exists (for example from tools/release.mjs), upload instead:
-  gh release upload v$version --repo $repository --clobber dist/freetvbox-installer-* dist/install.sh dist/install.ps1 dist/uninstall.sh dist/uninstall.ps1
-The Desktop installer workflow then builds the Mac and Windows apps from
-freetvbox-installer-payload.js and attaches them. After an upload, start it by hand:
-  gh workflow run desktop-installer.yml --repo $repository -f tag=v$version
-EOF

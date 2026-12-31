@@ -417,12 +417,11 @@ void ui_set_installer_computer(const char *name) {
 
 void ui_forgot_pin_words(char *words, size_t size) {
   if (!installer_computer[0]) {
-    snprintf(words, size, "Forgot the PIN? Run `freetvbox reset-pin` on the computer that "
-      "installed Freetvbox.");
+    snprintf(words, size, "This `MightyBox` preview has no PIN reset tool. Keep your PIN safe.");
     return;
   }
-  snprintf(words, size, "Forgot the PIN? Run `freetvbox reset-pin` on `%s`, the computer that "
-    "installed Freetvbox.", installer_computer);
+  snprintf(words, size, "This `MightyBox` preview has no PIN reset tool. Keep the saved login "
+    "on `%s`.", installer_computer);
 }
 
 static void render_boxes(void) {

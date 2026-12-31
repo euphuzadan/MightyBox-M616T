@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 import { keepLastWordsTogether } from './keepLastWordsTogether.js'
@@ -8,16 +8,35 @@ import {
 } from './markdownRules.js'
 import { sourceCards } from './sourceCards.js'
 
-const repo = 'https://github.com/furey/freetvbox'
-const site = 'https://furey.github.io/freetvbox/'
 const docsRoot = fileURLToPath(new URL('..', import.meta.url))
+
+// A source checkout omits the generated upstream screenshots and films.
+// Keep their descriptions readable without loading another project's media.
+const localMedia = (path) => existsSync(docsRoot + 'public/' + path)
+const describeMissingMedia = (source) => source
+  .replace(/^!\[([^\]]+)\]\(\/(screens\/[\w./-]+)\)$/gm,
+    (line, alt, path) => localMedia(path) ? line : '*' + alt + '*')
+  .replace(/<img src="\/(screens\/[\w./-]+)" [^>]*alt="([^"]*)">/g,
+    (tag, path, alt) => localMedia(path) ? tag : '<em>' + alt + '</em>')
+  .replace(/^<FilmPlayer name="([\w-]+)" label="([^"]+)" \/>$/gm,
+    (tag, name, label) => localMedia('media/' + name + '.mp4') ? tag : '*Video omitted — ' + label + '.*')
 
 const sidebar = [
   {
-    text: 'Start here',
+    text: 'MightyBox RC3',
+    items: [
+      { text: 'Source preview', link: '/preview' },
+      { text: 'Controllers', link: '/controllers' },
+      { text: 'Network saves', link: '/network-saves' },
+      { text: 'Tuner relay', link: '/relay' },
+      { text: 'Forks', link: '/forks' }
+    ]
+  },
+  {
+    text: 'Freetvbox reference',
     items: [
       { text: 'What Freetvbox is', link: '/overview' },
-      { text: 'Install', link: '/install' },
+      { text: 'Upstream installer', link: '/install' },
       { text: 'Service Mode', link: '/service-mode' },
       { text: 'First-run setup', link: '/first-run' },
       { text: 'Move from PhoenixDVR', link: '/from-phoenix' }
@@ -63,7 +82,6 @@ const sidebar = [
       { text: 'FAQ', link: '/faq' },
       { text: 'Updates', link: '/updates' },
       { text: 'Back up and restore', link: '/backup' },
-      { text: 'Forks', link: '/forks' },
       { text: 'Reset settings', link: '/reset-settings' },
       { text: 'Failed hard drive', link: '/hard-drive' },
       { text: 'Uninstall', link: '/uninstall' },
@@ -115,54 +133,18 @@ const withUnbrokenFeatureEndings = (pageData) => {
   }))
 }
 
-const pageUrl = (relativePath) => {
-  const path = relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
-  return `${site}${path}`
-}
-
-const socialTitle = ({ pageData, siteData }) => {
-  const isHome = pageData.frontmatter.layout === 'home'
-  return isHome || !pageData.title ? siteData.title : `${pageData.title} | ${siteData.title}`
-}
-
-const socialHead = ({ pageData, siteData }) => {
-  const title = socialTitle({ pageData, siteData })
-  const description = pageData.description || siteData.description
-  const url = pageUrl(pageData.relativePath)
-  const image = `${site}social/default.jpg`
-  const imageAlt = 'Freetvbox: free-to-air TV on your old Fetch box, with its menu on a TV'
-  return [
-    ['link', { rel: 'canonical', href: url }],
-    ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:site_name', content: siteData.title }],
-    ['meta', { property: 'og:locale', content: 'en_AU' }],
-    ['meta', { property: 'og:url', content: url }],
-    ['meta', { property: 'og:title', content: title }],
-    ['meta', { property: 'og:description', content: description }],
-    ['meta', { property: 'og:image', content: image }],
-    ['meta', { property: 'og:image:type', content: 'image/jpeg' }],
-    ['meta', { property: 'og:image:width', content: '1200' }],
-    ['meta', { property: 'og:image:height', content: '630' }],
-    ['meta', { property: 'og:image:alt', content: imageAlt }],
-    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:title', content: title }],
-    ['meta', { name: 'twitter:description', content: description }],
-    ['meta', { name: 'twitter:image', content: image }],
-    ['meta', { name: 'twitter:image:alt', content: imageAlt }]
-  ]
-}
-
 export default defineConfig({
-  base: '/freetvbox/',
+  base: '/MightyBox/',
   lang: 'en-AU',
-  title: 'Freetvbox',
+  title: 'MightyBox',
   description:
-    'Turn an old Fetch Mighty set-top box into a free-to-air TV box: Live TV, a TV guide, four-tuner recording, games, voice search and a web app.',
+    'MightyBox RC3 source preview for the Fetch Mighty M616T, based on Freetvbox v1.0.15.',
   appearance: 'dark',
   cleanUrls: true,
   lastUpdated: true,
   metaChunk: true,
-  sitemap: { hostname: site },
+  // The layout checker reads local preview paths from this sitemap.
+  sitemap: { hostname: 'http://localhost:4173/MightyBox/' },
   scrollOffset: { selector: '.ftv-bar-ruler', padding: 16 },
 
   srcExclude: unpublishedPages,
@@ -177,6 +159,9 @@ export default defineConfig({
       md.use(colourKeyDots)
       md.use(wrapLongCodeInTables)
       md.use(scrollTablesInFrame)
+      md.core.ruler.before('block', 'local-media', (state) => {
+        state.src = describeMissingMedia(state.src)
+      })
       md.core.ruler.before('normalize', 'strip-alert-title-br', (state) => {
         state.src = state.src.replace(
           /(\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\])<br\s*\/?>/g,
@@ -187,29 +172,20 @@ export default defineConfig({
   },
 
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/freetvbox/favicon.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/MightyBox/favicon.svg' }],
     ['meta', { name: 'theme-color', content: '#0b1117' }]
   ],
 
   transformPageData: withUnbrokenFeatureEndings,
 
-  transformHead: ({ pageData, siteData }) => socialHead({ pageData, siteData }),
-
   themeConfig: {
-    siteTitle: 'Freetvbox',
+    siteTitle: 'MightyBox',
 
-    nav: [{ text: 'Install', link: '/install' }],
+    nav: [{ text: 'RC3 checklist', link: '/preview' }],
 
     sidebar,
 
     outline: { level: [2, 3], label: 'On this page' },
-
-    socialLinks: [{ icon: 'github', link: repo }],
-
-    editLink: {
-      pattern: `${repo}/edit/main/docs/:path`,
-      text: 'Edit this page on GitHub'
-    },
 
     search: { provider: 'local' },
 
@@ -228,8 +204,8 @@ export default defineConfig({
     docFooter: { prev: 'Previous', next: 'Next' },
 
     footer: {
-      message: 'GPL-3.0. Not affiliated with or endorsed by Fetch TV or Telstra.<span class="footer-fineprint">Programme titles in screenshots are sample data for demonstration only.</span>',
-      copyright: `<a href="${repo}">Source on GitHub</a>`
+      message: 'MightyBox RC3 is for source review only. No supported installer or firmware is available.',
+      copyright: 'Based on James Furey’s Freetvbox v1.0.15 under GPL-3.0. Independent of Fetch TV and Telstra.'
     }
   }
 })

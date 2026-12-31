@@ -1,8 +1,9 @@
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {withSurfShow} from './surf-show.mjs'
 
-const ROOT = new URL('../../', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 const SHOWN_VERSIONS = [
   ['0.29.1', '1.0.0'],
@@ -44,8 +45,8 @@ const SHOWN_TEXT = [
   ['Tomorrow 6:00 pm', 'Tomorrow 6:00pm'],
   ['Thursday 9:30 pm', 'Thursday 9:30pm'],
   ['Saturday 11:00 am', 'Saturday 11:00am'],
-  ['"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 0, 0, 0, 0, 0, 0}',
-    '"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 1, 4, 1, 90, 0, 0}'],
+  ['"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 0, 0, 0, 0, 0, 0, 0}',
+    '"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 1, 4, 1, 90, 0, 0, 0}'],
 ]
 
 const withShownText = (source) => SHOWN_TEXT.reduce((text, [sample, shown]) => {

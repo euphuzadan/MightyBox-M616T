@@ -157,17 +157,6 @@ static const uint8_t *stand_in_battery(size_t *size) {
 
 static void stand_in_reset(void) {}
 
-const struct game_core *game_core_for(const char *system) {
-  (void)system;
-  return &core;
-}
-
-void game_cores_construct(int argc, char **argv, char **environment) {
-  (void)argc;
-  (void)argv;
-  (void)environment;
-}
-
 static void expect(int condition, const char *what) {
   if (condition) return;
   fprintf(stderr, "FAIL game_place_test: %s\n", what);

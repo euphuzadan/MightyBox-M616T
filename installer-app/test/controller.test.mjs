@@ -293,7 +293,7 @@ test('a backup file goes to the install only when it is the chosen source', asyn
   }}})
   assert.deepEqual(await controller.chooseBackup({file: null}), {})
   assert.equal((await controller.chooseBackup({file: bad})).error.message,
-    'That file is not a Freetvbox backup.')
+    'That file is not a compatible backup.')
   await controller.checkBox(SERVICE_BOX)
   const early = await controller.run({...SERVICE_BOX, action: 'install', answers: {source: 'file'}})
   assert.match(early.error.message, /doesn't have your choices/)
@@ -1046,7 +1046,7 @@ test('the details for a bug report hide passwords', async (t) => {
   await installWith({controller})
   controller.details()
   assert.doesNotMatch(copied[0], /hunter2/)
-  assert.match(copied[0], /^Log file: .*-app\.log\nFreetvbox Installer 0\.108\.0\nComputer: /)
+  assert.match(copied[0], /^Log file: .*-app\.log\nMightyBox Installer 0\.108\.0\nComputer: /)
 })
 
 test('versions compare part by part', () => {

@@ -260,7 +260,7 @@ test('a program file is replaced while the program runs', async () => {
 test('freetvbox find lists the box with its version and the command that fixes it', async () => {
   await running()
   await (await openBox()).run('true')
-  const {stdout} = await promisify(execFile)('node', ['/v/installer/bin/freetvbox.js', 'find'])
+  const {stdout} = await promisify(execFile)('node', ['/v/installer/test/containers/cli.mjs', 'find'])
   assert.match(stdout, /127\.0\.0\.1 +Freetvbox 1\.0\.1 installed, nothing shows on the TV/)
   assert.match(stdout, /run "freetvbox install 127\.0\.0\.1"/)
 })

@@ -9,6 +9,7 @@
 #include "boot_files.h"
 #include "boot_script.h"
 #include "disk_flush.h"
+#include "mighty_preview.h"
 #include "updates.h"
 
 #define SETTLE_SECONDS 600
@@ -121,10 +122,15 @@ int boot_files_replace_dhcp_script(const struct update_script_paths *paths, cons
   return 1;
 }
 
-void boot_files_start(boot_files_healthy_fn healthy) {
+int boot_files_start(const char *version, boot_files_healthy_fn healthy) {
+  /* An application-only preview must leave the installed recovery files
+   * intact, even if the previous installation enabled boot file refresh. */
+  if (!version || !*version || mighty_preview(version)) return 0;
   healthy_source = healthy;
   pthread_t thread;
-  if (pthread_create(&thread, NULL, install_when_settled, NULL) == 0) pthread_detach(thread);
+  if (pthread_create(&thread, NULL, install_when_settled, NULL) != 0) return BOOT_FILES_FAILED;
+  pthread_detach(thread);
+  return 1;
 }
 
 static void *install_when_settled(void *argument) {

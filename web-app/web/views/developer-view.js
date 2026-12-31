@@ -202,11 +202,11 @@ const HttpApi = {
     </section>
     <section class="card">
       <h2>Documentation</h2>
-      <p class="detail">The reference lists every call and runs on this box. The guide has the first
-        steps and&nbsp;examples.</p>
+      <p class="detail">The API reference runs on this box. The original Freetvbox guide has
+        examples for the upstream software.</p>
       <a class="button primary" href="/api">Open the reference</a>
       <a class="button quiet" :href="guide" target="_blank" rel="noopener noreferrer">Open the
-        guide</a>
+        Freetvbox guide</a>
     </section>
   `,
   setup: () => ({guide: GUIDE, address: {label: 'Address', code: `${location.origin}/api/v1/`,

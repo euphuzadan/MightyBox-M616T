@@ -375,11 +375,11 @@ const finish = async ({shell, ui, state, loadState, chosen, onStart, onLevel, as
   onLevel(state.level)
   if (!asked && !chosen && !ui.interactive?.()) throw levelNeeded()
   if (!asked && !await ui.confirm(finishQuestion(state.level))) return {cancelled: true}
+  if ((await shell.run(box.mountDriveCommand())).code !== 0) throw new Error('Hard disk validation failed.')
   const current = await currentBootSettings({shell})
   if (current && !await bootSettingUsable({shell, current})) {
     await putBackBootSetting({shell, ui, mac: state.mac, current, loadState})
   }
-  await shell.run(box.mountDriveCommand())
   onStart()
   const {code, output} = await ui.step('Run the remaining uninstall steps', () =>
     shell.run(`[ -e ${HANDOVER_FILE} ] && echo ${HANDED_OVER}; ` +

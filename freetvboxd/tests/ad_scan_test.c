@@ -2,9 +2,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/proc.h>
 #include <sys/stat.h>
+#ifndef __linux__
+#include <sys/proc.h>
 #include <sys/sysctl.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #include <utime.h>
@@ -324,7 +326,11 @@ static int scanner_pid(const char *path) {
 }
 
 static int stopped(int pid) {
+#ifdef __linux__
+  return process_state(pid) == 'T';
+#else
   return process_state(pid) == SSTOP;
+#endif
 }
 
 static int alive(int pid) {
@@ -332,11 +338,27 @@ static int alive(int pid) {
 }
 
 static int process_state(int pid) {
+#ifdef __linux__
+  char path[64], line[256], state;
+  snprintf(path, sizeof path, "/proc/%d/status", pid);
+  FILE *status = fopen(path, "r");
+  if (!status) return NO_PROCESS;
+  int result = NO_PROCESS;
+  while (fgets(line, sizeof line, status)) {
+    if (sscanf(line, "State: %c", &state) == 1) {
+      result = state;
+      break;
+    }
+  }
+  fclose(status);
+  return result;
+#else
   struct kinfo_proc facts;
   size_t size = sizeof facts;
   int question[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
   if (sysctl(question, 4, &facts, &size, NULL, 0) || !size) return NO_PROCESS;
   return facts.kp_proc.p_stat;
+#endif
 }
 
 static int marks(const char *path) {

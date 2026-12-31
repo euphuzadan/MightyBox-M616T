@@ -68,7 +68,18 @@ arm-linux-gnueabihf-gcc $flags \
 cd /v/freetvboxd
 arm-linux-gnueabihf-readelf -h freetvboxd | grep -E "Flags:"
 arm-linux-gnueabihf-readelf -d freetvboxd | grep NEEDED | sed "s/.*library: //" | tr "\n" " "; echo
-arm-linux-gnueabihf-nm -D --undefined-only freetvboxd | grep -E "@GLIBC_2\.(19|2[0-9]|3[0-9])|__isoc23|64@" && { echo "ERROR: symbol newer than glibc 2.18"; exit 1; } || true
+# Only the vendor-exported directory reader is supported among the *64 APIs.
+imports=$(arm-linux-gnueabihf-nm -D --undefined-only freetvboxd)
+dir_reader=" U readdir64@GLIBC_2\.4$"
+if echo "$imports" | grep -qE "$dir_reader"; then
+  exports=$(arm-linux-gnueabihf-nm -D --defined-only "$l/libc.so.6")
+  echo "$exports" | grep -qE " T readdir64@@GLIBC_2\.4$" || {
+    echo "ERROR: target libc lacks the required readdir64 export"; exit 1
+  }
+fi
+if echo "$imports" | grep -vE "$dir_reader" | grep -E "@GLIBC_2\.(19|[2-9][0-9])|__isoc23|64@"; then
+  echo "ERROR: import outside the supported glibc ABI"; exit 1
+fi
 arm-linux-gnueabihf-readelf -rW freetvboxd | grep R_ARM_COPY | grep -vE " (stdout|stderr|stdin)@GLIBC" && { echo "ERROR: the program holds its own copy of data from a library of the box"; exit 1; } || true
 arm-linux-gnueabihf-nm -D --undefined-only freetvboxd | grep " w " | grep -vE " (__gmon_start__|_ITM_[A-Za-z]+|__cxa_finalize|_Jv_RegisterClasses)(@|$)" && { echo "ERROR: a weak function can be missing on the box, and the check for it is always true here: use maker_function"; exit 1; } || true
 arm-linux-gnueabihf-nm -D --defined-only freetvboxd | grep -q " T BHDM_HDCP_GetHdcpVersion$" || { echo "ERROR: libnexus would use its own HDCP version check"; exit 1; }

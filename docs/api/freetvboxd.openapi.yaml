@@ -1,24 +1,24 @@
 openapi: 3.1.0
 info:
-  title: freetvboxd API
+  title: MightyBox daemon API
   version: 0.30.1
-  summary: Tuner, remote, screen, and SSH access API of a Freetvbox.
+  summary: MightyBox tuner, remote, screen and developer key controls.
   description: |
-    freetvboxd is the daemon on the box that owns the tuners, the TV picture, and the remote. It listens on port `9990` and speaks plain HTTP. Only `/apps/tuners` needs a login (HTTP Basic).
+    The MightyBox RC3 source preview retains the `freetvboxd` daemon and the `Freetvbox` TVHeadend network name. The daemon controls the tuners, TV picture and remote. It listens on port `9990` over plain HTTP. Keep it on a trusted network.
 
-    The daemon answers `GET` only, except the developer routes, `POST /text`, `PATCH /settings`, and the `/sleep-timer`, `/reminders`, `/favourites`, `/watch`, `/agents` and `/agent/` routes. Any other method on any other route returns `404` with the text `GET only`.
+    Review the API locally in `docs/api/freetvboxd.openapi.yaml`. Some `GET` routes change device state. The preview installer CLI guard leaves these routes active. A rollback request can replace files and reboot the box even though stock software updates are disabled.
 
-    Two groups of routes exist.
+    Access depends on the route and the requesting address.
 
-    - **LAN routes** answer any client on the local network: `/status`, `/update`, `/signal`, `/network`, `/wifi/scan`, and `/lock/...`.
-    - **Home network routes** answer only peers on the box's private LAN subnets, never Tailscale addresses or the box itself: `/computer-pairing` and `/apps/tuners`. `/apps/tuners` also needs the login for other apps (HTTP Basic).
-    - **Box-only routes** answer only when the client address is a loopback address (`127.x.x.x`) or the box's own address. Any other client gets `403` with the text `Only from the box itself`. Box-only routes are `/key/`, `/overlay/`, `/screenshot.bmp`, `/screenshot-video.bmp`, `/mux/`, `/pair/`, `/timeshift/`, `/developer`, `/refresh/`, `/audio`, `/update/`, `/schedule/`, `/text`, `/power`, `/settings`, `/restart`, `/guide/update`, `/sleep-timer`, `/reminders`, `/favourites`, `/watch`, `/channels/scan`, `/tuner-sharing`, `/outside-stream`, `/agents`, and `/agent/`.
+    - **LAN routes** such as `/status`, `/update`, `/signal`, `/network`, `/wifi/scan` and `/lock/...` answer without a pairing token.
+    - **Home network routes** such as `/computer-pairing` and `/apps/tuners` require a peer on a private LAN subnet and exclude Tailscale addresses and the box itself. `/apps/tuners` also requires HTTP Basic authentication.
+    - **Box-only routes** such as `/key/`, `/screenshot.bmp`, `/developer`, `/settings` and `/update/revert` require a loopback address (`127.x.x.x`) or the box's own address. Other clients get `403` with `Only from the box itself`.
 
-    The LAN reaches a box-only route only over SSH, with SSH access on. Sign in with `ssh root@<box-ip>`, then run `curl http://127.0.0.1:9990/...` on the box. SSH access is off by default; an owner turns it on in Settings on the TV. For the same functions over the LAN with a pairing token, use the web app API (`web-app.openapi.yaml`).
+    Developer SSH keys are disabled by default. The SSH server still accepts existing installer maintenance keys. The paired web app exposes selected operations over the LAN. See `docs/api/web-app.openapi.yaml`.
 
-    The server closes every connection after one response. It reads a request line and headers only (a body is read only on `POST /developer/keys`, `POST /text`, `PATCH /settings`, `POST /sleep-timer`, `POST /reminders`, `PUT /favourites`, `POST /watch` and the `POST` routes for AI agents; at most 8192 bytes). A query string must follow the path exactly as the routes below show; the server parses the request line with fixed patterns, so unknown parameters or a different parameter order return `404`.
+    The server closes each connection after one response. See each operation for the accepted method, body and query string. Extra or reordered parameters can produce `404`. Some unsupported methods return `404` with `GET only`.
 
-    Known issues (documented, not yet changed): wrong methods return `404` instead of `405`, except on `/apps/tuners`; query strings match fixed patterns; several `GET` routes change state; `settings.clock` is a string here and a number in the web app; `/signal` reports raw values while `/status` `sensors` reports percent. See `README.md` in this folder.
+    The daemon reports `settings.clock` as a string and the web app guide reports a number. Signal levels are raw in `/signal` and percentages in `/status` under `sensors`. See `docs/api/README.md`.
 
     The key, screen and control routes need the TV display. When the daemon runs without the display, the screen routes return `404`, and the key, power, settings and control routes return `409` `No TV screen on this box`.
   license:
@@ -32,7 +32,7 @@ servers:
         default: <box-ip>
         description: Address of the box.
   - url: http://127.0.0.1:9990
-    description: Box-only routes, from a shell on the box (over SSH, with SSH access on).
+    description: Box-only routes from a local process or authorised shell.
 security: []
 tags:
   - name: Status
@@ -50,11 +50,11 @@ tags:
   - name: Timeshift
     description: Pause-live-TV stream. Box-only.
   - name: Developer
-    description: SSH access state and SSH keys. Box-only.
+    description: Developer SSH key state and key management. Box-only.
   - name: Player
     description: Audio tracks and guide refresh. Box-only.
   - name: Update
-    description: Update state, check, install and restore. Reading the state is open to the LAN; the actions are box-only.
+    description: Update state is open to the LAN. Check, install and rollback are box-only. The preview blocks stock updates but retains rollback.
   - name: Schedule
     description: Recording clashes and recording priority. Box-only.
   - name: Power
@@ -76,7 +76,7 @@ paths:
       description: |
         Returns the daemon version, the box MAC address, the four tuner slots, the player state, the Wi-Fi driver state, the standby flag, an SSH access summary, the sensor readings (signal, quality, disk health, chip temperature, guide depth, TV details, uptime), and the TV settings the web app guide follows (channel filter and clock), the update and watchdog state, the UI loop state (`ui_loop`: `ok`, `starting`, `stalled` after 60 seconds with no UI loop pass, or `off` with no UI), the Bluetooth remote state, and the game in play. LAN route.
 
-        With `?shared`, the box sends no picture while a PIN or pairing page is on the TV (`409`). The web app uses this form. No other query string is allowed.
+        The `product` identifier remains `freetvboxd`. The default display name is `MightyBox`, unless the owner sets a custom name.
       responses:
         '200':
           description: Status document.
@@ -86,7 +86,7 @@ paths:
                 $ref: '#/components/schemas/Status'
               example:
                 product: freetvboxd
-                version: 0.30.1
+                version: 1.0.15-mighty
                 mac: 00:00:00:00:00:00
                 box_name: Family telly
                 tuners:
@@ -197,7 +197,7 @@ paths:
       tags: [Status]
       operationId: testInternetSpeed
       summary: Test the internet speed
-      description: Starts a download test of at most 10 seconds, or returns the test that runs now. The box reads a release file of Freetvbox from GitHub and keeps nothing. Box-only route.
+      description: Starts a download test of at most 10 seconds, or returns the test that runs now. By default, the speed test reads an upstream Freetvbox release file from GitHub and discards the bytes. It performs no installation. Box-only route.
       responses:
         '200':
           description: The state now.
@@ -527,7 +527,7 @@ paths:
       description: |
         Returns the UI layer (menus, guide, overlays) as a BMP image. The video picture is not included; use `/screenshot-video.bmp` for that. Box-only route. The web app serves this image to paired devices at `GET /api/v1/screen.bmp`.
 
-        The path must have no query string.
+        The web app uses `?shared`, which suppresses the image while a PIN or pairing page is visible and returns `409`. No other query string is supported.
       responses:
         '200':
           $ref: '#/components/responses/Bitmap'
@@ -654,7 +654,7 @@ paths:
       tags: [Update]
       operationId: checkUpdate
       summary: Start an update check
-      description: Starts a check for a new release and returns the update state. Box-only route. The web app relays it at `POST /api/v1/update/check`.
+      description: Queues a check and immediately returns the update state. The preview check completes with `no-key` before any release request. Box-only route. The web app relays it at `POST /api/v1/update/check`.
       responses:
         '200':
           description: The update state.
@@ -668,8 +668,8 @@ paths:
     get:
       tags: [Update]
       operationId: installUpdate
-      summary: Install a ready update now
-      description: Asks the box to install a ready update now. The request skips the idle-time rule only; the box still waits while something records. Returns the update state, with `install_requested` `true`. Box-only route. The web app relays it at `POST /api/v1/update/install`.
+      summary: Request installation (disabled in this preview)
+      description: Returns the update state. The preview ignores the install request. HTTP 200 does not indicate installation. Box-only route. The web app relays it at `POST /api/v1/update/install`.
       responses:
         '200':
           description: The update state.
@@ -683,8 +683,8 @@ paths:
     get:
       tags: [Update]
       operationId: revertUpdate
-      summary: Restore the previous version
-      description: Asks the box to restore the previous version and returns the update state. The restore waits while something records; the state stays and `waiting` shows `recording`. Box-only route. The web app relays it at `POST /api/v1/update/revert`.
+      summary: Request rollback to a stored version
+      description: Requests rollback and returns the update state. This remains active in the preview and can replace files and restart the box. Recovery is unverified. While a recording is in progress, `waiting` shows `recording`. Box-only route. The web app relays it at `POST /api/v1/update/revert`.
       responses:
         '200':
           description: The update state.
@@ -1112,7 +1112,7 @@ paths:
       description: |
         Shows what holds each of the box's tuners and lists every enabled TVHeadend service with its streams and DVB triplet. TVHeadend cannot see the tuner the TV uses for its own live view, so other apps read it here.
 
-        Home network only: freetvboxd refuses the box itself, Tailscale addresses and peers outside its private LAN subnets with `403`. Sign in with HTTP Basic as the login for other apps: the username `apps` and the password that Settings › Network › Let other apps use recordings shows. A missing or wrong login gets `401` with `WWW-Authenticate: Basic realm="Freetvbox"`. When that switch is off, every request gets `403` `{"error":"Other apps are turned off on the box"}`.
+        Home network only: freetvboxd refuses the box itself, Tailscale addresses and peers outside its private LAN subnets with `403`. Sign in with HTTP Basic as the login for other apps: the username `apps` and the password that Settings › Recordings › Share recordings and live TV › Let other apps use recordings shows. A missing or wrong login gets `401` with `WWW-Authenticate: Basic realm="Freetvbox"`. When that switch is off, every request gets `403` `{"error":"Other apps are turned off on the box"}`.
 
         freetvboxd builds the reply at most once every 2 s and gives every caller that copy. One build has 2.5 s in total for its TVHeadend calls (at most 2 s each): tuner states and subscriptions first, then the service list. It reads the service list and streams again once a minute. An incomplete list is read again 2 s later, for the missing parts only, so early replies can be `200` with empty `streams` or `languages`. `503` when TVHeadend does not answer in time; that reply is also kept for 2 s. `503` `{"error":"The login for other apps is changing. Try again in a minute"}` while the login changes. Samples: `docs/api/samples/apps-tuners-*.json`.
       security:
@@ -1164,11 +1164,11 @@ paths:
     get:
       tags: [Developer]
       operationId: getDeveloper
-      summary: SSH access state
+      summary: Developer SSH key state
       description: |
-        Returns whether SSH access is on and the list of developer SSH keys. Box-only route. A paired device reads the same data at `GET /api/v1/developer` in the web app API.
+        Returns the developer key setting and the list of developer SSH keys. Box-only route. A paired device reads the same data at `GET /api/v1/developer` in the web app API.
 
-        Only the TV turns SSH access on or off (Settings › System › Developer › SSH access).
+        The TV setting (Settings › System › Developer › SSH access) controls developer keys. Turning it off leaves existing installer maintenance keys active.
       responses:
         '200':
           description: Developer state.
@@ -1475,7 +1475,7 @@ paths:
       tags: [Settings]
       operationId: turnOffSettingsLock
       summary: Turn the Settings lock off (installer)
-      description: Turns the lock off with no PIN, for a forgotten PIN. `freetvbox reset-pin <address>` runs it over SSH; a developer SSH key works too. The web app never relays it. Box-only route.
+      description: Clears the lock on the box without a PIN. The historical Freetvbox CLI called this route over SSH. The MightyBox preview CLI refuses all device commands. The daemon route still changes the device. Box-only route, never relayed by the web app.
       responses:
         '200':
           description: The lock state after the change.
@@ -2161,7 +2161,7 @@ paths:
       tags: [Settings]
       operationId: getTunerSharing
       summary: May a device use the shared tuners
-      description: Query `?peer=<IPv4 address>`. Returns the `share_tuners` setting, the `share_tuner_count` setting as `tuners`, whether that device is on the home network, and the name and id that media servers see. The web app calls it on each request from a media server. Box-only route.
+      description: Query `?peer=<IPv4 address>`. Returns the `share_tuners` setting, the `share_tuner_count` setting as `tuners`, whether that device is on the home network, and the name and id that media servers see. The web app uses this saved count of 1–4 as the input to its relay configuration. The advertised count in `/discover.json` can be higher. Box-only route.
       responses:
         '200':
           description: The answer.
@@ -2176,7 +2176,7 @@ paths:
                   tuners: {type: integer, enum: [1, 2, 3, 4]}
                   name: {type: string}
                   device_id: {type: string}
-              example: {on: true, allowed: true, tuners: 1, name: Freetvbox, device_id: 10100000}
+              example: {on: true, allowed: true, tuners: 1, name: MightyBox, device_id: '10100000'}
         '403':
           $ref: '#/components/responses/BoxOnly'
   /parental/locked:
@@ -2215,7 +2215,7 @@ paths:
       tags: [Control]
       operationId: restartBox
       summary: Restart the box
-      description: Restarts the box the same way as the TV Settings (a clean TVHeadend stop, then a reboot). The TV shows `Restarting Freetvbox`. This `GET` changes state. Box-only route. The web app relays it at `POST /api/v1/restart`.
+      description: Restarts the box the same way as the TV Settings (a clean TVHeadend stop, then a reboot). The TV shows `Restarting MightyBox`. This `GET` changes state. Box-only route. The web app relays it at `POST /api/v1/restart`.
       responses:
         '200':
           description: The restart has started.
@@ -2226,13 +2226,13 @@ paths:
         '403':
           $ref: '#/components/responses/BoxOnly'
         '409':
-          description: '`Freetvbox can''t restart during a recording`, `Freetvbox can''t restart just before a recording`, `Freetvbox can''t restart during a channel scan`, or no TV screen on this box.'
+          description: '`MightyBox can''t restart during a recording`, `MightyBox can''t restart just before a recording`, `MightyBox can''t restart during a channel scan`, or no TV screen on this box.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: '`Freetvbox could not restart`, or the TV screen did not answer in time.'
+          description: The TV screen did not answer in time or the restart failed.
           content:
             application/json:
               schema:
@@ -3848,12 +3848,12 @@ components:
       type: object
       required: [automatic, state, result, waiting, install_requested, current, available, failed, previous, self_check, last_check]
       properties:
-        automatic: {type: boolean, description: '`true` when the TV setting allows automatic updates.'}
+        automatic: {type: boolean, description: 'Effective update policy. Always `false` for this MightyBox preview, regardless of the saved `auto_update` setting.'}
         state: {type: string, enum: [idle, checking, downloading, ready, installing]}
         result: {type: string, enum: [none, current, unreachable, rejected, no-key, no-clock, disk, install-failed], description: The result of the last check or install.}
         waiting: {type: string, enum: [none, clock, tvheadend, recording, due, in-use], description: What an install or restore waits for. `recording` while something records.}
         install_requested: {type: boolean}
-        current: {type: string, description: The running version.}
+        current: {type: string, description: The running version., example: 1.0.15-mighty}
         available: {type: string, description: The version that is ready or downloading. Empty when none.}
         failed: {type: string, description: The version that failed its trial. Empty when none.}
         previous: {type: string, description: The version that a restore returns to. Empty when there is none.}
@@ -4092,7 +4092,7 @@ components:
         auto_delete_watched: {type: boolean, description: 'Deletes each recording 7 days after it was watched, whatever the free space. Off at first.'}
         keep_deleted_recordings: {type: boolean, description: 'On: Delete moves a recording to Deleted. Off: Delete removes the file. On at first.'}
         share_tuners: {type: boolean, description: 'On: media servers such as Plex and Jellyfin on the home network list the TV channels and stream them, with no login. Off at first.'}
-        share_tuner_count: {type: integer, enum: [1, 2, 3, 4], description: 'How many channels media servers can stream at the same time while `share_tuners` is on. `1` at first. The TV and recordings can stop these streams.'}
+        share_tuner_count: {type: integer, enum: [1, 2, 3, 4], description: 'Saved sharing count, initially `1`. A valid relay configuration with `slots=16` and a secondary route can expand counts of 2–4 to 16 at runtime.'}
         live_pause_hours: {type: integer, enum: [1, 2, 4], description: 'How far back live TV can go. `2` at first. When there is room for less than 22 hours of HD, the box keeps 1 hour until there is space again. The choice stays.'}
         skip_back_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Left goes back in a recording, and in live TV that is behind. `10` at first.'}
         skip_forward_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Right goes forward in a recording, and in live TV that is behind. `30` at first.'}
@@ -4136,7 +4136,7 @@ components:
         extra_button_6: {type: string, pattern: '^(nothing|live_tv|guide|recordings|radio|games|search|channel:[0-9a-fA-F]+)$', description: 'What Extra button 6 opens, as `netflix_button`. Present only after the button is added on the TV.'}
         extra_button_7: {type: string, pattern: '^(nothing|live_tv|guide|recordings|radio|games|search|channel:[0-9a-fA-F]+)$', description: 'What Extra button 7 opens, as `netflix_button`. Present only after the button is added on the TV.'}
         extra_button_8: {type: string, pattern: '^(nothing|live_tv|guide|recordings|radio|games|search|channel:[0-9a-fA-F]+)$', description: 'What Extra button 8 opens, as `netflix_button`. Present only after the button is added on the TV.'}
-        auto_update: {type: boolean}
+        auto_update: {type: boolean, description: 'Saved preference. The preview keeps automatic software updates disabled.'}
         subtitles: {type: boolean}
         prefer_audio_description: {type: boolean}
         subtitle_size: {type: string, enum: [standard, large]}
@@ -4293,9 +4293,9 @@ components:
       required: [product, version, mac, tuners, player, wifi, standby, developer, sensors, settings]
       properties:
         product: {type: string, const: freetvboxd}
-        version: {type: string, examples: [0.30.1]}
+        version: {type: string, examples: [1.0.15-mighty]}
         mac: {type: string, description: 'Ethernet MAC address, or `unknown`.'}
-        box_name: {type: string, description: 'The custom title when Settings › System › Menu title is set to Custom title, otherwise `Freetvbox`. The web app uses it as the page title.'}
+        box_name: {type: string, description: 'The custom title when Settings › System › Menu title is set to Custom title, otherwise `MightyBox`. The web app uses it as the page title.'}
         tuners:
           type: array
           items:
@@ -4339,7 +4339,7 @@ components:
                   enum: [restarting, after_recording, after_scan, after_check, after_update, by_hand]
                   description: 'When the box restarts. `after_check`: the recorder does not answer. `by_hand`: the box restarted 3 times in 24 hours for this reason, so a person restarts it.'
                 title: {type: string, examples: ["TV, radio and video can't be played"]}
-                detail: {type: string, examples: ['Freetvbox restarts when the recording ends, at 9:30pm.']}
+                detail: {type: string, examples: ['MightyBox restarts when the recording ends, at 9:30pm.']}
             - type: 'null'
         settings:
           type: object
@@ -4643,7 +4643,7 @@ components:
       type: object
       required: [enabled, ready, applied, keys]
       properties:
-        enabled: {type: boolean, description: SSH access is on.}
+        enabled: {type: boolean, description: Developer SSH keys are enabled. Existing maintenance keys work independently.}
         ready: {type: boolean, description: 'The box has a maintenance key, so developer keys can work.'}
         applied: {type: boolean, description: The SSH key file on the box matches the key list.}
         keys:

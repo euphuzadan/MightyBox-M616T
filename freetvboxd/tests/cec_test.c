@@ -124,7 +124,7 @@ static void test_queries_answered(void) {
   const uint8_t name[] = {CEC_GIVE_OSD_NAME};
   frame = frame_of(0, BOX_LOGICAL, name, 1);
   expect(cec_replies(&box, &frame, out) == 1 && out[0].opcode == CEC_SET_OSD_NAME &&
-    out[0].operand_count == 9 && !memcmp(out[0].operands, "Freetvbox", 9), test, "OSD name");
+    out[0].operand_count == 9 && !memcmp(out[0].operands, "MightyBox", 9), test, "OSD name");
   const uint8_t power[] = {CEC_GIVE_POWER_STATUS};
   frame = frame_of(0, BOX_LOGICAL, power, 1);
   expect(cec_replies(&box, &frame, out) == 1 && out[0].operands[0] == 0x00, test, "power on");

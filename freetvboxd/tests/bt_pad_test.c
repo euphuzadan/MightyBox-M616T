@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "bt_pad_report.h"
+#include "xbox_start.h"
 
 static int failures;
 
@@ -357,6 +358,20 @@ static void test_xbox_series(void) {
     0x08, 0};
   expect(bt_pad_decode_hid(&layout, menu, sizeof menu, &state) == 0, test, "Menu report");
   expect(bt_pad_held(&state) == 1u << BT_PAD_START, test, "Menu is Start");
+  uint8_t chord[sizeof menu];
+  memcpy(chord, menu, sizeof chord);
+  chord[15] |= 0x40; // R3 + Menu
+  expect(bt_pad_decode_hid(&layout, chord, sizeof chord, &state) == 0, test, "options report");
+  expect(xbox_options_pressed(xbox_shortcuts(0x045e, 0x0b13, bt_pad_held(&state))),
+    test, "R3 + Menu opens options");
+  chord[15] = 0x40;
+  const uint8_t faces[] = {1, 2, 8, 16}; // A, B, X, Y
+  for (unsigned i = 0; i < COUNT_OF(faces); ++i) {
+    chord[14] = faces[i];
+    expect(bt_pad_decode_hid(&layout, chord, sizeof chord, &state) == 0, test, "slot report");
+    expect((xbox_shortcuts(0x045e, 0x0b13, bt_pad_held(&state)) >> 22) == (1u << i),
+      test, "R3 + face selects the expected slot action");
+  }
   const uint8_t view[17] = {0x01, 0xeb, 0x7e, 0x5f, 0x80, 0xeb, 0x7f, 0x85, 0x80, 0, 0, 0, 0, 0, 0,
     0x04, 0};
   bt_pad_decode_hid(&layout, view, sizeof view, &state);

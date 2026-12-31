@@ -5,7 +5,7 @@
 #include "sound_ring.h"
 
 #define GAME_SHARED_PATH "/tmp/freetvbox-game.shared"
-#define GAME_SHARED_MAGIC 0x46544252U
+#define GAME_SHARED_MAGIC 0x46544255U
 #define GAME_FRAME_WIDTH 640
 #define GAME_FRAME_HEIGHT 576
 #define GAME_BOARD_WIDTH_LIMIT 1920
@@ -82,6 +82,7 @@ struct game_shared {
   volatile uint32_t command_serial;
   volatile uint32_t handled_serial;
   volatile uint32_t buttons;
+  volatile uint32_t second_buttons;
   volatile uint32_t frame_serial;
   volatile uint32_t width;
   volatile uint32_t height;
@@ -94,6 +95,9 @@ struct game_shared {
   uint32_t pixels[GAME_FRAME_WIDTH * GAME_FRAME_HEIGHT];
   struct sound_ring audio;
   struct game_board board;
+  volatile uint32_t quick_notice, menu_flags, menu_action;
+  volatile uint32_t cheat_seq, cheat_mask;
+  volatile char cheat_code[16*17];
 };
 
 #endif

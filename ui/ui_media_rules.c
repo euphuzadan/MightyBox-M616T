@@ -328,7 +328,7 @@ void ui_media_problem_of(enum ui_media_kind kind, const char *file_name, const c
     "The box doesn't support this kind of photo. JPEG and PNG files are more likely to show."};
   const char *reason = reasons[kind];
   if (kind == UI_MEDIA_KIND_VIDEO && !strcmp(refusal, "video_size")) {
-    reason = "The box plays videos up to 1080p. This one is larger.";
+    reason = "This one is too large. The box plays 4K videos in HEVC, and other videos up to 1080p.";
   }
   const int readable_kind = kind == UI_MEDIA_KIND_PHOTO ? usual_photo(file_name)
     : !strcmp(refusal, "unreadable");

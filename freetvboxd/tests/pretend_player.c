@@ -49,7 +49,11 @@
 #define STREAM_FILE_LENGTH 48
 #define STREAM_TOTAL 47972
 #define STREAM_LAST_PICTURE 48040
+#ifdef __arm__
 #define STREAM_LOCK 48244
+#else
+#define STREAM_LOCK 48248
+#endif
 #define TOTAL_COMES_EARLY_MS 60
 #define SHORT_GROWTH_MS 20000
 #define SHORT_STEP_MS 1000
@@ -510,6 +514,13 @@ int ymm_stream_playerGetPlaytime(int slot, uint32_t *milliseconds) {
   (void)slot;
   catch_up();
   if (!stream.running) return SLOT_STOPPED;
+  /* Some decoders lose their clock at the old end, even though the file grew.
+   * Keep the actual playback position intact for the test's independent checks. */
+  if (growth.other_library && stream.medium == PRETEND_GROWING && stream.over &&
+      stream.place_ms < written_ms()) {
+    *milliseconds = 0;
+    return 0;
+  }
   const int64_t first_ms = stream.kind == STREAM_FILE ? 0
     : stream.kind == STREAM_KEPT_FILE ? pretend_oldest_ms() : stream.first_ms;
   *milliseconds = picture_shows() ? (uint32_t)(stream.place_ms - first_ms) : 0;

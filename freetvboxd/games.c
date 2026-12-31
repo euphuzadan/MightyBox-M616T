@@ -1,3 +1,4 @@
+#include "network_library.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,6 +8,7 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include "bluetooth.h"
+#include "xbox_start.h"
 #include "board_switch.h"
 #include "display_output.h"
 #include "durable_save.h"
@@ -62,7 +64,7 @@ static int64_t next_scan_ms;
 static int playing_file;
 static enum game_system playing_system;
 static int playing_paused;
-static uint32_t pad_buttons_from_menu;
+static uint32_t pad_buttons_from_menu, second_from_menu;
 static int playing_board;
 static struct ui_board_place board_place;
 static uint32_t board_events_seen;
@@ -126,6 +128,8 @@ void games_start(void) {
     clear_progress, sound_output_music, sound_output_pause_music, game_art_load, game_art_drop,
     play_engine_sound, sound_output_cue, game_sounds_use};
   ui_set_games_handlers(&handlers);
+  ui_file_controls(game_session_menu);
+  ui_cheat_sink(game_session_cheats);
   ui_set_game_thumbs_loader(game_art_thumbs);
   const struct ui_board_handlers board_handlers = {start_board, key_board, board_state,
     board_event, pause_board, quit_board, board_snapshot, next_stage_board,
@@ -151,10 +155,11 @@ void games_start(void) {
 }
 
 void games_poll(void) {
+  ui_mt_tick();
   if (playing_file && game_session_failed()) {
     playing_file = 0;
     display_output_set_game_rate(0);
-    ui_game_file_failed("This game stopped. The file may not work on Freetvbox");
+    ui_game_file_failed("This game stopped. The file may not work on MightyBox");
   }
   check_board();
   if (playing_file) hold_pad_buttons();
@@ -230,6 +235,7 @@ static void play_file(const struct ui_game_file *file) {
   playing_system = system;
   playing_paused = 0;
   pad_buttons_from_menu = bluetooth_pad_buttons();
+  second_from_menu = bluetooth_second_buttons();
   display_output_set_game_rate(1);
 }
 
@@ -255,9 +261,32 @@ static void press_file_key(enum ui_key key) {
 }
 
 static void hold_pad_buttons(void) {
+  static unsigned seen;
+  unsigned msg=game_quick_notice();
+  if (msg!=seen) {
+    seen=msg;
+    const char *labels[]={"","Slot 1 saved","Slot 1 loaded","Slot 2 saved","Slot 2 loaded",
+      "Save failed","Slot empty or incompatible","No more rewind history"};
+    if ((msg&255)>0 && (msg&255)<8) {
+      ui_file_result(labels[msg&255]);
+      if (!playing_paused) ui_show_message_for(labels[msg&255],1300);
+    }
+  }
   const uint32_t pad_buttons = game_pad_buttons_since_menu(bluetooth_pad_buttons(),
     ui_game_file_showing(), &pad_buttons_from_menu);
-  game_session_hold(game_pad_buttons(playing_system, pad_buttons));
+  if (ui_game_file_showing() && xbox_options_pressed(pad_buttons)) {
+    pad_buttons_from_menu |= bluetooth_pad_buttons();
+    second_from_menu |= bluetooth_second_buttons();
+    game_session_hold(0);
+    game_session_second(0);
+    ui_open_file_options();
+    return;
+  }
+  const uint32_t second = game_pad_buttons_since_menu(bluetooth_second_buttons(),
+    ui_game_file_showing(), &second_from_menu);
+  game_session_second(game_pad_buttons(playing_system, second));
+  const unsigned controls = pad_buttons & 0x03f00000u;
+  game_session_hold(controls ? controls : game_pad_buttons(playing_system, pad_buttons));
 }
 
 static enum ui_game_place ui_place_of(enum game_place place) {

@@ -19,8 +19,8 @@ const BackupView = {
     </section>
     <section class="card">
       <h2>Restore</h2>
-      <p class="detail">Replaces the settings on this box with the ones in a backup file. Use it
-        after a new hard drive, a reset or a fresh install.</p>
+      <p class="detail">Replaces the settings on this box with the ones in a backup file.
+        Keep a separate copy of your original backup.</p>
       <input ref="picker" type="file" accept=".json,application/json" aria-label="Backup file"
         hidden @change="choose($event.target)">
       <button class="button quiet" type="button" @click="picker.click()">Choose a backup
@@ -38,7 +38,8 @@ const BackupView = {
         <h2 id="restore-title">Restore this backup?</h2>
         <p class="detail">{{ store.chosen.name }}, saved {{ chosenDate }}.</p>
         <p class="detail">It replaces the settings, favourites, series recordings and remote
-          buttons on this box. Recordings stay. Freetvbox restarts.</p>
+          buttons on this box. MightyBox restarts.</p>
+        <p class="detail">Restore is unverified in this preview.</p>
         <div class="confirm-actions">
           <button class="button quiet" type="button" :disabled="store.restoring"
             @click="sheet.close()">Cancel</button>

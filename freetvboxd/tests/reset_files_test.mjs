@@ -9,13 +9,15 @@ const filesOutsideTheDataFolder = {
   'ap6105_usb.hcd': 'Fetch firmware',
   'audio-status': 'in memory, /tmp/freetvbox-bt',
   'pad-status': 'in memory, /tmp/freetvbox-bt',
+  'pad2-status': 'in memory, /tmp/freetvbox-bt',
+  'pad2-reports.raw': 'in memory, /tmp/freetvbox-bt',
   'welcome.ts': 'in the Alpine folder',
   'video.tag': 'in the Alpine folder'
 }
 const filesInClassedFolders = {
   '.kept-restore/': ['ready'],
   'agents/': ['access', 'keys'],
-  'bluetooth/': ['game-pad.bond', 'headphones-spike', 'key-log', 'local-keys', 'pad-reports.raw',
+  'bluetooth/': ['game-pad.bond', 'game-pad2.bond', 'headphones-spike', 'key-log', 'local-keys', 'pad-reports.raw',
     'pad-spike', 'remote.bond', 'remote.gatt', 'voice-capture', 'voice.raw'],
   'imagery/': ['box-channels.cache'],
   'ssh/': ['computers', 'developer_keys', 'developer_mode', 'maintenance_keys'],

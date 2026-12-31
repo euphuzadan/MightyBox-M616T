@@ -6,8 +6,9 @@
 
 #define PRIVATE_PLACE "private"
 #define FOLDED_SIZE 256
-#define BOX_NAME "freetvbox"
-#define BOX_NAME_LETTERS ((int)sizeof BOX_NAME - 1)
+#define BOX_NAME "mightybox"
+#define UPSTREAM_NAME "freetvbox"
+#define NAME_ROW_SIZE (sizeof BOX_NAME > sizeof UPSTREAM_NAME ? sizeof BOX_NAME : sizeof UPSTREAM_NAME)
 
 struct character_range {
   uint32_t first;
@@ -189,7 +190,7 @@ int ui_agent_name_taken_by_box(const char *name) {
   for (size_t i = 0; i < sizeof whole_names / sizeof whole_names[0]; i++) {
     if (!strcmp(folded, whole_names[i])) return 1;
   }
-  return letters_apart(folded, BOX_NAME) <= 1;
+  return letters_apart(folded, BOX_NAME) <= 1 || letters_apart(folded, UPSTREAM_NAME) <= 1;
 }
 
 int ui_agent_names_match(const char *one, const char *other) {
@@ -294,7 +295,7 @@ static char accented_letter(uint32_t point) {
 }
 
 static int letters_apart(const char *text, const char *wanted) {
-  int row[BOX_NAME_LETTERS + 1];
+  int row[NAME_ROW_SIZE];
   const int length = (int)strlen(wanted);
   for (int i = 0; i <= length; i++) row[i] = i;
   int fewest = length;

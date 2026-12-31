@@ -18,7 +18,7 @@
 #define TEXT_LIMIT 64
 #define REVEAL_LAST_MS 1500
 #define MASK_DOT "\xe2\x80\xa2"
-#define KEYBOARD_VIEWS 3
+#define KEYBOARD_VIEWS 4
 #define NARROW_KEY ui_px(64)
 #define VOICE_GAP ui_px(12)
 #define VOICE_GLYPH ui_px(26)

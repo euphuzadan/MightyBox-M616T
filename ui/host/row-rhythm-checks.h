@@ -23,7 +23,7 @@ static const struct rhythm_screen rhythm_screens[] = {
   {"08c-settings-top", 0, 8}, {"58a-settings-games-with-files", 1, 6}, {"08q-clock", 1, 2},
   {"70d-blocked-channels", 2, 5}, {"fav-08-settings-favourites", 2, 10},
   {"70b-parental-controls", 1, 4}, {"09-status", 1, 6}, {"09w-status-wrap-last", 1, 6},
-  {"08rc-resolution-page-no-choice", 1, 4}, {"08bz-bluetooth-forget", 2, 2}, {"ip-02-page", 2, 4},
+  {"08rc-resolution-page-no-choice", 1, 5}, {"08bz-bluetooth-forget", 2, 2}, {"ip-02-page", 2, 4},
   {"t5-mcp-on", 1, 4}, {"58b-settings-your-games", 1, 3}, {"58c-settings-play-a-game-tabs", 2, 5},
   {"08caz-paired-computers", 1, 2}, {"08cazc-paired-computers-full-first", 1, 6},
   {"08caza-remove-computer", 2, 2}, {"svb-reset-first", 3, 2}, {"svd-reset-second", 2, 2}, {"kids-s4-channels", 2, 5}, {"kids-s9-bedtime", 1, 4},

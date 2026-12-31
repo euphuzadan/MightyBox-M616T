@@ -68,7 +68,7 @@ unsigned player_stop(void);
 int player_play_wanted(void);
 void player_read(struct player_view *view);
 void player_describe_json(char *out, size_t size);
-unsigned player_live_picture_height(unsigned request);
+unsigned player_live_picture_size(unsigned *width, unsigned request);
 void player_set_audio_track(int index);
 void player_set_surround_sound(enum ui_surround_sound choice);
 void player_apply_four_three(void);

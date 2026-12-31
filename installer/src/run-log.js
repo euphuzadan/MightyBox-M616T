@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {redact, thisPerson, withoutSecrets} from './safe-text.js'
 
-export const NEW_DISCUSSION = 'https://github.com/furey/freetvbox/discussions/new?category=q-a&'
+export const NEW_DISCUSSION = 'https://github.com/euphuzadan/MightyBox-M616T/discussions/new?category=q-a&'
 
 export const NO_RUN_LOG = {run: ({work}) => work(), begin: () => {}, note: () => {},
   copyText: () => ''}
@@ -31,7 +31,7 @@ export const createRunLog = ({folder, version, maxBytes = MAX_FILE_BYTES, person
     Object.assign(state, {file: newFile({folder, kind, now: now()}), startedAt: now(), bytes: 0,
       isCut: false, isEnded: false, active: null, outcome: null, report: null, pending: []})
     if (!state.file) return
-    append([`Freetvbox Installer ${version}`, `Computer: ${computer}`,
+    append([`MightyBox Installer ${version}`, `Computer: ${computer}`,
       `Started: ${day(state.startedAt)} ${clock(state.startedAt)}, process ${process.pid}`, '']
       .join('\n'))
     deleteOldFiles({folder, current: state.file})

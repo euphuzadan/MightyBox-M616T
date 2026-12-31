@@ -321,6 +321,12 @@ static void test_scan(void) {
   const int rescanned = game_files_scan(folders, on_usb, 2, saves, found, 8);
   expect(rescanned == 3 && found[0].progress && !found[0].saved,
     "an in-game save alone counts as progress but not as a snapshot");
+  unlink(path);
+  snprintf(path, sizeof path, "%s/Mid.nes.slot2", saves);
+  write_file(path, nes, sizeof nes);
+  expect(game_files_scan(folders, on_usb, 2, saves, found, 8) == 3 &&
+    found[0].progress && !found[0].saved, "a quick save is progress, not auto-resume");
+  expect(game_last_played_time(found[0].path, saves) > 0, "quick save records play time");
   char command[GAME_PATH_LIMIT + 16];
   snprintf(command, sizeof command, "rm -rf %s", root);
   if (system(command)) expect(0, "clean up");
@@ -434,11 +440,12 @@ static void test_clear_progress(void) {
   snprintf(saves, sizeof saves, "%s/saves", root);
   mkdir(saves, 0755);
   const uint8_t bytes[4] = {1, 2, 3, 4};
-  const char *const cleared[] = {"Quest.nes.state", "Quest.nes.sav"};
-  snprintf(path, sizeof path, "%s/Quest.nes.state", saves);
-  write_file(path, bytes, sizeof bytes);
-  snprintf(path, sizeof path, "%s/Quest.nes.sav", saves);
-  write_file(path, bytes, sizeof bytes);
+  const char *const cleared[] = {"Quest.nes.state", "Quest.nes.sav", "Quest.nes.slot1",
+    "Quest.nes.slot2"};
+  for (size_t i = 0; i < sizeof cleared / sizeof cleared[0]; i++) {
+    snprintf(path, sizeof path, "%s/%s", saves, cleared[i]);
+    write_file(path, bytes, sizeof bytes);
+  }
   snprintf(path, sizeof path, "%s/Other.nes.state", saves);
   write_file(path, bytes, sizeof bytes);
   snprintf(path, sizeof path, "%s/Other.nes.sav", saves);

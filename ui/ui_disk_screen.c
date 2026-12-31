@@ -9,13 +9,9 @@
 #define TITLE_GAP 28
 #define LINE_GAP 12
 #define HELP_GAP 32
-#define CODE_SIZE 198
-#define CODE_GAP 28
 #define BACKGROUND 0x0b1117
 #define TITLE_COLOUR 0xf2f5f7
 #define BODY_COLOUR 0xa9b4be
-#define HELP_ADDRESS "furey.github.io/freetvbox/hard-drive"
-#define HELP_LINK "https://" HELP_ADDRESS
 
 static lv_obj_t *heading_label;
 static lv_obj_t *body_label;
@@ -24,7 +20,6 @@ static lv_obj_t *help;
 static lv_obj_t *add_column(lv_obj_t *parent, int height);
 static lv_obj_t *add_label(lv_obj_t *column, const char *text, lv_font_t *font, uint32_t colour,
   int width);
-static void add_code(lv_obj_t *column, int height);
 static int scaled(int value, int height);
 
 void ui_disk_screen_create(lv_obj_t *screen, int height) {
@@ -43,9 +38,9 @@ void ui_disk_screen_create(lv_obj_t *screen, int height) {
     body, BODY_COLOUR, width);
   help = add_column(column, height);
   lv_obj_set_style_margin_top(help, scaled(HELP_GAP - LINE_GAP, height), 0);
-  add_label(help, "If this message comes back, scan the code or go to", body, BODY_COLOUR, width);
-  add_code(help, height);
-  add_label(help, HELP_ADDRESS, body, TITLE_COLOUR, width);
+  add_label(help, "If this message comes back, leave the drive as it is.", body, TITLE_COLOUR, width);
+  add_label(help, "Ask the person who set up MightyBox for help.\n"
+    "Formatting the drive would erase your recordings.", body, BODY_COLOUR, width);
 }
 
 void ui_disk_screen_set_text(const char *title, const char *body) {
@@ -74,12 +69,6 @@ static lv_obj_t *add_label(lv_obj_t *column, const char *text, lv_font_t *font, 
   lv_obj_set_style_text_font(label, font, 0);
   lv_obj_set_style_text_color(label, lv_color_hex(colour), 0);
   return label;
-}
-
-static void add_code(lv_obj_t *column, int height) {
-  lv_obj_t *code = ui_qr_create(column);
-  ui_qr_set(code, HELP_LINK, &(struct ui_qr_size){.largest_box = scaled(CODE_SIZE, height)});
-  lv_obj_set_style_margin_ver(code, scaled(CODE_GAP - LINE_GAP, height), 0);
 }
 
 static int scaled(int value, int height) {

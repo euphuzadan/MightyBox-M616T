@@ -60,6 +60,6 @@ export default {
       'layout-top': () => h('div', { class: 'ftv-bar-ruler', 'aria-hidden': 'true' }),
       'nav-bar-title-after': () => h(NavWordmark),
       'home-hero-before': () => h(HeroGlow),
-      'home-hero-image': () => h(TvFrame)
+      'home-hero-image': () => h(Diagram, { name: 'fetch-box', single: true, alt: 'Fetch Mighty set-top box' })
     })
 }

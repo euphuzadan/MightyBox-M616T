@@ -12,6 +12,11 @@
 #include "bt_hid_device.h"
 #include "bt_pad.h"
 #include "bt_pad_report.h"
+#include "xbox_start.h"
+
+#ifndef BT_PAD_PLAYER
+#define BT_PAD_PLAYER 1
+#endif
 #include "bt_service.h"
 #include "disk_flush.h"
 #include "monotonic.h"
@@ -778,7 +783,8 @@ static void queue_init(const char *argument) {
 static void load_switch_init_steps(enum send_path path) {
   pad.steps[0] = (struct step){BT_SWITCH_SUBCOMMAND_DEVICE_INFO, 0, 0};
   pad.steps[1] = (struct step){BT_SWITCH_SUBCOMMAND_REPORT_MODE, BT_SWITCH_REPORT_FULL, 1};
-  pad.steps[2] = (struct step){BT_SWITCH_SUBCOMMAND_PLAYER_LIGHTS, bt_switch_player_lights(1), 1};
+  pad.steps[2] = (struct step){BT_SWITCH_SUBCOMMAND_PLAYER_LIGHTS,
+    bt_switch_player_lights(BT_PAD_PLAYER), 1};
   pad.step_count = 3;
   pad.step_index = 0;
   pad.step_tries = 0;
@@ -806,7 +812,7 @@ static void queue_lights(const char *argument) {
   char kind_text[8] = "";
   read_word(argument, "via=", via, sizeof via);
   read_word(argument, "kind=", kind_text, sizeof kind_text);
-  const int player = read_seconds(argument, "player=", 1);
+  const int player = read_seconds(argument, "player=", BT_PAD_PLAYER);
   pthread_mutex_lock(&pad.lock);
   if (!strcmp(kind_text, "switch")) pad.kind = BT_PAD_SWITCH;
   const int open = pad.open;
@@ -1121,7 +1127,12 @@ static void note_input(const uint8_t *report, uint16_t length, long long now) {
   if (decoded) state.stick_before = pad.stick;
   if (decoded) pad.stick = bt_pad_stick(&state);
   if (decoded) pad.keys_down = bt_pad_keys(&state);
-  if (decoded) pad.buttons_held = bt_pad_held(&state);
+  if (decoded) {
+    pad.buttons_held = bt_pad_held(&state);
+    if (BT_PAD_PLAYER == 1 && kind == BT_PAD_HID)
+      pad.buttons_held = xbox_shortcuts(pad.bond.peer.vendor_id, pad.bond.peer.product_id,
+        pad.buttons_held);
+  }
   const uint32_t keys_after = pad.keys_down;
   const uint32_t buttons_after = pad.buttons_held;
   if (raw_change) pad.last.report_id = length ? report[0] : 0;
@@ -1355,6 +1366,14 @@ static int is_pad_address(const uint8_t address[BT_ADDRESS_BYTES]) {
   const int ours = pad.target_set && !memcmp(address, pad.target, BT_ADDRESS_BYTES);
   pthread_mutex_unlock(&pad.lock);
   return ours;
+}
+
+int bt_pad_owns(const uint8_t *address) { return is_pad_address(address); }
+int bt_pad_pairing_busy(void) {
+  pthread_mutex_lock(&pad.lock);
+  int busy = pad.scanning || pad.next_scan || pad.phase != PAIR_IDLE;
+  pthread_mutex_unlock(&pad.lock);
+  return busy;
 }
 
 static int read_bond(struct pad_bond *bond) {

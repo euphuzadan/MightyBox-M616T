@@ -11,6 +11,14 @@ const specFromYaml = (name) => JSON.parse(execFileSync('ruby', ['-ryaml', '-rjso
 const webApp = specFromYaml('web-app')
 const daemon = specFromYaml('freetvboxd')
 
+test('the API reference identifies both MightyBox services', () => {
+  assert.equal(webApp.info.title, 'MightyBox web app API')
+  assert.equal(daemon.info.title, 'MightyBox daemon API')
+  for (const spec of [webApp, daemon]) {
+    assert.match(spec.info.description, /MightyBox RC3 source preview/)
+  }
+})
+
 test('Every path and method in both files becomes an operation', () => {
   for (const spec of [webApp, daemon]) {
     const expected = Object.values(spec.paths)

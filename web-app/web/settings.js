@@ -8,12 +8,12 @@ export const wireSettings = () => {
 }
 
 const confirmRestart = () => askToConfirm({
-  title: 'Restart Freetvbox?',
+  title: 'Restart MightyBox?',
   body: 'The TV stops until the box is on again. Recordings and settings stay.',
   action: 'Restart',
   onConfirm: async () => {
     await api('POST', 'restart')
-    toast('Freetvbox is restarting.')
+    toast('MightyBox is restarting.')
   },
 })
 

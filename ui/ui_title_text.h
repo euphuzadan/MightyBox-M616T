@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define UI_TITLE_TEXT_BYTES 64
-#define UI_TITLE_FALLBACK_NAME "Freetvbox"
+#define UI_TITLE_FALLBACK_NAME "MightyBox"
 
 int ui_utf8_sequence(const char *text, uint32_t *point);
 int ui_utf8_printable(uint32_t point);

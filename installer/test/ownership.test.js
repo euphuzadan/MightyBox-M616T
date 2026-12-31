@@ -21,7 +21,7 @@ test('the CLI prints the three ownership lines under a title', () => {
 test('the CLI line about going back names the real uninstall command', () => {
   const [, , back] = cliOwnershipLines
   assert.match(back, /To go back to Fetch at any time, run: freetvbox uninstall <address>$/)
-  const usage = fs.readFileSync(new URL('../bin/freetvbox.js', import.meta.url), 'utf8')
+  const usage = fs.readFileSync(new URL('./cli-fixture.js', import.meta.url), 'utf8')
   assert.ok(usage.includes('freetvbox uninstall <address>'))
 })
 

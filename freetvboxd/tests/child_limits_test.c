@@ -45,7 +45,9 @@ static void expendable_child(void) {
 #ifdef __linux__
   struct rlimit limit;
   if (getrlimit(RLIMIT_AS, &limit) || limit.rlim_cur != (rlim_t)TEST_BYTES) _exit(1);
-  if (malloc((size_t)TEST_BYTES * 2)) _exit(3);
+  /* Force the allocation attempt. Clang can fold a bare malloc check to true. */
+  void *(*volatile allocate)(size_t) = malloc;
+  if (allocate((size_t)TEST_BYTES * 2)) _exit(3);
 #endif
   const int score = read_oom_score();
   if (score != -1 && score != 800) _exit(2);

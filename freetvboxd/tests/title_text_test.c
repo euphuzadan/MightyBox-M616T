@@ -61,8 +61,8 @@ static void check_network_names(void) {
   expect_network("Lounge = TV", "Lounge = TV", "network: an equals sign inside is kept");
   expect_network("  Family telly  ", "Family telly", "network: spaces are trimmed");
   expect_network("TV \xf0\x9f\x93\xba", "TV \xf0\x9f\x93\xba", "network: emoji are kept");
-  expect_network("\"\"<>&", "Freetvbox", "network: an all-punctuation title falls back");
-  expect_network("", "Freetvbox", "network: an empty title falls back");
+  expect_network("\"\"<>&", "MightyBox", "network: an all-punctuation title falls back");
+  expect_network("", "MightyBox", "network: an empty title falls back");
   expect_network("Line\nfriendly_name=x", "Linefriendly_name=x",
     "network: a newline cannot start a new config line");
 }

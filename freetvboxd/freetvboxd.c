@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "network_library.h"
 #include <malloc.h>
 #include <arpa/inet.h>
 #include <dlfcn.h>
@@ -20,6 +21,7 @@
 #include "freetvboxd.h"
 #include "apps_tuners.h"
 #include "bluetooth.h"
+#include "xbox_start.h"
 #include "maker_library.h"
 #include "monotonic.h"
 #include "nexus_sizes.h"
@@ -209,7 +211,7 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define LIVE_TV_KEEP_MS 15000
 #define SIGNAL_SETTLE_MS 500
 #define SIGNAL_THOUSANDTHS_PER_PERCENT 10
-#define FREETVBOXD_VERSION "1.0.15"
+#define FREETVBOXD_VERSION "1.0.15-mighty"
 #define AGENTS_DIRECTORY "/tmp/sda1/freetvbox/agents"
 #define DEVELOPER_DIRECTORY "/tmp/sda1/freetvbox/ssh"
 #define DATA_DIRECTORY "/tmp/sda1/freetvbox"
@@ -225,7 +227,7 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define KIDS_MENU_PATH "/kids-menu"
 #define KIDS_MENU_ANSWER "{\"error\":\"The kids menu is open on the TV\",\"kids_menu\":true}\n"
 #define KIDS_MENU_REFUSAL "The kids menu is open on the TV. Type the Settings PIN"
-#define INSTALLING_REFUSAL "Installing Freetvbox. The TV works again when the installer shows Done"
+#define INSTALLING_REFUSAL "Installing MightyBox. The TV works again when the installer shows Done"
 #define COMPUTER_PAIRING_PATH "/computer-pairing"
 #define PAIRING_STATE_FILE "/tmp/sda1/freetvbox/ssh/pairing-lockout"
 #define AUTHORIZED_KEYS_FILE "/tmp/sda1/freetvbox/alpine/root/.ssh/authorized_keys"
@@ -511,6 +513,47 @@ static const struct recording_state_files recording_files = {
 };
 
 int main(int argc, char **argv) {
+  if (argc == 2 && !strcmp(argv[1], "--check-playback")) {
+    /* Check the loaded library without opening a stream or starting any service. */
+    switch (vendor_library_growth()) {
+      case VENDOR_GROWTH_REOPEN_2622:
+        puts("Playback mode REOPEN 1.0.2622 OK");
+        return 0;
+      case VENDOR_GROWTH_DIRECT:
+        puts("Playback mode DIRECT layout checks required");
+        return 0;
+      default:
+        fputs("Unrecognised playback library\n", stderr);
+        return 1;
+    }
+  }
+  if (argc==2 && !strcmp(argv[1],"--check-library"))return mt_check();
+  if (argc==2 && !strcmp(argv[1],"--check-menu")) {
+    extern int check_file_menu(void);
+    return check_file_menu();
+  }
+    if (argc == 2 && !strcmp(argv[1],"--check-players")) {
+    bluetooth_note_pad_buttons("pad buttons=11");
+    bluetooth_note_pad_buttons("two buttons=42");
+    if (bluetooth_pad_buttons()!=0x11 || bluetooth_second_buttons()!=0x42) return 1;
+    bluetooth_note_pad_buttons("two buttons=0");
+    if (bluetooth_pad_buttons()!=0x11 || bluetooth_second_buttons()!=0) return 2;
+    const uint32_t start=1u<<BT_PAD_START, l=1u<<BT_PAD_L3, r=1u<<BT_PAD_R3;
+    if(xbox_shortcuts(0x045e,0x0b13,start)!=start || xbox_shortcuts(0,0,r)!=r) return 3;
+    if(xbox_shortcuts(0x045e,0x0b13,l)!=(l|(1u<<20))) return 5;
+    const unsigned face[]={BT_PAD_SOUTH,BT_PAD_EAST,BT_PAD_WEST,BT_PAD_NORTH};
+    for(unsigned i=0;i<4;i++){
+      unsigned b=r|(1u<<face[i]);
+      if(xbox_shortcuts(0x045e,0x0b13,b)!=(b|(1u<<21)|(1u<<(22+i)))) return 6;
+    }
+    if (!xbox_options_pressed(xbox_shortcuts(0x045e,0x0b13,r|start)) ||
+        xbox_options_pressed(start) || xbox_options_pressed(1u<<21) ||
+        xbox_options_pressed(start|(1u<<21)|(1u<<22))) return 7;
+    puts("Player 1 R3 + Menu and standalone Start OK");
+    puts("Xbox shortcut reports OK");
+    puts("Xbox Menu press, release and controller isolation OK");
+    return 0;
+  }
   if (started_as(argv[0], BT_PROGRAM_NAME)) return bt_service_main(argc, argv);
   if (disk_screen_started_as(argv[0])) return disk_screen_main();
   setvbuf(stdout, NULL, _IONBF, 0);
@@ -556,7 +599,7 @@ int main(int argc, char **argv) {
   licence_files_start();
   if (display_wanted()) recording_pictures_start(&(struct recording_pictures_hooks){
     display_standing_by, display_idle_seconds, all_tuners_idle});
-  if (display_wanted()) boot_files_start(healthy);
+  if (display_wanted()) boot_files_start(FREETVBOXD_VERSION, healthy);
   split_recordings_start(DATA_DIRECTORY, updates_restart_expected);
   if (display_wanted()) player_rescue_start(PLAYER_RESTARTS_FILE);
   const int served = serve();
@@ -1324,7 +1367,7 @@ static void reply_computer_pairing(int client, const char *method, const char *p
     return;
   }
   if (!computer_pairing_headers_ok(request_text)) {
-    reply_json_error(client, 415, "Send JSON from the Freetvbox installer");
+    reply_json_error(client, 415, "Expected a JSON request from the installer");
     return;
   }
   if (strcmp(method, "POST")) {

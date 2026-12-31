@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "media_helper.h"
+#include "mighty_preview.h"
 #include "media_helper_repair.h"
 #include "updates.h"
 
@@ -22,6 +23,7 @@ static void *repair_until_ready(void *unused);
 static int fetch_and_place(void);
 
 void media_helper_repair_start(const char *data_directory, const char *version) {
+  if (mighty_preview(version)) return;
   if (!media_helper_sha256[0] || media_helper_ready()) return;
   snprintf(incoming, sizeof incoming, "%s/alpine" CHROOT_INCOMING, data_directory);
   snprintf(tag, sizeof tag, "v%s", version);

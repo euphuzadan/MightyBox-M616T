@@ -5,6 +5,8 @@ description: What to do when there's no picture, a channel is missing, the remot
 
 # Troubleshooting
 
+> **Freetvbox reference only.** For MightyBox RC3, [report issues here](#bug-reports). Skip the installer, reset, repair and update steps described below.
+
 If you're not sure what's wrong, open Settings › System › Status. It checks the signal, the hard drive, the network and more, and a row with a problem shows a warning. Press OK on the row for the details.
 
 ![The Signal details in Status, with the strength and errors of each channel group.](/screens/status.png)
@@ -146,7 +148,7 @@ Only do this on a box that you own, with its Fetch account [closed](/faq#does-my
 
 If the TV still shows the Service Mode screen 5 minutes after step 1, switch the box off and on at the wall. Don't do that if the installer told you to leave the box on.
 
-If the installer stops with the same message again, the update didn't help. Click **Copy the details for a bug report** and paste them into a thread in [Discussions](https://github.com/furey/freetvbox/discussions). If you installed via the command line, run `freetvbox doctor <address>` and paste what it prints.
+If the installer stops again, preserve the error locally. Follow the [reporting instructions](#bug-reports).
 
 If there's no **Go back to Fetch** button, something else about the box is unusual, so send me the details instead.
 
@@ -180,11 +182,7 @@ If the installer says there's still a spare address on your computer, restart th
 
 The installer writes one log file for each run, from the time you open it until it finishes, stops or closes. The file has each screen you opened, each button you clicked, each step with its time, and the result. It's a text file, so you can read it before you share it. The installer leaves out what you type, passwords, MAC addresses, the addresses of your home network, your user name and the name of your computer.
 
-1. Under the message, click **Copy the details for a bug report**. That copies the log of this run.
-2. Click **Post it on GitHub**. Your browser opens a new thread in [Discussions](https://github.com/furey/freetvbox/discussions) with a short summary filled in.
-3. Paste the details below the summary, read it through and post it.
-
-You can also send the newest file from the log folder. In the installer, choose Help › Open the log folder. On the command line, a run that fails prints the path of its file. The folder is:
+Keep the original log private. To find the file, choose Help > Open the log folder. On the command line, a failed run prints its path.
 
 - Mac and Linux: `~/.config/freetvbox/logs`. On a Mac, choose Go › Go to Folder in Finder and paste the path.
 - Windows: `%USERPROFILE%\.config\freetvbox\logs`. Paste the path into the address bar of File Explorer.
@@ -197,26 +195,12 @@ If the window can't be drawn, the installer closes and opens again by itself, up
 
 An old graphics driver can cause this. Install the newest one for your graphics card, restart the computer and open the installer again. You can also install [via the command line](/install#via-the-command-line), which has no window.
 
-If you ask for help, add the newest file from the [log folder](#the-log). In the installer, choose Help › Open the log folder (on Windows, press Alt to see the menu).
+For help, summarise the error in the [log folder](#the-log) without sharing the original file.
 
 On Linux there's no installer window, only the command line.
 
 ## Bug reports
 
-If you're still stuck, or you think it's a bug, start a thread in [Discussions](https://github.com/furey/freetvbox/discussions) on GitHub. Say what you did and what the TV showed. Then add a report from the box:
+For ordinary MightyBox bugs, use Issues in the MightyBox repository you are testing. If Issues is unavailable, contact the MightyBox maintainer privately. Report security concerns privately from the outset. Keep MightyBox reports out of upstream support channels.
 
-1. Open Freetvbox Installer on the computer you installed from. If you deleted the installer, [download it again](/install#download-the-installer).
-2. Click **Freetvbox is already on my box** and choose your box.
-3. Choose **Copy a report**, then click **Copy the report**. It can take a minute or two.
-4. Paste it into your thread. To send it in Messenger or on Facebook, click **Save as a file** and attach the file.
-
-![The page with the finished report, with what is in it, what is left out and where to send it](/installer/installer-report.png)
-
-The report has the Freetvbox and Fetch versions, the space on the hard drive and what your recordings take up, your TV channels and their signal, your TV model, home network addresses and the latest log lines, such as starts, standby and updates. Passwords, serial numbers, MAC addresses, your Wi-Fi name and the titles of your recordings are left out. Click **Show the report** to read it before you post it. Your channels show which area you live in.
-
-On Linux, or if you installed via the command line, [run `doctor`](/command-line#run-one-job) for the same report.
-
-If the problem is with the install, add the two Fetch versions from the [Service Mode screen](/service-mode#reading-the-screen), next to `kernel0` and `kernel1`.
-
-> [!IMPORTANT]<br>
-> Type the versions in. Don't post a photo of that screen, because it shows the serial number and the MAC address of your box.
+Include the commit, box model, firmware version, steps to reproduce, expected behaviour and the result. Review logs locally and share only a minimal redacted excerpt. Omit addresses, credentials, keys, serial numbers, channel lists and personal paths. Never attach backups, raw reports or Service Mode photos.

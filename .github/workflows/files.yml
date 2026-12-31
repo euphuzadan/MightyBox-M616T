@@ -20,3 +20,47 @@ jobs:
 
       - name: Refuse video files and files over 2 MB
         run: sh tools/check-files.sh
+
+  release-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the preview refuses release builds
+        run: |
+          sh -n tools/release-build.sh
+          # Exercise the preflight bypass in an isolated tree with no build tools.
+          work=$(mktemp -d)
+          mkdir "$work/tools"
+          cp tools/release-build.sh "$work/tools/"
+          if output=$(sh "$work/tools/release-build.sh" 1.0.0-mighty tested 2>&1); then
+            echo "The preview allowed a release build." >&2
+            exit 1
+          fi
+          test "$output" = "Release builds are disabled for the MightyBox source preview."
+          test ! -e "$work/build"
+      - name: Check release scripts
+        run: |
+          sh -n tools/build-installer-release.sh
+          bash -n scripts/upload-docs-media.sh
+          node --test tools/release.test.mjs installer/test/desktop-app-sums.test.js installer/test/release-links.test.js installer/test/fetch-drive.test.js web-app/tests/relay-routes.test.mjs
+      - name: Check preview safeguards and web branding
+        run: node --test tools/source-bundle.test.mjs installer/test/cli-preview.test.js installer/test/preview-payload.test.js installer-app/test/desktop-preview.test.mjs web-app/tests/assets.test.mjs web-app/tests/intro.test.mjs
+      - name: Check gamepads, network storage and firmware identification
+        run: |
+          sh freetvboxd/tests/controllers.sh
+          python3 tools/test_migrate_network_saves.py
+          cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvboxd freetvboxd/tests/adjust_identity_test.c -o build/tests/identity
+          build/tests/identity
+          for test in network_login_test network_cache_test; do
+            cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvboxd -Iui "freetvboxd/tests/$test.c" freetvboxd/game_files.c freetvboxd/game_times.c -lpthread -o "build/tests/$test"
+            "build/tests/$test"
+          done

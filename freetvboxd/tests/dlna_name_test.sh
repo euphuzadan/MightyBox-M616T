@@ -19,7 +19,8 @@ main() {
 install_fakes() {
   mkdir -p $data /usr/sbin /var/lib/minidlna /run
   rm -f $data/dlna-name $data/dlna-disabled $log
-  printf 'media_dir=V,/recordings\nport=8200\n' > /etc/minidlna.base.conf
+  sed -n '/^  cat > \$root\/etc\/minidlna.base.conf/,/^DLNA$/p' "$repo/alpine/start-alpine.sh" |
+    sed '1d;$d' > /etc/minidlna.base.conf
   sed -n '/^  cat > \$root\/usr\/sbin\/dlna-supervise/,/^SUPERVISOR/p' $repo/alpine/start-alpine.sh |
     sed '1d;$d' > /usr/sbin/dlna-supervise
   cat > /usr/sbin/minidlnad <<'FAKE'
@@ -36,7 +37,10 @@ start_supervisor() {
 }
 
 test_default_name() {
-  expect "$(tail -n 1 $log)" "friendly_name=Freetvbox" "no name file: Freetvbox"
+  expect "$(tail -n 1 $log)" "friendly_name=MightyBox" "default name"
+  expect "$(grep '^model_name=' /etc/minidlna.conf)" "model_name=MightyBox M616T" "model name"
+  expect "$(grep '^port=' /etc/minidlna.conf)" "port=8200" "existing media endpoint"
+  expect "$(grep -Ec '^(uuid|serial|model_number)=' /etc/minidlna.conf)" "0" "keep server identifiers and version"
 }
 
 test_rename_when_idle() {

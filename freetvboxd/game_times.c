@@ -18,7 +18,7 @@ int64_t game_added_time(const char *game_path) {
 }
 
 int64_t game_last_played_time(const char *game_path, const char *saves) {
-  static const char *const suffixes[] = {"state", "sav"};
+  static const char *const suffixes[] = {GAME_SAVE_SUFFIXES};
   int64_t newest = 0;
   for (size_t i = 0; i < sizeof suffixes / sizeof suffixes[0]; i++) {
     char path[GAME_PATH_LIMIT * 2];

@@ -114,7 +114,7 @@ int media_route(int client, const struct http_request *request) {
   const int head_only = !strcmp(request->method, "HEAD");
   if (!head_only && strcmp(request->method, "GET")) return reply_error(client, 405, "GET only");
   if (!media_allowed(request)) {
-    return reply_error(client, 401, "Open this link from the Freetvbox web app");
+    return reply_error(client, 401, "Open this link from the MightyBox web app");
   }
   if (!strcmp(request->path, PLAYLIST_PATH)) return reply_playlist(client, request);
   if (!strncmp(request->path, RECORDING_PREFIX, strlen(RECORDING_PREFIX))) {

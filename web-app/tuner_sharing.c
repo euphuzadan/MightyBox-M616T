@@ -23,6 +23,7 @@
 #define NO_CHANNELS "No response from the TV service"
 
 struct sharing {
+  struct relay_routes routes;
   int on;
   int allowed;
   int tuners;
@@ -50,7 +51,6 @@ static int reply_lineup_status(int client);
 static int reply_stream(int client, const struct http_request *request,
   const struct sharing *sharing);
 static int tuners_now(unsigned peer);
-static int tuners_in(const cJSON *json);
 static int read_shared_channels(struct shared_channels *shared);
 static void add_listed(cJSON *left_out, const cJSON *list);
 static int listed(const cJSON *uuids, const char *uuid);
@@ -72,6 +72,7 @@ int tuner_sharing_route(int client, const struct http_request *request) {
   }
   if (!sharing.on) return refuse(client, 404, "Not found");
   if (!sharing.allowed) return refuse(client, 403, "Use this from the home network");
+  if (!sharing.tuners) return refuse(client, 503, "Invalid tuner relay configuration");
   return answer(client, request, &sharing);
 }
 
@@ -117,7 +118,10 @@ static int read_sharing(unsigned peer, struct sharing *sharing) {
   if (known) {
     sharing->on = cJSON_IsTrue(on);
     sharing->allowed = cJSON_IsTrue(cJSON_GetObjectItem(json, "allowed"));
-    sharing->tuners = tuners_in(json);
+    const cJSON *tuners = cJSON_GetObjectItem(json, "tuners");
+    sharing->tuners = sharing->on && sharing->allowed ?
+      relay_routes_load(&sharing->routes, MIGHTYBOX_ROUTES,
+        cJSON_IsNumber(tuners) ? tuners->valueint : TUNER_SHARING_DEFAULT) : 0;
     snprintf(sharing->name, sizeof sharing->name, "%s", name->valuestring);
     snprintf(sharing->device_id, sizeof sharing->device_id, "%s", id->valuestring);
   }
@@ -216,7 +220,8 @@ static int reply_stream(int client, const struct http_request *request,
   if (!name[0]) return refuse(client, 404, "No channel with that id");
   const int refused = media_parental_refusal(client, "channel", uuid);
   if (refused) return refused;
-  const struct live_relay_guest guest = {tuners_now, peer_of(client), sharing->tuners};
+  const struct live_relay_guest guest = {tuners_now, peer_of(client), sharing->tuners,
+    &sharing->routes};
   return live_relay_serve(client, uuid, name, &guest);
 }
 
@@ -224,11 +229,6 @@ static int tuners_now(unsigned peer) {
   struct sharing sharing;
   const int allowed = !read_sharing(peer, &sharing) && sharing.on && sharing.allowed;
   return allowed ? sharing.tuners : 0;
-}
-
-static int tuners_in(const cJSON *json) {
-  const cJSON *tuners = cJSON_GetObjectItem(json, "tuners");
-  return cJSON_IsNumber(tuners) ? tuner_sharing_count(tuners->valueint) : TUNER_SHARING_DEFAULT;
 }
 
 static int read_shared_channels(struct shared_channels *shared) {

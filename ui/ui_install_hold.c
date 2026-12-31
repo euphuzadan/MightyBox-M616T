@@ -26,7 +26,7 @@ struct bob {
 };
 
 static const char running_note[] = "This can take 15 minutes. Leave the remote alone.";
-static const char stopped_note[] = "To carry on, open Freetvbox Installer on the computer. "
+static const char stopped_note[] = "Check the recovery notes for this MightyBox build. "
   "To use the TV as it is, press any button on the remote.";
 
 static lv_obj_t *cover;

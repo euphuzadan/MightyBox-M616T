@@ -1,3 +1,4 @@
+#include "network_library.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -206,11 +207,11 @@ enum sort_order {
   SORT_BY_CONSOLE, SORT_A_TO_Z, SORT_Z_TO_A, SORT_LAST_PLAYED, SORT_NEWEST, SORT_OLDEST,
   SORT_COUNT
 };
-enum tab { TAB_BUILT_IN, TAB_YOURS, TAB_COUNT };
+enum tab { TAB_BUILT_IN, TAB_YOURS, TAB_NETWORK, TAB_COUNT };
 enum built_in {
   GAME_SNAKE, GAME_TENNIS, GAME_BRICKS, GAME_RUNNER, GAME_GOLF, GAME_RACER, BUILT_IN_COUNT
 };
-enum choice { CHOICE_RESUME, CHOICE_OPTIONS, CHOICE_RESTART, CHOICE_QUIT, CHOICE_COUNT };
+enum choice { CHOICE_RESUME, CHOICE_OPTIONS, CHOICE_RESTART, CHOICE_QUIT, CHOICE_CHEATS, CHOICE_DATABASE, CHOICE_COUNT };
 enum mode { MODE_NONE, MODE_BUILT_IN, MODE_FILE };
 enum cover_state { COVER_NONE, COVER_WAITS, COVER_READY, COVER_PLAIN };
 
@@ -242,9 +243,9 @@ static const char *const add_files_text =
 static const char *const add_rights_text = "Use only copies you have the right to play.";
 static const char *const sort_names[SORT_COUNT] = {"By console", "A–Z", "Z–A", "Last played", "Newest first",
   "Oldest first"};
-static const char *const tab_names[TAB_COUNT] = {"Freetvbox games", "Your games"};
+static const char *const tab_names[TAB_COUNT] = {"Built-in", "Your games", "Network"};
 static const char *const choice_names[CHOICE_COUNT] = {"Resume", "Options", "Restart",
-  "Quit"};
+  "Quit","Cheats","Browse codes"};
 static const char *const best_names[BUILT_IN_COUNT] = {"Snake fence level", "Tennis", "Bricks",
   RUNNER_SCORE_NAME, "Mini golf v2", "Racer"};
 static const char *const game_tunes[BUILT_IN_COUNT] = {"snake", "tennis", "bricks", "runner",
@@ -300,6 +301,9 @@ static enum ui_games_view hosted_view;
 static lv_obj_t *note;
 static lv_obj_t *add_page;
 static int add_open;
+static int mt_setup, mt_typing;
+static void mt_close_setup(void);
+static void mt_setup_key(enum ui_key key);
 static int page_focused;
 static int tabs_focused;
 static enum tab active_tab;
@@ -405,6 +409,7 @@ static int best_kept;
 static enum ui_game_place file_place;
 static lv_obj_t *game_over;
 static int choice;
+static int file_page;
 static int pause_options_open;
 static unsigned play_art_waiting;
 static uint32_t frame_due_ms;
@@ -1344,6 +1349,7 @@ lv_obj_t *ui_games_create(lv_obj_t *screen) {
 }
 
 void ui_games_host_in(lv_obj_t *host, enum ui_games_view shown) {
+  if (mt_setup) mt_close_setup();
   hosted = host != NULL;
   hosted_view = hosted ? shown : UI_GAMES_ALL;
   if (add_open) show_add_page(0);
@@ -1839,7 +1845,7 @@ int ui_game_runs_alone(void) {
 void ui_game_set_place(enum ui_game_place fresh) {
   if (mode != MODE_FILE || fresh == file_place) return;
   file_place = fresh;
-  if (paused) set_sheet_detail();
+  if (paused && !file_page) set_sheet_detail();
 }
 
 enum ui_game_place ui_game_place(void) {
@@ -1863,6 +1869,7 @@ void ui_set_game_gate(int (*allowed)(const char *game)) {
 }
 
 void ui_games_open_place(int game) {
+  if (mt_setup) mt_close_setup();
   if (add_open) show_add_page(0);
   active_tab = TAB_BUILT_IN;
   tabs_focused = 0;
@@ -1887,12 +1894,18 @@ void ui_games_focus(int focused) {
   if (hosted) return;
   const int arriving = focused && !page_focused;
   page_focused = focused;
+  if (!focused && mt_setup) mt_close_setup();
   if (!focused && add_open) show_add_page(0);
   if (arriving) tabs_focused = 0;
   render();
 }
 
 int ui_games_handle_key(enum ui_key key) {
+  if (mt_setup) {
+    mt_setup_key(key);
+    render();
+    return 1;
+  }
   if (add_open) {
     const int closing = key == UI_KEY_BACK || key == UI_KEY_LEFT || key == UI_KEY_OK;
     if (closing) show_add_page(0);
@@ -1930,6 +1943,321 @@ void ui_games_handle_play_release(enum ui_key key) {
   else if (racing) racer_release_shift(&racer, racer_shift_key(key));
 }
 
+static int file_slot, file_flags, file_confirm, file_pending;
+static void (*file_send)(unsigned, unsigned);
+void ui_file_controls(void (*send)(unsigned, unsigned)) { file_send = send; }
+static int cheat_kind, digit, length, editing;
+static char draft[17], manual[17];
+static void (*cheat_sink)(unsigned,const char*);
+void ui_cheat_sink(void (*send)(unsigned,const char*)) { cheat_sink=send; }
+#include "catalog109.h"
+static const struct catalog_game *match_game;
+static int browse_index, manual_slot;
+static char slots[16][17];
+static int origins[16]; /* zero means manual, otherwise catalogue index + 1 */
+static int active_count(void) {
+  int n=0;
+  for(int i=0;i<16;i++) n+=!!slots[i][0];
+  return n;
+}
+static int lookup_slot(const char *code) {
+  for(int i=0;i<16;i++) if(!strcmp(slots[i],code))return i;
+  return -1;
+}
+static void send_slots(void){
+  cheat_sink(active_count()?8:0,(const char*)slots);
+}
+static void remove_slot(int i){
+  memset(slots[i],0,17);origins[i]=0;
+}
+static int add_slot(const char *code,int origin){
+  int i=lookup_slot("");
+  if(i<0 || active_count()>=16 || !code[0] || strlen(code)>16 || lookup_slot(code)>=0)return -1;
+  strcpy(slots[i],code);origins[i]=origin;
+  return i;
+}
+static void reset_slots(void){
+  memset(slots,0,sizeof slots);memset(origins,0,sizeof origins);
+  manual_slot=-1;
+}
+static const struct catalog_game *find_catalog(int kind,const char *name) {
+  char key[202];
+  const char *dot=strrchr(name,'.');
+  if(!dot || !kind) return NULL;
+  if(kind==1 && dot-name>=10 && !memcmp(dot-10," (Lock-On)",10)) dot-=10;
+  unsigned n=1;
+  key[0]='0'+kind;
+  for(;name<dot;name++){
+    unsigned char c=*name;
+    if(c>='A' && c<='Z') c+='a'-'A';
+    if((c>='a' && c<='z')||(c>='0' && c<='9')){
+      if(n>=sizeof key-1)return NULL;
+      key[n++]=(char)c;
+    }
+  }
+  key[n]=0;
+  size_t lo=0,hi=sizeof catalog_games/sizeof catalog_games[0];
+  while(lo<hi){
+    size_t mid=lo+(hi-lo)/2;
+    int cmp=strcmp(key,catalog_games[mid].key);
+    if(!cmp)return catalog_games+mid;
+    if(cmp<0)hi=mid;else lo=mid+1;
+  }
+  return NULL;
+}
+static void browse_draw(void){
+  const struct catalog_item *item=&catalog_items[match_game->start+browse_index];
+  lv_label_set_text_fmt(sheet_title,"Codes %d/%u   %d/16 on",browse_index+1,match_game->count,active_count());
+  lv_label_set_text(sheet_detail,"Left/right moves, up/down skips 10");
+  lv_label_set_text(choice_labels[0],lookup_slot(item->code)>=0?"On - OK to disable":active_count()==16?"Full - disable one":"Off - OK to enable");
+  lv_label_set_text(choice_labels[1],item->desc);
+  lv_label_set_long_mode(choice_labels[1],LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+  lv_obj_set_width(choice_labels[1],LV_PCT(90));
+  lv_label_set_text(choice_labels[2],item->code);
+  lv_label_set_long_mode(choice_labels[2],LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+  lv_obj_set_width(choice_labels[2],LV_PCT(90));
+}
+static void browse_key(enum ui_key key){
+  int count=(int)match_game->count;
+  int step=key==UI_KEY_LEFT?-1:key==UI_KEY_RIGHT?1:key==UI_KEY_UP?-10:key==UI_KEY_DOWN?10:0;
+  browse_index=(browse_index+count+step%count)%count;
+  if(key==UI_KEY_BACK || key==UI_KEY_PLAY_PAUSE){file_page=3;choice=5;}
+  if(key==UI_KEY_OK){
+    const char *code=catalog_items[match_game->start+browse_index].code;
+    int i=lookup_slot(code);
+    if(i>=0){remove_slot(i);if(manual_slot==i)manual_slot=-1;}
+    else if(add_slot(code,browse_index+1)<0)return;
+    send_slots();
+  }
+  render_sheet();
+}
+
+static void cheat_init(const struct ui_game_file *f) {
+  const char *name=strrchr(f->path,'/');
+  name=name?name+1:f->path;
+  cheat_kind=f->system==UI_GAME_MEGA_DRIVE?1:f->system==UI_GAME_NES?2:
+    f->system==UI_GAME_GAME_BOY_ADVANCE?3:f->system==UI_GAME_PLAYSTATION?4:0;
+  match_game=find_catalog(cheat_kind,name);
+  reset_slots(); browse_index=0;
+  editing=digit=0;
+  manual[0]=0;
+}
+static const char *alphabet(void) {
+  return cheat_kind==2 ? "APZLGITYEOXUKSVN" : "0123456789ABCDEF";
+}
+static const char *format_name(void) {
+  if (cheat_kind==1) return "Action Replay FF + 8 hex";
+  if (cheat_kind==2) return "NES Game Genie";
+  if (cheat_kind==3) return "GBA GameShark";
+  return "PS1 GameShark 80 or 30";
+}
+static void draw_cheats(void) {
+  char text[64];
+  lv_label_set_text_fmt(sheet_title,"%s   %d/16 on",editing?"Enter code":"Cheats",active_count());
+  lv_label_set_text(sheet_detail,editing ? "Left/right moves, up/down edits" : format_name());
+  if (editing) {
+    snprintf(text,sizeof text,"%s%.*s[%c]%s",cheat_kind==1?"FF":"",digit,draft,draft[digit],draft+digit+1);
+    lv_label_set_text(choice_labels[0],text);
+    lv_label_set_text(choice_labels[1],digit+1==length?"OK to enable":"OK advances");
+    lv_label_set_text(choice_labels[2],"Back cancels");
+    return;
+  }
+  if(manual_slot>=0) lv_label_set_text_fmt(choice_labels[3],"Off? %s",slots[manual_slot]);
+  else lv_label_set_text(choice_labels[3],active_count()==16?"16 active - full":"Enter code");
+  if(choice==3)lv_label_set_text(sheet_detail,"Left cycles manual codes, OK selects");
+  lv_label_set_text(choice_labels[4],"All off");
+  if(match_game) lv_label_set_text_fmt(choice_labels[5],"Browse %u codes",match_game->count);
+}
+static void cheat_key(enum ui_key key) {
+  int back=key==UI_KEY_BACK || key==UI_KEY_PLAY_PAUSE;
+  if (editing) {
+    if (back) {editing=0;choice=3;}
+    else if (key==UI_KEY_LEFT && digit) digit--;
+    else if (key==UI_KEY_RIGHT && digit+1<length) digit++;
+    else if (key==UI_KEY_UP || key==UI_KEY_DOWN) {
+      const char *chars=alphabet();
+      int at=(int)(strchr(chars,draft[digit])-chars);
+      draft[digit]=chars[(at+(key==UI_KEY_UP?1:15))%16];
+    } else if (key==UI_KEY_OK && ++digit==length) {
+      if (cheat_kind==4 && strncmp(draft,"80",2) && strncmp(draft,"30",2)) {
+        digit=0; lv_label_set_text(sheet_detail,"Start with 80 or 30");return;
+      }
+      if(add_slot(draft,0)<0){digit=0;lv_label_set_text(sheet_detail,"Already active or full");return;}
+      strcpy(manual,draft);editing=0;choice=3;
+      send_slots();
+    }
+  } else if (back) {file_page=1;choice=4;}
+  else if (key==UI_KEY_UP || key==UI_KEY_DOWN) choice=next_choice(key==UI_KEY_UP?-1:1);
+  else if(choice==3 && key==UI_KEY_LEFT){
+    do {manual_slot++;if(manual_slot==16)manual_slot=-1;}
+    while(manual_slot>=0 && (!slots[manual_slot][0] || origins[manual_slot]));
+  }
+  else if (key==UI_KEY_OK || (choice==3 && key==UI_KEY_RIGHT)) {
+    if(choice==5 && match_game) {
+      choice=0;file_page=4;
+    } else if(choice==3 && manual_slot>=0){
+      remove_slot(manual_slot);manual_slot=-1;send_slots();
+    } else if (choice==3) {
+      if(active_count()>=16)return;
+      length=cheat_kind==2?(key==UI_KEY_RIGHT?8:6):cheat_kind==3?16:cheat_kind==4?12:8;
+      memset(draft,alphabet()[0],length); draft[length]=0;
+      if ((int)strlen(manual)==length) strcpy(draft,manual);
+      else if (cheat_kind==4) draft[0]='8';
+      digit=0;editing=1;choice=0;
+    } else {
+      if (choice==4) reset_slots();
+      send_slots();
+    }
+  }
+  render_sheet();
+}
+
+static void file_draw(void) {
+  if(file_page==4){browse_draw();return;}
+  if(file_page==3){draw_cheats();return;}
+  lv_label_set_text(choice_labels[4],"Cheats");
+  const char *rows[4];
+  const char *help = "Left or right changes a setting";
+  if (file_page == 1) {
+    rows[0] = file_slot ? "Slot 2" : "Slot 1";
+    rows[1] = file_confirm == 1 ? "Confirm save" : "Save state";
+    rows[2] = file_confirm == 2 ? "Confirm load" : "Load state";
+    rows[3] = "More settings";
+    help = file_pending ? "Working..." : file_confirm == 1 ? "OK replaces this slot" :
+      file_confirm == 2 ? "OK replaces current play" : "Back returns to pause";
+  } else {
+    rows[0] = (file_flags&1) ? "Rewind off" : "Rewind on";
+    rows[1] = (file_flags&2) ? "Speed 2x" : "Speed 1x";
+    rows[2] = (file_flags&4) ? "Volume off" : (file_flags&16) ? "Volume 50%" : "Volume 100%";
+    rows[3] = (file_flags&8) ? "A/B swapped" : "A/B normal";
+    help = choice==0 ? "Hold L3 to rewind" : choice==1 ? "2x mutes game sound" :
+      choice==2 ? "Game sound at 1x" : "Applies to both players";
+  }
+  lv_label_set_text(sheet_title,file_page==1 ? "Game options" : "Game settings");
+  lv_label_set_text(sheet_detail,help);
+  for(int i=0;i<4;i++) lv_label_set_text(choice_labels[i],rows[i]);
+}
+void ui_file_result(const char *text) {
+  if (!file_pending) return;
+  file_pending=0;
+  if (paused && file_page==1) lv_label_set_text(sheet_detail,text);
+}
+static void file_menu_key(enum ui_key key) {
+  if(file_page==4){browse_key(key);return;}
+  if(file_page==3){cheat_key(key);return;}
+  if (key==UI_KEY_BACK || key==UI_KEY_PLAY_PAUSE) {
+    if (file_confirm) file_confirm=0;
+    else if (file_page==2) { file_page=1; choice=3; }
+    else {
+      file_page=0;
+      choice=CHOICE_OPTIONS;
+      lv_label_set_text(sheet_title,lv_label_get_text(stage_title));
+      set_sheet_detail();
+    }
+  } else if (!file_pending) {
+    if (key==UI_KEY_UP || key==UI_KEY_DOWN) {
+      choice=next_choice(key==UI_KEY_UP ? -1 : 1);
+      file_confirm=0;
+    } else if (key==UI_KEY_OK || key==UI_KEY_LEFT || key==UI_KEY_RIGHT) {
+      if (file_page==2) {
+        if (choice==2) {
+          int level=(file_flags&4)?0:(file_flags&16)?1:2;
+          level=(level+(key==UI_KEY_LEFT ? 2:1))%3;
+          file_flags=(file_flags&~20)|(level==0 ? 4 : level==1 ? 16 : 0);
+        } else file_flags ^= 1<<choice;
+        file_send(0,file_flags);
+      } else if (choice==0) file_slot ^= 1;
+      else if (key==UI_KEY_OK) {
+        if(choice==4){file_page=3; choice=3;}
+        else if (choice==3) {file_page=2; choice=0;}
+        else if (file_confirm!=choice) file_confirm=choice;
+        else {
+          file_confirm=0;
+          file_pending=1;
+          file_send(2*file_slot+choice,file_flags);
+        }
+      }
+    }
+  }
+  render_sheet();
+}
+
+void ui_open_file_options(void) {
+  if (!ui_game_file_showing() || !file_send) return;
+  open_sheet();
+  choice=CHOICE_OPTIONS;
+  choose();
+  render_sheet();
+}
+static unsigned test_request;
+static void test_cheats(unsigned bits,const char *code) {
+  test_request=bits;
+  (void)code;
+}
+static void test_send(unsigned request,unsigned flags) {test_request=request+16*flags;}
+static int mt_ui_test(void);
+int check_file_menu(void) {
+  if(mt_ui_test())return 25;
+  lv_init();
+  lv_display_t *display=lv_display_create(1280,720);
+  if (!display) return 1;
+  lv_obj_t *root=lv_screen_active();
+  sheet_title=lv_label_create(root);
+  stage_title=lv_label_create(root);
+  sheet_detail=lv_label_create(root);
+  for (int i=0;i<CHOICE_COUNT;i++) {
+    choice_boxes[i]=lv_obj_create(root);
+    choice_labels[i]=lv_label_create(choice_boxes[i]);
+  }
+  mode=MODE_FILE; paused=0;
+  tint=lv_obj_create(root); sheet=lv_obj_create(tint);
+  ui_file_controls(test_send);
+  ui_open_file_options();
+  if (!paused || file_page!=1 || choice!=0) return 8;
+  puts("Direct pause to game options OK");
+  if (!file_page || strcmp(lv_label_get_text(choice_labels[0]),"Slot 1")) return 2;
+  file_menu_key(UI_KEY_RIGHT);
+  file_menu_key(UI_KEY_DOWN);
+  file_menu_key(UI_KEY_OK);
+  if(test_request || !file_confirm) return 3;
+  file_menu_key(UI_KEY_OK);
+  if(test_request!=3 || !file_pending) return 4;
+  ui_file_result("Slot 2 saved");
+  file_menu_key(UI_KEY_DOWN);
+  file_menu_key(UI_KEY_OK);file_menu_key(UI_KEY_OK);
+  if(test_request!=4) return 5;
+  ui_file_result("Slot 2 loaded");
+  file_menu_key(UI_KEY_DOWN);file_menu_key(UI_KEY_OK);
+  for(int i=0;i<4;i++){file_menu_key(UI_KEY_OK);file_menu_key(UI_KEY_DOWN);}
+  if(test_request!=240) return 6;
+  file_menu_key(UI_KEY_BACK);file_menu_key(UI_KEY_BACK);
+  if(file_page || choice!=CHOICE_OPTIONS || strcmp(lv_label_get_text(choice_labels[0]),"Resume"))return 7;
+  ui_cheat_sink(test_cheats);
+  file_page=1; choice=4; cheat_kind=3; reset_slots();
+  file_menu_key(UI_KEY_OK);
+  if(file_page!=3 || choice!=3)return 9;
+  file_menu_key(UI_KEY_OK);
+  file_menu_key(UI_KEY_UP);
+  for(int i=0;i<16;i++) file_menu_key(UI_KEY_OK);
+  if(test_request!=8 || editing || strcmp(manual,"1000000000000000")) return 11;
+  file_menu_key(UI_KEY_BACK);
+  if(file_page!=1 || choice!=4) return 12;
+  file_menu_key(UI_KEY_OK);
+  choice=4;file_menu_key(UI_KEY_OK);
+  if(test_request || active_count())return 10;
+  for(unsigned i=0;i<16;i++){
+    char sample[17];
+    snprintf(sample,sizeof sample,"%016X",i);
+    if(add_slot(sample,0)<0)return 21;
+  }
+  if(active_count()!=16 || add_slot("12345678",0)>=0)return 22;
+  remove_slot(0);
+  if(active_count()!=15)return 23;
+  reset_slots();
+  puts("Manual GameShark entry, Back, all off, limit and removal OK");
+  puts("LVGL game options, confirmations, flags and back navigation OK");
+  return 0;
+}
 int ui_games_handle_play_held(enum ui_key key) {
   if (playing != GAME_GOLF || !golf_step_of(key) || !ui_game_built_in_showing()) return 0;
   if (board_in_child) board_handlers.key_board(key, UI_BOARD_KEY_HELD, press_sends_release);
@@ -1945,6 +2273,10 @@ int ui_games_handle_play_key(enum ui_key key) {
   if (!paddle_direction(key) && !swing_key(key)) {
     hold_end(&paddle_hold);
     release_board_paddle();
+  }
+  if (paused && mode==MODE_FILE && file_page && key!=UI_KEY_EXIT) {
+    file_menu_key(key);
+    return 1;
   }
   if (paused && pause_options_open) return handle_pause_options_key(key);
   if (paused) {
@@ -2222,7 +2554,7 @@ static void end_preload(void) {
 }
 
 static void render_page_hints(void) {
-  if (hosted || add_open) lv_obj_add_flag(page_hints, LV_OBJ_FLAG_HIDDEN);
+  if (hosted || add_open || mt_setup) lv_obj_add_flag(page_hints, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_remove_flag(page_hints, LV_OBJ_FLAG_HIDDEN);
   ui_page_hint_fit(page_hint, row_count(active_tab), visible_rows());
   if (ui_games_search_offered()) lv_obj_remove_flag(search_hint, LV_OBJ_FLAG_HIDDEN);
@@ -2335,6 +2667,184 @@ static void render_tabs(void) {
   }
 }
 
+static int mt_system=-1,mt_groups[UI_GAME_SYSTEM_COUNT],mt_start[UI_GAME_SYSTEM_COUNT],mt_sizes[UI_GAME_SYSTEM_COUNT],mt_group_count;
+static int mt_wanted=-1;
+static void launch_file(const struct ui_game_file *file);
+static void mt_group(void) {
+  memset(mt_sizes,0,sizeof mt_sizes);
+  mt_group_count=0;
+  for(int i=0;i<mt_count;i++){
+    int k=mt_list[i].system;
+    if(!mt_sizes[k]){mt_groups[mt_group_count++]=k;mt_start[k]=i;}
+    mt_sizes[k]++;
+  }
+  mt_system=-1;
+  if (!mt_setup) selected[TAB_NETWORK]=top[TAB_NETWORK]=0;
+}
+static struct mt_config mt_form;
+static lv_obj_t *mt_keys, *mt_heading;
+static int mt_confirm;
+static const char *mt_error;
+enum mt_option { MT_PROTOCOL, MT_IP, MT_USER, MT_PASSWORD, MT_SHARE, MT_FOLDER, MT_SAVE, MT_FORGET };
+static const char *const mt_labels[] = {
+  "Library source", "Server IPv4 address", "Username", "Password", "Share name",
+  "Folder (optional)", "Test and save", "Forget login"
+};
+static char *const mt_fields[] = {
+  NULL, mt_form.ip, mt_form.user, mt_form.password, mt_form.share, mt_form.folder
+};
+static int mt_option_at(int row) {
+  return mt_form.smb || !row ? row : row + MT_SAVE - 1;
+}
+
+static void mt_end_input(void) {
+  ui_keyboard_wipe();
+  lv_obj_add_flag(mt_keys, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(mt_heading, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_remove_flag(view, LV_OBJ_FLAG_HIDDEN);
+  mt_typing = 0;
+}
+
+static void mt_close_setup(void) {
+  if (mt_typing) mt_end_input();
+  memset(&mt_form, 0, sizeof mt_form);
+  mt_setup = mt_confirm = 0;
+  mt_error = NULL;
+  selected[TAB_NETWORK] = top[TAB_NETWORK] = 0;
+}
+
+static void mt_setup_key(enum ui_key key) {
+  int option = mt_option_at(selected[TAB_NETWORK]);
+  if (mt_typing) {
+    enum ui_keyboard_result result = ui_keyboard_handle_key(key);
+    if (result == UI_KEYBOARD_DONE) {
+      /* IP is limited to 15 characters, all other fields to 63. */
+      strcpy(mt_fields[option], ui_keyboard_text());
+    }
+    if (result != UI_KEYBOARD_EDITING) mt_end_input();
+    return;
+  }
+  mt_error = NULL;
+  if (key != UI_KEY_OK) mt_confirm = 0;
+  if (key == UI_KEY_BACK || key == UI_KEY_EXIT) mt_close_setup();
+  else if (key == UI_KEY_UP || key == UI_KEY_DOWN) move_selection(key == UI_KEY_UP ? -1 : 1);
+  else if (option == MT_PROTOCOL && (key == UI_KEY_OK || key == UI_KEY_LEFT || key == UI_KEY_RIGHT)) {
+    mt_form.smb = !mt_form.smb;
+  } else if (key == UI_KEY_OK && option >= MT_IP && option <= MT_FOLDER) {
+    if (!mt_keys) {
+      mt_heading = ui_text(panel, ui_fonts.title, COLOUR_TEXT_1, "");
+      lv_obj_set_pos(mt_heading, ui_px(4), RECORDINGS_RAISE);
+      mt_keys = ui_keyboard_create(panel);
+      lv_obj_set_pos(mt_keys, ui_px(4), RECORDINGS_RAISE + ui_px(66));
+    }
+    mt_typing = 1;
+    lv_obj_add_flag(view, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(mt_heading, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(mt_keys, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(mt_heading, mt_labels[option]);
+    ui_keyboard_show_in(mt_keys);
+    ui_keyboard_open("Done", 0, option == MT_IP ? 15 : 63, option == MT_PASSWORD);
+    if (option != MT_PASSWORD) ui_keyboard_set_text(mt_fields[option]);
+  } else if (key == UI_KEY_OK && option >= MT_SAVE) {
+    if (mt_busy) {
+      mt_error = "Library busy. Try again shortly.";
+      return;
+    }
+    if (option == MT_FORGET && !mt_confirm) {
+      mt_confirm = 1;
+      return;
+    }
+    if (option == MT_FORGET ? !mt_config_forget() : !mt_config_save(&mt_form)) {
+      mt_error = option == MT_SAVE ? "Cannot save. Check connection details." : "Cannot forget login.";
+      return;
+    }
+    mt_close_setup();
+    mt_group();
+    mt_wanted = -1;
+    if (option == MT_FORGET) mt_request(-1);
+  }
+}
+
+static enum ui_game_icon mt_setting_row(int index, char *name, char *detail) {
+  int option = mt_option_at(index);
+  const char *value;
+  if (option == MT_PROTOCOL) value = mt_form.smb ? "SMB 2/3   (OK to change)" : "HTTPS   (OK to change)";
+  else if (option == MT_PASSWORD) value = mt_form.password[0] ? "New password entered" : "Blank keeps password for same IP and user";
+  else if (option == MT_SAVE) value = mt_form.smb ? "Save only after a successful list" : "Test HTTPS and keep any saved SMB login";
+  else if (option == MT_FORGET) value = mt_confirm ? "Press OK again to remove the saved login" : "Remove saved SMB settings";
+  else value = mt_fields[option][0] ? mt_fields[option] : "OK to enter";
+  if (mt_error && selected[TAB_NETWORK] == index) value = mt_error;
+  snprintf(name, TEXT_LIMIT, "%s", mt_labels[option]);
+  snprintf(detail, TEXT_LIMIT, "%.*s", TEXT_LIMIT - 1, value);
+  return system_icons[UI_GAME_NES];
+}
+
+static int mt_rows(void){
+  if (mt_setup) return mt_form.smb ? MT_FORGET + 1 : 3;
+  return mt_system<0 ? 2+mt_group_count : 1+mt_sizes[mt_system];
+}
+static enum ui_game_icon mt_describe(int index,char *name,char *detail){
+  if (mt_setup) return mt_setting_row(index, name, detail);
+  if (mt_system < 0 && index == 1) {
+    snprintf(name, TEXT_LIMIT, "Connection settings");
+    snprintf(detail, TEXT_LIMIT, "SMB 2/3 login or HTTPS");
+    return system_icons[UI_GAME_NES];
+  }
+  if(!index){
+    snprintf(name,TEXT_LIMIT,"%s",mt_system<0?mt_status:"All consoles");
+    snprintf(detail,TEXT_LIMIT,"%s",mt_system<0?"Network library":system_names[mt_system]);
+    return system_icons[mt_system<0?UI_GAME_NES:mt_system];
+  }
+  if(mt_system<0){
+    int k=mt_groups[index-2];
+    snprintf(name,TEXT_LIMIT,"%s",system_names[k]);
+    snprintf(detail,TEXT_LIMIT,"%d games",mt_sizes[k]);
+    return system_icons[k];
+  }
+  int pos=mt_start[mt_system]+index-1;
+  snprintf(name,TEXT_LIMIT,"%s",mt_list[pos].name);
+  snprintf(detail,TEXT_LIMIT,"%s",pos==mt_ready?"Ready to play":pos==mt_wanted?mt_status:"OK to load from Network");
+  return system_icons[mt_system];
+}
+static void mt_launch(int pos){
+  if(pos<0||pos>=mt_count||pos!=mt_ready)return;
+  struct ui_game_file game={0};
+  /* The catalogue groups by extension. The downloaded header decides GB vs GBC. */
+  game.system=mt_list[pos].detected-1;
+  snprintf(game.name,sizeof game.name,"%.63s",mt_list[pos].name);
+  snprintf(game.path,sizeof game.path,MT_CACHE "%s",mt_list[pos].name);
+  launch_file(&game);
+}
+static void mt_open(int index){
+  if (mt_system < 0 && index == 1) {
+    if (!mt_config_load(&mt_form)) memset(&mt_form, 0, sizeof mt_form);
+    memset(mt_form.password, 0, sizeof mt_form.password);
+    mt_setup = 1;
+    selected[TAB_NETWORK] = top[TAB_NETWORK] = 0;
+    return;
+  }
+  if(mt_busy)return;
+  if(!index){
+    if(mt_system>=0)mt_group();
+    else {mt_wanted=-1;mt_request(-1);}
+  } else if(mt_system<0){
+    mt_system=mt_groups[index-2];top[TAB_NETWORK]=0;selected[TAB_NETWORK]=1;
+  } else {
+    int pos=mt_start[mt_system]+index-1;
+    if(pos==mt_ready)mt_launch(pos);
+    else {mt_wanted=pos;mt_request(pos);}
+  }
+}
+void ui_mt_tick(void){
+  int event=mt_collect();
+  if(!event)return;
+  if(event==1)mt_group();
+  if(active_tab!=TAB_NETWORK || hosted || !page_focused || mode!=MODE_NONE)return;
+  if(event==2 && mt_system>=0 && !tabs_focused && !add_open && selected[TAB_NETWORK]>0 &&
+     mt_ready==mt_start[mt_system]+selected[TAB_NETWORK]-1) mt_launch(mt_ready);
+  else render();
+}
+
 static void render_rows(void) {
   const int count = row_count(active_tab);
   int *first = &top[active_tab];
@@ -2382,10 +2892,11 @@ static void render_note(void) {
 }
 
 static int row_count(enum tab tab) {
-  return tab == TAB_YOURS ? file_count : BUILT_IN_COUNT;
+  return tab==TAB_NETWORK ? mt_rows() : tab == TAB_YOURS ? file_count : BUILT_IN_COUNT;
 }
 
 static enum ui_game_icon describe_row(enum tab tab, int index, char *name, char *detail) {
+  if(tab==TAB_NETWORK)return mt_describe(index,name,detail);
   if (tab == TAB_BUILT_IN) {
     snprintf(name, TEXT_LIMIT, "%s", built_in_names[index]);
     snprintf(detail, TEXT_LIMIT, "%s", built_in_details[index]);
@@ -2399,7 +2910,7 @@ static enum ui_game_icon describe_row(enum tab tab, int index, char *name, char 
 }
 
 static int tabs_shown(void) {
-  return has_your_games() && hosted_view != UI_GAMES_YOURS;
+  return !hosted || (has_your_games() && hosted_view != UI_GAMES_YOURS);
 }
 
 static int list_y(void) {
@@ -2420,6 +2931,10 @@ static int visible_rows(void) {
 }
 
 static int list_handle_key(enum ui_key key) {
+  if(active_tab==TAB_NETWORK && (key==UI_KEY_LEFT||key==UI_KEY_BACK)){
+    if(mt_system>=0)mt_group();else tabs_focused=1;
+    return 1;
+  }
   if (key == UI_KEY_LEFT || key == UI_KEY_BACK) return 0;
   const int up = key == UI_KEY_UP || ui_page_step(key) < 0;
   if (up && selected[active_tab] == 0 && tabs_shown()) {
@@ -2436,8 +2951,11 @@ static int list_handle_key(enum ui_key key) {
 
 static int tab_bar_handle_key(enum ui_key key) {
   if (key == UI_KEY_BACK || (key == UI_KEY_LEFT && active_tab == TAB_BUILT_IN)) return 0;
-  if (key == UI_KEY_LEFT) active_tab = TAB_BUILT_IN;
-  if (key == UI_KEY_RIGHT) active_tab = TAB_YOURS;
+  if(key==UI_KEY_LEFT)active_tab=active_tab==TAB_NETWORK?TAB_YOURS:TAB_BUILT_IN;
+  if(key==UI_KEY_RIGHT) {
+    active_tab=(hosted||active_tab==TAB_BUILT_IN)?TAB_YOURS:TAB_NETWORK;
+    if(active_tab==TAB_NETWORK && !mt_count && !mt_busy)mt_request(-1);
+  }
   if ((key == UI_KEY_DOWN || key == UI_KEY_OK) && row_count(active_tab)) tabs_focused = 0;
   if (key == UI_KEY_UP && row_count(active_tab)) {
     tabs_focused = 0;
@@ -2471,6 +2989,7 @@ static void page_selection(int step) {
 static void activate(void) {
   const int index = selected[active_tab];
   if (index >= row_count(active_tab)) return;
+  if(active_tab==TAB_NETWORK){mt_open(index);return;}
   if (active_tab == TAB_BUILT_IN) start_built_in((enum built_in)index);
   else start_file(index);
 }
@@ -2973,17 +3492,20 @@ static void next_stage(void) {
   else if (playing == GAME_BRICKS) draw_bricks(0);
 }
 
-static void start_file(int index) {
-  if (game_gate && !game_gate(files[index].path)) return;
+static void start_file(int index) { launch_file(&files[index]); }
+static void launch_file(const struct ui_game_file *file) {
+  if (game_gate && !game_gate(file->path)) return;
   ui_end_waiting_tv();
   if (mode != MODE_NONE) quit_game();
   close_intro();
   forget_tile();
   forget_titles();
   mode = MODE_FILE;
-  playing_file = files[index];
+  file_page=file_flags=file_pending=file_confirm=file_slot=0;
+  cheat_init(file);
+  playing_file = *file;
   file_place = UI_GAME_PLACE_UNKNOWN;
-  show_stage(files[index].name);
+  show_stage(file->name);
   lv_obj_add_flag(stage_title, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(board, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(board_rim, LV_OBJ_FLAG_HIDDEN);
@@ -3017,6 +3539,7 @@ static void begin_loaded_file(void) {
 }
 
 static void open_sheet(void) {
+  file_page=file_confirm=0;
   hold_end(&paddle_hold);
   racer_release_shift_keys(&racer);
   golf_turn_end(&golf_turn);
@@ -3048,6 +3571,8 @@ static void close_sheet(void) {
 }
 
 static void render_sheet(void) {
+  if (file_page && mode==MODE_FILE) file_draw();
+  else for(int j=0;j<CHOICE_COUNT;j++) lv_label_set_text(choice_labels[j],choice_names[j]);
   for (int i = 0; i < CHOICE_COUNT; i++) {
     if (choice_shown(i)) lv_obj_remove_flag(choice_boxes[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(choice_boxes[i], LV_OBJ_FLAG_HIDDEN);
@@ -3063,6 +3588,7 @@ static void render_sheet(void) {
 static void choose(void) {
   if (choice == CHOICE_RESUME) close_sheet();
   else if (choice == CHOICE_RESTART) restart_game();
+  else if (choice == CHOICE_OPTIONS && mode==MODE_FILE) {file_page=1; choice=0;}
   else if (choice == CHOICE_OPTIONS) open_pause_options();
   else if (mode == MODE_BUILT_IN && game_difficulty_free_play()) end_free_play();
   else quit_game();
@@ -3082,7 +3608,12 @@ static void end_free_play(void) {
 }
 
 static int choice_shown(int index) {
-  return index != CHOICE_OPTIONS || mode == MODE_BUILT_IN;
+  if(mode==MODE_FILE && file_page==4)return index<3;
+  if(index==CHOICE_DATABASE)return mode==MODE_FILE && file_page==3 && !editing && match_game;
+  if (mode==MODE_FILE && file_page==3)
+    return editing ? index<3 : index>=3;
+  if (index==CHOICE_CHEATS) return mode==MODE_FILE && file_page==1 && cheat_sink && cheat_kind;
+  return index != CHOICE_OPTIONS || mode == MODE_BUILT_IN || (mode==MODE_FILE && file_send);
 }
 
 static void open_pause_options(void) {
@@ -9364,4 +9895,32 @@ static void stop_board_child(void) {
   board_in_child = 0;
   drop_board_still();
   board_handlers.quit_board();
+}
+
+static int mt_ui_test(void){
+  static struct mt_entry sample[101];
+  for(int i=0;i<101;i++){sample[i].system=i==100?5:0;snprintf(sample[i].name,sizeof sample[i].name,"Demo %d.nes",i);}
+  mt_list=sample;mt_count=101;mt_group();
+  if(row_count(TAB_NETWORK)!=4)return 1;
+  mt_open(2);
+  if(row_count(TAB_NETWORK)!=101)return 2;
+  char name[TEXT_LIMIT],detail[TEXT_LIMIT];
+  mt_describe(100,name,detail);
+  if(strcmp(name,"Demo 99.nes"))return 3;
+  mt_open(0);mt_open(3);
+  if(row_count(TAB_NETWORK)!=2)return 4;
+  mt_count=0;mt_list=NULL;mt_group();
+  mt_setup=1;
+  if(mt_rows()!=3 || mt_option_at(1)!=MT_SAVE || mt_option_at(2)!=MT_FORGET)return 5;
+  mt_setup_key(UI_KEY_OK);
+  if(mt_rows()!=8)return 6;
+  selected[TAB_NETWORK]=MT_PASSWORD;
+  strcpy(mt_form.password,"example");
+  mt_group();
+  if(selected[TAB_NETWORK]!=MT_PASSWORD)return 7;
+  mt_describe(MT_PASSWORD,name,detail);
+  if(strstr(detail,mt_form.password) || strstr(name,mt_form.password))return 8;
+  mt_setup_key(UI_KEY_BACK);
+  if(mt_setup || mt_form.password[0] || mt_rows()!=2)return 9;
+  puts("Network console navigation and 101 titles OK");return 0;
 }

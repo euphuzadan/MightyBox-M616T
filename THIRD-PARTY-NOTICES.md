@@ -1,5 +1,7 @@
 # Third-party notices
 
+MightyBox RC3 is a source-only preview. @euphuzadan modified James Furey's Freetvbox v1.0.15 on 31 December 2026. See `LICENSE` for GPLv3 and the additional permission under section 7. References below to published releases and bundled software describe the upstream project.
+
 Freetvbox includes or ports code and fonts from the projects below. Each keeps its own licence.
 
 | Component                                                                                                                                            | Where                                                                                                                                                            | Copyright                                                                                                                             | Licence                                                                                                                                                                                                         | Licence text                                                                                                 |
@@ -103,6 +105,17 @@ The installer carries the welcome video, `welcome.ts`. The tools that make it ar
 
 The music was written for Freetvbox and is licensed under GPL-3.0, the same as the code. The voice was made with ElevenLabs, and the living room and the hand with Google's Gemini image model. The videos are not from the programmes and channels that the screens name.
 
+## Game audio inherited from Freetvbox
+
+MightyBox retains the following files unchanged from James Furey's Freetvbox. They first appeared in [Freetvbox 1.0.0](https://github.com/furey/freetvbox/commit/da8ad90b55402e7a18d049be130e4880d45e40c3). The [v1.0.15 notices](https://github.com/furey/freetvbox/blob/v1.0.15/THIRD-PARTY-NOTICES.md#bluez-sbc) declare GPL-3.0 for the project outside the stated exception. Upstream lists no separate licence for these eight files. See [LICENSE](LICENSE).
+
+| Files | Source information |
+| --- | --- |
+| [bricks, golf, racer, runner, snake and tennis sound banks](https://github.com/furey/freetvbox/tree/v1.0.15/ui/art/sounds) | The [bank generator](tools/game-sound-pack.mjs) uses ElevenLabs speech and effects. Its external generation ledger and original account terms are absent from the upstream tree. |
+| [fall-crash.wav and fall-yell.wav](https://github.com/furey/freetvbox/tree/v1.0.15/tools/sounds) | The [effects mixer](tools/game-sounds.mjs) reads these recordings separately. Upstream does not identify their original producer. |
+
+The licence above records upstream's declaration. Before public distribution, obtain confirmation of the source rights for these recordings or replace them. The kids menu music has its own source and sample credits above.
+
 ## Pictures of game, media and stream sources
 
 The cards in `docs/games.md`, `docs/your-media.md` and `docs/your-streams.md` use the pictures in `docs/sources/`. These pictures come from other people. Each one is cropped and made smaller:
@@ -146,6 +159,12 @@ subject to the following conditions:
   Software.
 ```
 
+## MightyBox dependencies
+
+The optional SMB helper uses Samba's `libsmbclient`. RC3 includes the helper source in `alpine/mighty-smb.c` and instructions in `alpine/mighty-smb.md`. The installer obtains the library separately from Alpine on the device.
+
+The daemon links to Broadcom and Fetch libraries from the device firmware. See the additional permission in `LICENSE`. Keep vendor binaries out of source and release archives.
+
 ## Emulator cores
 
 `freetvbox-games` runs each game in a separate process, which `freetvboxd` starts for each game. That program links no vendor library apart from the system C library, so the GPL of the cores applies without the vendor-library exception. `freetvbox-games/fetch-cores.sh` fetches every core at its pinned commit, and fetches SameBoy's own boot ROMs from its `v1.0.5` release, checked by SHA-256. No game files ship with Freetvbox.
@@ -164,10 +183,10 @@ subject to the following conditions:
 Licence notes:
 
 - mGBA is under the Mozilla Public License 2.0. No mGBA file carries the "Incompatible With Secondary Licenses" notice, so section 3.3 of the MPL allows the combined work to be distributed under the GPL.
-- ClownMDEmu is under the GNU Affero General Public License 3.0. Section 13 of GPL-3.0 allows a GPL-3.0 work to be combined with it. The AGPL network clause covers the ClownMDEmu part of `freetvbox-web`; Freetvbox does not modify that code.
+- ClownMDEmu is under the GNU Affero General Public License 3.0. Section 13 of GPL-3.0 allows a GPL-3.0 work to be combined with it. The AGPL network clause covers the ClownMDEmu part of `freetvbox-games`; Freetvbox does not modify that code.
 - Stella's `license.txt` is the GPL version 2 text, and its source files point to it. The Stella core in this copy is Stella `3.9.3`, and the `debian/copyright` file of Stella's own `release-3.9.3` tag grants "version 2 of the License, or (at your option) any later version".
 - PCSX ReARMed is built for ARM with its own dynamic recompiler and NEON graphics. Every file built carries a GPL-2.0-or-later grant, or a choice of GPL-2.0-or-later and LGPL-2.1-or-later. Its CHD support uses libchdr (BSD-3-Clause), zstd (BSD), LZMA (public domain) and miniz (MIT).
-- Gearsystem's Yamaha YM2413 FM sound file (`src/audio/emu2413/`) comes from Genesis Plus GX and does not state a licence that allows this use. Freetvbox replaces it with `freetvbox-games/cores/silent-fm/`, which has no sound output. Master System games that use the Japanese FM sound unit play without that music; the standard sound chip plays as usual.
+- Gearsystem's Yamaha YM2413 FM sound file (`src/audio/emu2413/`) comes from Genesis Plus GX and does not state a licence that allows this use. The ARM game build replaces it with `freetvbox-games/cores/silent-fm/`, which has no sound output. The RC3 review archive includes this replacement and omits the downloaded Gearsystem tree. Master System games that use the Japanese FM sound unit play without that music. The standard sound chip plays as usual.
 - The C++ cores link GCC's `libstdc++` and `libgcc_eh` statically, under the GCC Runtime Library Exception.
 
 ## stb_image

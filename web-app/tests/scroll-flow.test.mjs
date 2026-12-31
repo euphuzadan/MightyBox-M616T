@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url'
 import {buildWebApp, freePort, startMock, startWebApp, waitFor} from './programs.mjs'
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SCROLLED_TO = 500
 const children = []
 let work

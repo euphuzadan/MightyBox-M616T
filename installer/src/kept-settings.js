@@ -266,7 +266,7 @@ const versionOf = (header = '') => {
   }
   if (number > KEPT_VERSION) {
     throw withAdvice(new Error(`The kept settings file is version ${number}; this installer ` +
-      `reads up to version ${KEPT_VERSION}.`), 'Run the newest Freetvbox installer.')
+      `reads up to version ${KEPT_VERSION}.`), 'Keep the original file. This preview cannot restore a newer format.')
   }
   return number
 }

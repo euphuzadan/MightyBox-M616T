@@ -78,8 +78,67 @@ void live_relay_configure(const struct upstream *tvheadend_target,
   freetvboxd = *freetvboxd_target;
 }
 
+/* Only the guest tuner endpoint uses this policy. Match broadcast IDs within
+ * a frequency, never by display name. A missing network source must not take
+ * another local frequency away from the recorder. */
+static const struct upstream sat = {19981, 4};
+static cJSON *services_for(const struct upstream *target) {
+  struct upstream_response response;
+  if (upstream_get(target, "/api/mpegts/service/grid?limit=1000", &response)) return NULL;
+  cJSON *root = response.status == 200 ? cJSON_Parse(response.body) : NULL;
+  upstream_response_free(&response);
+  const cJSON *entries = cJSON_GetObjectItem(root,"entries");
+  const cJSON *total = cJSON_GetObjectItem(root,"total");
+  if (cJSON_IsArray(entries) && cJSON_IsNumber(total) &&
+      total->valueint == cJSON_GetArraySize(entries)) return root;
+  cJSON_Delete(root);
+  return NULL;
+}
+static const char *field(const cJSON *s, const char *key) {
+  const cJSON *v = cJSON_GetObjectItem(s,key);
+  return cJSON_IsString(v) ? v->valuestring : "";
+}
+static int route_guest(const struct relay_routes *routes, const char *channel, char remote[33]) {
+  if (!routes->count) return 1;
+  const char *incoming = NULL;
+  int sid = 0, matched = 0;
+  cJSON *root = services_for(&tvheadend);
+  const cJSON *s, *id;
+  cJSON_ArrayForEach(s,cJSON_GetObjectItem(root,"entries")) {
+    cJSON_ArrayForEach(id,cJSON_GetObjectItem(s,"channel")) {
+      if (!cJSON_IsString(id) || strcmp(channel,id->valuestring)) continue;
+      ++matched;
+      const cJSON *v = cJSON_GetObjectItem(s,"sid");
+      if (!cJSON_IsNumber(v) || strcmp(field(s,"network"),"Freetvbox")) continue;
+      sid = v->valueint;
+      incoming = relay_destination(routes, field(s,"multiplex"));
+    }
+  }
+  cJSON_Delete(root);
+  if (matched != 1 || !incoming || sid <= 0) return 0;
+  if (!strcmp(incoming,"local")) return 1;
+  root = services_for(&sat);
+  matched = 0;
+  cJSON_ArrayForEach(s,cJSON_GetObjectItem(root,"entries")) {
+    const cJSON *v = cJSON_GetObjectItem(s,"sid");
+    if (!cJSON_IsNumber(v) || v->valueint != sid ||
+        strcmp(field(s,"multiplex"),incoming)) continue;
+    ++matched;
+    const char *uuid = field(s,"uuid");
+    if (strlen(uuid)==32 && strspn(uuid,"0123456789abcdef")==32) memcpy(remote,uuid,33);
+  }
+  cJSON_Delete(root);
+  return matched == 1 && remote[0];
+}
+
+
 int live_relay_serve(int client, const char *channel_uuid, const char *channel_name,
   const struct live_relay_guest *guest) {
+  char remote_id[33] = "";
+  if (guest && !route_guest(guest->routes, channel_uuid, remote_id)) {
+    http_reply_error(client, 503, "No unambiguous tuner mapping");
+    return 503;
+  }
   struct live_stream *stream = take_place(channel_name, guest);
   if (!stream) {
     const int busy = guest ? 503 : 409;
@@ -88,20 +147,22 @@ int live_relay_serve(int client, const char *channel_uuid, const char *channel_n
     return busy;
   }
   connection_leave_page_pool();
-  if (ensure_outside_profile()) {
+  if (!remote_id[0] && ensure_outside_profile()) {
     release_place(stream);
     http_reply_error(client, 502, "No response from the TV service");
     return 502;
   }
-  const int hold = open_hold(channel_name, guest != NULL);
-  if (guest && hold < 0) {
+  /* Remote services use no local tuner and need no local arbitration hold. */
+  const int hold = remote_id[0] ? -1 : open_hold(channel_name, guest != NULL);
+  if (guest && !remote_id[0] && hold < 0) {
     release_place(stream);
     http_reply_error(client, 503, "No response from the box");
     return 503;
   }
   char path[96];
-  snprintf(path, sizeof path, TVHEADEND_STREAM, channel_uuid);
-  const int upstream = upstream_open_stream(&tvheadend, path, TUNE_TIMEOUT_SECONDS);
+  if (remote_id[0]) snprintf(path, sizeof path, "/stream/service/%s?profile=pass", remote_id);
+  else snprintf(path, sizeof path, TVHEADEND_STREAM, channel_uuid);
+  const int upstream = upstream_open_stream(remote_id[0] ? &sat : &tvheadend, path, TUNE_TIMEOUT_SECONDS);
   attach_sockets(stream, upstream, hold);
   struct lock_watch lock;
   lock_watch_start(&lock, &freetvboxd, "channel", channel_uuid);
@@ -112,9 +173,12 @@ int live_relay_serve(int client, const char *channel_uuid, const char *channel_n
     http_reply_error(client, 503, "No tuner is free");
     status = 503;
   }
-  release_place(stream);
+  pthread_mutex_lock(&live_lock);
+  stream->upstream = stream->hold = -1;
+  pthread_mutex_unlock(&live_lock);
   if (upstream >= 0) close(upstream);
   if (hold >= 0) close(hold);
+  release_place(stream);
   printf("WEB LIVE_END channel=%s status=%d\n", channel_name, status);
   return status;
 }
@@ -137,6 +201,7 @@ static struct live_stream *take_place(const char *channel_name,
   if (guest) tuners_for_apps = guest->tuners;
   else make_room_for_screen();
   struct live_stream *stream = wait_for_place(guest != NULL);
+
   if (stream) {
     *stream = (struct live_stream){.active = 1, .id = ++last_id, .upstream = -1, .hold = -1,
       .in_app = guest != NULL};

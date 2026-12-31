@@ -42,6 +42,8 @@ int main(void) {
 
 static void test_missing(void) {
   expect(!media_helper_ready(), "no helper at first");
+  media_helper_repair_start(data, "1.0.15-mighty");
+  expect(!tag[0] && !clock_polls && !fetches, "preview skips remote repair");
   media_helper_repair_start(data, "1.2.3");
   expect(repaired(), "a missing helper comes back");
   expect(clock_polls >= 3 && fetches == 3, "after the clock, a failed fetch and a wrong file");

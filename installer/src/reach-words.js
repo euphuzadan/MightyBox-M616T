@@ -39,7 +39,7 @@ export const addressFromLastTime = ({address, platform}) => ({
     restartAdvice(platform),
 })
 
-export const MAC_PASSWORD_LINE = 'Freetvbox Installer needs your password to give this Mac a ' +
+export const MAC_PASSWORD_LINE = 'MightyBox Installer needs your password to give this Mac a ' +
   'second network address for up to 2 minutes.'
 
 export const secondAddressQuestion = (platform) => {
@@ -119,7 +119,7 @@ const WITHOUT_HDMI = 'If that doesn\'t help, unplug the HDMI cable from the box,
   'off and on at the wall, wait a minute, then try once more.'
 
 const macPermission = (platform) => platform === 'darwin'
-  ? ' In System Settings › Privacy & Security › Local Network, turn on Freetvbox Installer if ' +
+  ? ' In System Settings › Privacy & Security › Local Network, turn on MightyBox Installer if ' +
     'it\'s listed.'
   : ''
 

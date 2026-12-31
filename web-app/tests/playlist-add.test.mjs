@@ -65,5 +65,5 @@ test('a lost connection part way does not show as done', async () => {
   }
   choose(60)
   await addChosen()
-  assert.match(nodes.toast.textContent, /^\d+ of 60 streams added\. Can't reach Freetvbox\.$/)
+  assert.match(nodes.toast.textContent, /^\d+ of 60 streams added\. Can't reach MightyBox\.$/)
 })

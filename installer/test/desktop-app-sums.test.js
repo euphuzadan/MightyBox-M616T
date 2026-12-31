@@ -23,39 +23,15 @@ const folderWith = (names) => {
   return folder
 }
 
-const runAttachStep = ({builds, tag}) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-app-attach-'))
-  fs.cpSync(builds, path.join(folder, 'builds'), {recursive: true})
-  fs.writeFileSync(path.join(folder, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$@" > uploaded.txt\n',
-    {mode: 0o755})
-  const [, script] = /- name: Attach the builds to the release\n[\s\S]*?run: \|\n([\s\S]*)$/
-    .exec(workflow)
-  const {status, stderr} = spawnSync('bash', ['-e', '-c', script], {cwd: folder, encoding: 'utf8',
-    env: {...process.env, PATH: `${folder}:${process.env.PATH}`, TAG: tag}})
-  const upload = path.join(folder, 'uploaded.txt')
-  return {status, stderr, folder,
-    uploaded: fs.existsSync(upload) ? fs.readFileSync(upload, 'utf8').trim().split('\n') : null}
-}
-
 const run = (folder, version = '1.0.1') =>
   spawnSync(process.execPath, [tool, folder, version], {encoding: 'utf8'})
 
-test('the workflow attaches each app under its fixed name and a name with the version', () => {
-  const {status, stderr, folder, uploaded} = runAttachStep({builds: folderWith(DESKTOP_APPS),
-    tag: 'v1.0.1'})
-  assert.equal(status, 0, stderr)
-  assert.deepEqual(uploaded.slice(0, 4), ['release', 'upload', 'v1.0.1', '--clobber'])
-  assert.deepEqual(uploaded.slice(4).sort(), FILES.map((name) => `builds/${name}`).sort())
-  for (const name of FILES) {
-    assert.equal(fs.readFileSync(path.join(folder, 'builds', name), 'utf8'), contentOf(name))
-  }
-})
-
-test('the workflow attaches nothing when an app is missing', () => {
-  const {status, uploaded} = runAttachStep({builds: folderWith(DESKTOP_APPS.slice(0, 2)),
-    tag: 'v1.0.1'})
-  assert.notEqual(status, 0)
-  assert.equal(uploaded, null)
+test('the desktop workflow only runs simulator tests on request', () => {
+  assert.match(workflow, /workflow_dispatch:/)
+  assert.match(workflow, /contents: read/)
+  assert.match(workflow, /working-directory: installer-app/)
+  assert.match(workflow, /run: npm test/)
+  assert.doesNotMatch(workflow, /push:|pull_request:|release:|: write|gh release|upload-artifact|payload|npm run dist|signing|secrets\.|tags:/i)
 })
 
 test('the version stands before the name of the system', () => {
@@ -73,7 +49,9 @@ test('the list holds the version and the checksum of each app, and shasum accept
   const listed = sums.trim().split('\n').slice(1).map((line) => line.split('  '))
   assert.deepEqual(listed, FILES.map((name) =>
     [crypto.createHash('sha256').update(contentOf(name)).digest('hex'), name]))
-  const check = spawnSync('shasum', ['-a', '256', '-c', DESKTOP_SUMS_FILE], {cwd: folder})
+  const check = process.platform === 'win32'
+    ? spawnSync('sha256sum', ['-c', DESKTOP_SUMS_FILE], {cwd: folder})
+    : spawnSync('shasum', ['-a', '256', '-c', DESKTOP_SUMS_FILE], {cwd: folder})
   assert.equal(check.status, 0, String(check.stderr))
 })
 

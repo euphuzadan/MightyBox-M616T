@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { delay, withChromePage } from './chrome-page.mjs'
 
-const baseUrl = process.argv[2] ?? 'http://localhost:4173/freetvbox/'
+const baseUrl = process.argv[2] ?? 'http://localhost:4173/MightyBox/'
 const shotDir = process.env.SHOT_DIR
 const widths = (process.env.WIDTHS ?? '390,768,1280').split(',').map(Number)
 const shotWidths = { 1280: 'desktop', 390: 'phone' }
@@ -22,7 +22,9 @@ const main = () => withChromePage(async (page) => {
 const listPagePaths = async () => {
   const xml = await (await fetch(new URL('sitemap.xml', baseUrl))).text()
   const basePath = new URL(baseUrl).pathname
-  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => new URL(loc).pathname.slice(basePath.length))
+  const paths = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => new URL(loc).pathname.slice(basePath.length))
+  if (!paths.length) throw new Error('No documentation pages found in sitemap.xml')
+  return paths
 }
 
 const checkPage = async ({ page, path, width }) => {

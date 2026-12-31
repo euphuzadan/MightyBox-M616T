@@ -5,10 +5,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,22 +18,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: docs/package-lock.json
-
-      - name: Fetch docs media
-        run: scripts/fetch-docs-media.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
+          package-manager-cache: false
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-fund --no-audit
         working-directory: docs
 
-      - name: Build with VitePress
+      - name: Build with VitePress and checked-in media
         run: npm run build
         working-directory: docs
 
@@ -47,29 +37,10 @@ jobs:
           sudo apt-get install -qy libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-inter fonts-noto-cjk poppler-utils
           python3 -m venv "$RUNNER_TEMP/pdf"
           "$RUNNER_TEMP/pdf/bin/pip" install -q --require-hashes -r scripts/docs/pdf/requirements.txt
-          "$RUNNER_TEMP/pdf/bin/python" scripts/docs/pdf/make_pdf.py docs/.vitepress/dist docs/.vitepress/dist/freetvbox-guide.pdf
+          "$RUNNER_TEMP/pdf/bin/python" -B -m unittest discover -s scripts/docs/pdf
+          "$RUNNER_TEMP/pdf/bin/python" scripts/docs/pdf/make_pdf.py docs/.vitepress/dist docs/.vitepress/dist/mightybox-guide.pdf
 
       - name: Check that the text versions have no labels of drawings
         run: |
           node --test scripts/docs/*.test.mjs
-          node scripts/docs/check-text.mjs docs/.vitepress/dist docs/.vitepress/dist/freetvbox-guide.pdf
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: docs/.vitepress/dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+          node scripts/docs/check-text.mjs docs/.vitepress/dist docs/.vitepress/dist/mightybox-guide.pdf

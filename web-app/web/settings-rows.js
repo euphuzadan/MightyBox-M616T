@@ -21,7 +21,8 @@ const minuteChoices = (values) => values.map((minutes) => [minutes, minutesText(
 export const SETTING_SECTIONS = [
   {group: 'system', rows: [
     {name: 'clock', label: 'Clock', choices: [[12, '12-hour'], [24, '24-hour']]},
-    {name: 'auto_update', label: 'Install updates automatically'},
+    {name: 'auto_update', label: 'Automatic updates', disabled: true,
+      note: 'Unavailable in the MightyBox source preview.'},
   ]},
   {group: 'channels', rows: [
     {name: 'favourites_only', label: 'Shown in Live TV and Guide',
@@ -84,7 +85,7 @@ export const SETTING_SECTIONS = [
   ]},
   {group: 'picture-and-sound', rows: [
     {name: 'menu_title', label: 'Menu title', note: 'Type a custom title on the TV.',
-      choices: [['freetvbox', 'Freetvbox'], ['greeting', 'Greeting'], ['custom', 'Custom title']]},
+      choices: [['freetvbox', 'MightyBox'], ['greeting', 'Greeting'], ['custom', 'Custom title']]},
     {name: 'menu_title_fade', label: 'Fade the menu title to grey'},
     {name: 'menu_sounds', label: 'Play menu sounds'},
   ]},
@@ -133,7 +134,7 @@ export const SETTING_SECTIONS = [
     {name: 'keep_deleted_recordings', label: 'Keep deleted recordings'},
   ]},
   {group: 'power-and-remote', title: 'Power', rows: [
-    {name: 'tv_control', label: 'TV power', note: 'Turn the TV on and off with Freetvbox.'},
+    {name: 'tv_control', label: 'TV power', note: 'Turn the TV on and off with MightyBox.'},
     {name: 'follow_tv_standby', label: 'Standby with the TV',
       note: 'Go to standby when the TV turns off.'},
     {name: 'standby_after_minutes', label: 'Standby after no use',

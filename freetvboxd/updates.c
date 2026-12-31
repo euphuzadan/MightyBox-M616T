@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "boot_cause.h"
+#include "mighty_preview.h"
 #include "disk_flush.h"
 #include "tvh.h"
 #include "reset_now.h"
@@ -77,6 +78,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake;
 static struct update_status status;
 static int check_requested;
+static int local_preview;
 static int wake_requested;
 static updates_standby_fn standby_source;
 static updates_automatic_fn automatic_source;
@@ -166,7 +168,8 @@ void updates_start(const char *current_version, updates_standby_fn standing_by,
   update_standby_start(standing_by, restart_expected);
   pthread_mutex_lock(&lock);
   snprintf(status.current, sizeof status.current, "%s", current_version);
-  status.automatic = 1;
+  local_preview = mighty_preview(current_version);
+  status.automatic = !local_preview;
   name_other_source(status.source, sizeof status.source);
   load_state();
   read_line(FAILED_FILE, status.failed, sizeof status.failed);
@@ -195,7 +198,7 @@ void updates_check_now(void) {
 
 void updates_install_now(void) {
   pthread_mutex_lock(&lock);
-  if (status.phase == UPDATE_PHASE_READY) {
+  if (!local_preview && status.phase == UPDATE_PHASE_READY) {
     status.install_requested = 1;
     publish();
   }
@@ -277,7 +280,7 @@ void updates_snooze_prompt(void) {
 
 static void *update_thread(void *argument) {
   (void)argument;
-  restore_staged();
+  if (!local_preview) restore_staged();
   pthread_mutex_lock(&lock);
   note_ready(status.phase == UPDATE_PHASE_READY);
   pthread_mutex_unlock(&lock);
@@ -285,7 +288,7 @@ static void *update_thread(void *argument) {
   for (;;) {
     wait_for_tick();
     const int requested = take_check_request();
-    const int automatic = !automatic_source || automatic_source();
+    const int automatic = !local_preview && (!automatic_source || automatic_source());
     pthread_mutex_lock(&lock);
     status.automatic = automatic;
     pthread_mutex_unlock(&lock);
@@ -331,7 +334,7 @@ static int64_t run_check(int requested) {
 
 static enum update_result check(void) {
   uint8_t key[ED25519_PUBLIC_KEY_BYTES];
-  if (read_public_key(key)) {
+  if (local_preview || read_public_key(key)) {
     finish_check(UPDATE_RESULT_NO_KEY, 0);
     return UPDATE_RESULT_NO_KEY;
   }
@@ -489,7 +492,7 @@ static void restore_staged(void) {
 
 static int newer_and_wanted(const char *version) {
   pthread_mutex_lock(&lock);
-  const int newer = update_version_newer(version, status.current);
+  const int newer = !local_preview && update_version_newer(version, status.current);
   const int failed_before = !strcmp(version, status.failed);
   pthread_mutex_unlock(&lock);
   return newer && !failed_before;

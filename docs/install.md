@@ -1,9 +1,11 @@
 ---
-title: Install
-description: Put Freetvbox on a Fetch Mighty from a computer at home, with the installer or via the command line.
+title: Install Freetvbox (upstream reference)
+description: Historical Freetvbox installer instructions. MightyBox RC3 is available for source review only.
 ---
 
 # Install
+
+> **Freetvbox reference only.** The original installer changes a real box. Do not use it to install or repair MightyBox. [MightyBox RC3](preview.md) is for source review only. Its desktop app runs in simulator mode, and its [command line](command-line.md) accepts only help and version requests. Installation and recovery are unverified.
 
 You put Freetvbox on the box once, from a computer at home. On a Mac or a Windows PC, the easy way is to [download the installer](#download-the-installer) and follow the steps on the screen. You can also install [via the command line](#via-the-command-line), which works on Linux too.
 
@@ -23,13 +25,7 @@ If you've put PhoenixDVR on the box, read [Move from PhoenixDVR](/from-phoenix) 
 
 ## Download the installer
 
-| Computer                             | Download                                                                                                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.15-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.15-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Windows.exe)                     |
-
-If you're not sure which Mac you have, choose Apple menu › **About This Mac**. It lists a **Chip** if it's Apple silicon, or a **Processor** if it's Intel.
+The original installer is for Freetvbox only. This preview omits all installer links. The following screens describe the upstream installation.
 
 ### First open
 
@@ -71,25 +67,7 @@ Now go to [Steps](#steps).
 
 ## Via the command line
 
-macOS or Linux:
-
-```sh
-curl -fsSL https://github.com/furey/freetvbox/releases/latest/download/install.sh | sh
-```
-
-Linux without `curl`:
-
-```sh
-wget -nv -O - https://github.com/furey/freetvbox/releases/latest/download/install.sh | sh
-```
-
-Windows, in PowerShell:
-
-```powershell
-irm https://github.com/furey/freetvbox/releases/latest/download/install.ps1 | iex
-```
-
-This puts the `freetvbox` command on your computer, then starts the install. It asks you before it changes anything on the box. Follow the prompts, which take you through the same [steps](#steps).
+The Freetvbox bootstrap scripts install upstream software. This preview omits the download commands.
 
 If you want a different job, such as a check of the box, see [Command line](/command-line).
 
@@ -184,7 +162,7 @@ The installer shows what went wrong and how to fix it. Do that, then click **Try
 
 If the box doesn't come back after its first restart, switch it off at the wall and on again. The TV may then show the Service Mode screen with a new IP address, so click **Find the box again** and type that one. If the installer shows [No TV signal](#no-aerial), check that the aerial cable is in the RF IN socket on the back of the box.
 
-If it still won't finish, click **Copy the details for a bug report** and paste them into a thread in [Discussions](https://github.com/furey/freetvbox/discussions) on GitHub. There are no passwords in there.
+For MightyBox, follow the [bug reporting instructions](troubleshooting.md#bug-reports).
 
 ## No aerial
 

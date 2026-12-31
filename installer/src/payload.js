@@ -12,6 +12,7 @@ export const REQUIRED_PAYLOAD_FILES = ['home/hook.so', 'home/boot.sh', 'home/upd
   'data/boot-splash.raw', 'copy/receive-files']
 export const UPDATE_KEY_FILE = 'home/update-key.pub'
 export const EMBEDDED_PAYLOAD_KEY = 'freetvboxEmbeddedPayload'
+const previewNotice = 'The MightyBox source preview has no supported installer.'
 
 export const missingPayloadFiles = (manifest) =>
   REQUIRED_PAYLOAD_FILES.filter((name) => !manifest?.files?.[name])
@@ -38,7 +39,7 @@ export const loadPayload = async ({
 } = {}) => {
   if (embedded) return decodeEmbeddedPayload(embedded)
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'manifest.json'), 'utf8')
-    .catch(() => { throw new Error('The installer payload is missing; run scripts/build-payload.sh.') }))
+    .catch(() => { throw new Error(`The installer payload is missing. ${previewNotice}`) }))
   requireCompletePayload(manifest)
   const payload = emptyPayload(manifest)
   for (const relative of Object.keys(manifest.files)) {
@@ -91,7 +92,7 @@ const emptyPayload = (manifest) => ({manifest, home: {}, data: {}, welcome: {}, 
 const requireCompletePayload = (manifest) => {
   const missing = missingPayloadFiles(manifest)
   if (missing.length) {
-    throw new Error(`The installer payload lacks ${missing.join(', ')}; run scripts/build-payload.sh.`)
+    throw new Error(`The installer payload lacks ${missing.join(', ')}. ${previewNotice}`)
   }
 }
 
@@ -99,4 +100,4 @@ const payloadRoot = () => path.join(path.dirname(fileURLToPath(import.meta.url))
 
 const damagedPayload = (relative) => Object.assign(
   new Error(`The installer's copy of ${relative} is damaged.`),
-  {advice: 'Download the installer again and run it.'})
+  {advice: `Do not try to install this payload again. ${previewNotice}`})

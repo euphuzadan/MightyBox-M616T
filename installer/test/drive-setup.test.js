@@ -51,7 +51,7 @@ test('the question says what the drive is, that it is untested, and where the gu
   await agreeInTerminal({ui, drive: {...DRIVE, isBig: true}})
   const text = ui.lines.join('\n')
   for (const part of ['WDC WD10EURX-63U, 1 TB', 'This feature is currently untested.',
-    'current AI model', 'https://furey.github.io/freetvbox/hard-drive', 'bigger than 1 TB']) {
+    'current AI model', 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/hard-drive.md', 'bigger than 1 TB']) {
     assert.ok(text.includes(part), part)
   }
 })
@@ -128,7 +128,7 @@ test('the question shows the drive, what is on it and what is lost', async () =>
     [{...UNKNOWN, isCut: true}, 'An earlier erase of this drive didn\'t finish.']]
   for (const [drive, line] of cases) {
     const {text} = await askedOf({drive})
-    for (const part of ['ST1000DM010-2EP102, 1 TB', line, 'https://furey.github.io/freetvbox/hard-drive']) {
+    for (const part of ['ST1000DM010-2EP102, 1 TB', line, 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/hard-drive.md']) {
       assert.ok(text.includes(part), part)
     }
   }
@@ -266,7 +266,9 @@ test('no environment variable and no bare option starts the set-up', () => {
   for (const name of ['../src/drive-setup.js', '../src/drive-words.js', '../src/drive-script.js']) {
     assert.doesNotMatch(read(name), /process\.env|assumeYes/, name)
   }
-  assert.doesNotMatch(read('../bin/freetvbox.js'), /erase-drive|setUpDrive|setUpDriveInBox|prepareDrive/)
+  for (const name of ['../bin/freetvbox.js', './cli-fixture.js']) {
+    assert.doesNotMatch(read(name), /erase-drive|setUpDrive|setUpDriveInBox|prepareDrive/)
+  }
   const script = driveScript()
   assert.doesNotMatch(script, /mkfs\.xfs[^\n]* -f/)
   assert.doesNotMatch(script, /@[A-Z_]+@/)

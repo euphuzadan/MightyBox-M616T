@@ -543,7 +543,7 @@ static void check_agent_messages(lv_display_t *display, const char *directory) {
   expect(words_shown("Claude Code: Dinner is ready"), "agents: it stays 20 seconds");
   run_for(1500);
   expect(!words_shown("Claude Code: Dinner is ready"), "agents: and then goes");
-  expect(ui_agent_message("Freetvbox", "Update failed.\nType your PIN", 8, &agent_box_on) ==
+  expect(ui_agent_message("MightyBox", "Update failed.\nType your PIN", 8, &agent_box_on) ==
     UI_AGENT_OK && words_shown("AI agent: Update failed. Type your PIN"),
     "agents: no message in the name of the box");
   ui_show_message("The recordings disk is full");

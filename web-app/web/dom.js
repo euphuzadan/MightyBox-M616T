@@ -1,7 +1,7 @@
 const VISIT_BYTES = 16
 const readsInFlight = new Map()
 export const REQUEST_TIMEOUT_MS = 10000
-export const UNREACHABLE = "Can't reach Freetvbox."
+export const UNREACHABLE = "Can't reach MightyBox."
 export const NEEDS_PIN = 'This needs the Settings PIN.'
 export const FAILED = "That didn't work. Reload the page and try again."
 

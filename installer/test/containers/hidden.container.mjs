@@ -133,7 +133,7 @@ test('a black screen: the box is found with no address typed, and the computer i
 test('the command finds the box and names the next command', async () => {
   startRouter()
   callFactory('box')
-  const {stdout, status} = inSpace('computer', process.execPath, '/installer/bin/freetvbox.js',
+  const {stdout, status} = inSpace('computer', process.execPath, '/installer/test/containers/cli.mjs',
     'find', '--yes')
   assert.equal(status, 0, stdout)
   assert.match(stdout, /Is the TV black/)
@@ -141,7 +141,7 @@ test('the command finds the box and names the next command', async () => {
 })
 
 test('with no permission to ask for, the command changes nothing and shows the steps', () => {
-  const {stdout} = inSpace('computer', process.execPath, '/installer/bin/freetvbox.js', 'find')
+  const {stdout} = inSpace('computer', process.execPath, '/installer/test/containers/cli.mjs', 'find')
   assert.match(stdout, /Put the box in Service Mode/)
   assert.equal(hasSecond(), false)
 })
@@ -381,7 +381,8 @@ test('a killed or stopped installer leaves no address', async () => {
 
 test('an account with no admin rights: says so and changes nothing', () => {
   const {stdout, status} = inSpace('computer', 'setpriv', '--reuid', 'nobody', '--regid', 'nogroup',
-    '--clear-groups', 'env', 'HOME=/tmp', process.execPath, '/installer/bin/freetvbox.js', 'find', '--yes')
+    '--clear-groups', 'env', 'HOME=/tmp', process.execPath, '/installer/test/containers/cli.mjs',
+    'find', '--yes')
   assert.equal(status, 1)
   assert.match(stdout, /The network change wasn't allowed\./)
   assert.equal(hasSecond(), false)

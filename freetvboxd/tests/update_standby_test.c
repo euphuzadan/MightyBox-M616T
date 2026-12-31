@@ -34,6 +34,7 @@ static void test_stopped_script_keeps_the_installing_state(void);
 static void test_failed_install_is_reported(void);
 static void test_other_restart_in_standby_keeps_the_marker(void);
 static void test_own_version_name_gets_the_next_release(void);
+static void test_local_preview(void);
 static void test_own_version_name_waits_for_a_yes(void);
 static void test_other_source_is_named(void);
 static void test_kit_key_never_opens_updates(void);
@@ -65,12 +66,41 @@ int main(void) {
   run_alone(test_failed_install_is_reported);
   run_alone(test_other_restart_in_standby_keeps_the_marker);
   run_alone(test_own_version_name_gets_the_next_release);
+  run_alone(test_local_preview);
   run_alone(test_own_version_name_waits_for_a_yes);
   run_alone(test_other_source_is_named);
   run_alone(test_kit_key_never_opens_updates);
   if (failures) return 1;
   printf("update_standby_test: all passed\n");
   return 0;
+}
+
+static void test_local_preview(void) {
+  begin(0, "exit 0\n");
+  snprintf(status.current, sizeof status.current, "1.0.15-mighty");
+  local_preview = mighty_preview(status.current);
+  put(PUBLIC_KEY_FILE, "ff112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n");
+  mkdir(NEXT_DIRECTORY, 0755);
+  put(NEXT_VERSION_FILE, "1.0.16\n");
+  expect(!access(NEXT_VERSION_FILE, F_OK), "stock version staged before preview startup");
+  expect(local_preview && !mighty_preview("1.0.15"), "preview policy is fork specific");
+  expect(!newer_and_wanted("1.0.16"), "preview refuses stock releases");
+  expect(check() == UPDATE_RESULT_NO_KEY, "preview has no software update channel");
+  expect(status.phase == UPDATE_PHASE_IDLE && !status.available[0],
+    "a staged stock release is not offered after a check");
+  put(CLOCK_SYNCED_FILE, "1\n");
+  status.automatic = 1;
+  status.phase = UPDATE_PHASE_READY;
+  status.ready_since = 1;
+  expect(!updates_prompt_due(), "a stale automatic setting cannot show an install prompt");
+  updates_install_now();
+  expect(!status.install_requested && !install_wanted(),
+    "preview blocks manual and automatic install of staged stock updates");
+  expect(updates_revert_now() == UPDATE_REVERT_NO_PREVIOUS && !status.revert_requested,
+    "a staged release is not a rollback target");
+  snprintf(status.previous, sizeof status.previous, "1.0.14-mighty");
+  expect(updates_revert_now() == UPDATE_REVERT_STARTED && status.revert_requested,
+    "preview keeps local rollback available");
 }
 
 static void test_own_version_name_gets_the_next_release(void) {

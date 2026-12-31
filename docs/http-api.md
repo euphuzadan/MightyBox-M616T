@@ -1,20 +1,20 @@
 ---
-title: HTTP API
-description: Control a Freetvbox from your own scripts, with a first script, the common calls and the errors to expect.
+title: MightyBox HTTP API
+description: Review the MightyBox web app and daemon APIs, pairing, common calls and errors.
 ---
 
-# HTTP API
+# MightyBox HTTP API
 
-Anything the [web app](/using-web-app) does, your own scripts can do too, because the web app runs on this API. Put the TV on a channel when your alarm goes off, record a show from a shortcut on your phone, or get a warning when the hard drive is nearly full.
+> **MightyBox RC3 is a [source preview](preview.md).** Review the examples offline. They illustrate the inherited API and can pair devices, schedule recordings or change settings on a running box. The installer CLI guard does not disable API calls.
 
-The API is always on, but each script has to pair with the box and get a token first.
+The MightyBox [web app](/using-web-app) uses the HTTP API to read the guide, schedule recordings and control the TV. Most calls require a pairing token. Existing clients keep the `X-Freetvbox` header, the `/api/v1` paths and the original settings names.
 
-The box has its own reference with every call, for the version it's running. Open `http://<box-ip>/api` in a browser. The same reference is on GitHub as an [OpenAPI 3.1 file](https://github.com/furey/freetvbox/blob/main/docs/api/web-app.openapi.yaml). The address of your box is on the TV in Settings › System › Developer › HTTP API.
+This checkout includes the OpenAPI 3.1 references in `docs/api/web-app.openapi.yaml` and `docs/api/freetvboxd.openapi.yaml`. A running box serves its own version at `http://<box-ip>/api`. The TV shows that address under Settings › System › Developer › HTTP API.
 
 ![The HTTP API page on the TV, with the address of the reference.](/screens/settings-http-api.png)
 
 > [!WARNING]<br>
-> The API uses plain `http`, so somebody who can read the traffic on your network can read a token. Never open the box to the internet on your router. Use [Away from home](/away-from-home).
+> The API uses plain HTTP. Anyone who can read traffic on your network can read a token. Keep the box on a trusted network, never forward its ports and keep tokens out of source files, reports and shared logs.
 
 ## First script
 
@@ -85,7 +85,7 @@ Record it? (y/n) y
 Recording scheduled
 ```
 
-The script saves its token in `.freetvbox-token` in your home folder, so you only pair it once.
+The script saves a plaintext token in `.freetvbox-token` in your home folder. Keep this file private. The example assumes one box per file.
 
 ## Get a token
 
@@ -98,7 +98,7 @@ curl -X POST -H "X-Freetvbox: 1" -H "Content-Type: application/json" \
   -d '{"pin":"123456","name":"my script"}' $BOX/api/v1/pair
 ```
 
-If you have [SSH access](/developer-mode), you can also make one in a terminal on the box:
+The inherited [SSH access](/developer-mode) example creates a token directly on the box. This requires root access and changes the stored token list.
 
 ```sh
 host-shell -c '/tmp/sda1/freetvbox/freetvbox-web --new-token my-script'
@@ -156,7 +156,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Power
 
-Use `/power` in a script, not the Power key. The key switches between on and standby, so a second press undoes the first. `/power` takes the state you want, and does nothing if the box is already there:
+For scripts, `/power` takes the state you want and does nothing if the box is already there. The Power key toggles between on and standby, so a second press undoes the first.
 
 ```sh
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -175,6 +175,10 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/js
 ```
 
 If any value is wrong, nothing changes, and the error tells you which values it takes.
+
+MightyBox keeps the saved `auto_update` preference. The [preview update guard](/updates) forces the effective `update.automatic` state to `false`. A manual check reports `no-key` and a stock install request cannot start an update. A [rollback request](/updates#checks-and-rollback) can still replace files and restart the box.
+
+The saved `share_tuner_count` is always 1–4. With [optional relay routes](/relay), `/discover.json` can advertise a limit of 16. That count includes web app playback and does not measure available tuners.
 
 Some settings only change at the TV, and a script gets a `403` for them. For SSH access, that stops a stolen token from opening up the whole box. With Wi-Fi, the resolution, and the remote and Bluetooth set-up, a mistake could leave you with no network, no picture or no remote.
 
@@ -210,7 +214,7 @@ An error is JSON with a plain message, such as `{"error":"That programme is alre
 
 ## Away from home
 
-The same calls work through [Away from home](/away-from-home), but a token only works at the address where you paired it. Pair your script at the Away from home address before you go.
+The inherited [Away from home](/away-from-home) guide describes access through Tailscale. Remote access has not been verified on this revision. A browser's pairing cookie is tied to the host where it was issued. Keep bearer tokens private wherever you use them.
 
 ## Channel list for other apps
 
@@ -225,7 +229,7 @@ IPTV apps are currently untested. To watch in VLC, see [Other screens](/other-sc
 
 ## Port 9990
 
-`freetvboxd`, the main program on the box, has an API of its own on port `9990`. Most of it answers only on the box itself, but these also answer on your home network, which is handy if you're chasing a bad signal:
+The MightyBox daemon, `freetvboxd`, has an API on port `9990`. Most routes answer only on the box itself. The following routes also answer on your home network. Some `GET` requests, including tuner tests, change device state.
 
 | Route                | What you get                                                                                                                                                                     |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

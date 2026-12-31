@@ -227,7 +227,7 @@ export const forgetKept = async ({host, ui, connect, readPayload, id = null}) =>
   const shell = await ui.step(`Connect to the box at ${host}`, () => connect({host}))
   try {
     const {mac} = await describeBox(shell)
-    await shell.run(mountDriveCommand())
+    if ((await shell.run(mountDriveCommand())).code !== 0) throw new Error('Hard disk validation failed.')
     await shell.upload({data: payload.home['uninstall.sh'], path: LOOSE_SCRIPT, mode: '755'})
     const sets = (await findKeptSets({shell, mac, script: LOOSE_SCRIPT}))
       .filter((set) => !id || set.id === String(id))

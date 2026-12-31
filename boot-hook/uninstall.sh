@@ -65,8 +65,8 @@ min_free_kb=1024
 action_count=0
 dry_run=0
 reason=
-stopped_advice="Don't unplug the box. Plug in a network cable, then uninstall again from a computer: furey.github.io/freetvbox/uninstall."
-computer_needed="This box needs a computer to uninstall. See furey.github.io/freetvbox/uninstall."
+stopped_advice="Don't unplug the box. Plug in a network cable, then uninstall again from a computer using the same MightyBox build. See github.com/euphuzadan/MightyBox-M616T."
+computer_needed="This box needs a computer to uninstall. See github.com/euphuzadan/MightyBox-M616T."
 
 main() {
   case "$1" in

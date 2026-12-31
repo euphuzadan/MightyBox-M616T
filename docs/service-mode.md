@@ -5,6 +5,8 @@ description: Put a Fetch Mighty into Service Mode with the remote, find its addr
 
 # Service Mode
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 Before you can [install Freetvbox](/install), you have to put your Fetch Mighty into Service Mode, its built-in factory test mode. You do that by pressing nine keys on the Fetch remote within 14 seconds, so read the whole sequence before you switch the box on. If your remote has a 123 button instead of number keys, read [the steps for it](#remotes-with-a-123-button) too.
 
 ## Contents
@@ -77,7 +79,7 @@ If yours doesn't show "Welcome to Fetch":
 1. Check that your Fetch account is [closed](/faq#does-my-fetch-account-have-to-be-closed), not just suspended. Freetvbox is only for boxes with a closed account.
 2. Switch the box off at the wall, then on again, and watch the whole start. The screen might only show for a moment.
 3. Try the keys earlier: start at the Fetch logo, or while the box is checking the internet.
-4. If that doesn't work, tell me what the TV shows in [Discussions](https://github.com/furey/freetvbox/discussions).
+4. If that fails, [describe the problem](troubleshooting.md#bug-reports) without sharing a photo of this screen.
 
 ## Reading the screen
 

@@ -27,6 +27,25 @@ internal_disk() {
 
 export const wholeDiskCommand = () => `${DRIVE_FUNCTIONS}whole_disk && echo WHOLE_DISK; true`
 
-export const mountCommand = (mountPoint) => `${DRIVE_FUNCTIONS}mkdir -p ${mountPoint}; ` +
-  `grep -q ' ${mountPoint} ' /proc/mounts || ` +
-  `{ disk=$(fetch_disk) && mount -t xfs $disk ${mountPoint}; }`
+export const CHECKED_MOUNT = String.raw`checked_mount() {
+  local data_disk=$1 valid
+  [ ! -L /tmp/sda1 ] && mkdir -p /tmp/sda1 || return 1
+  if grep -q ' /tmp/sda1 ' /proc/mounts; then
+    [ "$(grep -c ' /tmp/sda1 ' /proc/mounts)" = 1 ] || return 1
+    grep -q "^$data_disk /tmp/sda1 xfs rw," /proc/mounts || return 1
+  else
+    [ "$2" != existing ] || return 1
+    ! grep -q "^$data_disk " /proc/mounts || return 1
+    if [ "$data_disk" = /dev/sda ]; then
+      mount -t xfs -o ro,norecovery /dev/sda /tmp/sda1 || return 1
+      valid=0
+      if [ -d /tmp/sda1/PVR ] && [ ! -L /tmp/sda1/PVR ]; then valid=1; fi
+      umount /tmp/sda1 && [ "$valid" = 1 ] || return 1
+    fi
+    mount -t xfs "$data_disk" /tmp/sda1 || return 1
+  fi
+  [ "$data_disk" != /dev/sda ] || { [ -d /tmp/sda1/PVR ] && [ ! -L /tmp/sda1/PVR ]; }
+}
+`
+
+export const mountCommand = () => `${DRIVE_FUNCTIONS}${CHECKED_MOUNT}disk=$(fetch_disk) && checked_mount "$disk"`

@@ -23,6 +23,10 @@ main() {
 }
 
 run_native_tests() {
+  local submitted=0 jobs=${NATIVE_JOBS:-4}
+  case "$jobs" in
+    ''|0*|*[!0-9]*) echo "NATIVE_JOBS must be a positive integer" >&2; exit 2 ;;
+  esac
   mkdir -p $out build/tests
   rm -rf $out/timeshift && mkdir -p $out/timeshift
   ./freetvbox-games/embed-board-art.sh > /dev/null
@@ -47,6 +51,7 @@ check_vendor_calls() {
 }
 
 compile_tests() {
+  compile adjust_identity_test -Ifreetvboxd freetvboxd/tests/adjust_identity_test.c
   compile guide_history_test -Ifreetvboxd -Iui freetvboxd/tests/guide_history_test.c \
     freetvboxd/guide_store.c ui/ui_ratings.c freetvboxd/cjson/cJSON.c
   compile png_picture_test -Ifreetvboxd freetvboxd/tests/png_picture_test.c \
@@ -100,7 +105,10 @@ compile_tests() {
     freetvboxd/fetch_keymap.c freetvboxd/remote.c freetvboxd/monotonic.c -lpthread
   compile maker_places_test -Ifreetvboxd freetvboxd/tests/maker_places_test.c \
     freetvboxd/maker_places.c freetvboxd/maker_code.c
-  compile maker_features_test -Ifreetvboxd freetvboxd/tests/maker_features_test.c \
+  # Linux dlsym needs the mock Bluetooth symbols in the executable's dynamic table.
+  local export_mocks=
+  if [ "$(uname)" = Linux ]; then export_mocks=-rdynamic; fi
+  compile maker_features_test $export_mocks -Ifreetvboxd freetvboxd/tests/maker_features_test.c \
     freetvboxd/maker_features.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/nexus_sizes.c freetvboxd/struct_size.c freetvboxd/bsa_sizes.c -lpthread
   compile tuner_layout_test -Ifreetvboxd freetvboxd/tests/tuner_layout_test.c \
@@ -142,12 +150,14 @@ compile_tests() {
     freetvboxd/bt_device_kind.c
   compile bt_pairing_test -Ifreetvboxd/tests/linux_headers -Ifreetvboxd -Iui \
     freetvboxd/tests/bt_pairing_test.c freetvboxd/bt_hid_device.c freetvboxd/bt_pad.c \
+    freetvboxd/bt_second.c \
     freetvboxd/bt_pad_report.c freetvboxd/bt_bond.c freetvboxd/bt_keymap.c \
     freetvboxd/bt_connect_scan.c freetvboxd/sha256.c freetvboxd/bt_gatt_cache.c \
     freetvboxd/bt_device_kind.c freetvboxd/remote.c freetvboxd/voice_clip.c \
     freetvboxd/voice_sbc.c freetvboxd/voice_link.c freetvboxd/voice_press.c \
     freetvboxd/disk_flush.c freetvboxd/monotonic.c -lpthread
   compile bt_pad_test -Ifreetvboxd freetvboxd/tests/bt_pad_test.c freetvboxd/bt_pad_report.c
+  compile xbox_shortcut_test -Ifreetvboxd freetvboxd/tests/xbox_shortcut_test.c
   compile guide_grab_test -Ifreetvboxd freetvboxd/tests/guide_grab_test.c freetvboxd/guide_grab.c \
     freetvboxd/cjson/cJSON.c
   compile outside_stream_test -Ifreetvboxd freetvboxd/tests/outside_stream_test.c \
@@ -258,7 +268,7 @@ compile_tests() {
     freetvbox-games/racer_shadow.c freetvbox-games/sprite_core.c -lm
   compile game_place_test -Ifreetvbox-games -Ifreetvboxd -Iui \
     freetvbox-games/tests/game_place_test.c freetvboxd/game_place.c freetvboxd/game_files.c \
-    freetvboxd/sound_ring.c freetvbox-games/sound_decimator.c -lpthread -lm
+    freetvboxd/sound_ring.c freetvbox-games/sound_decimator.c freetvbox-games/cores/game_cores_stub.c -lpthread -lm
   compile game_session_sound_test -Ifreetvboxd -Iui \
     freetvboxd/tests/game_session_sound_test.c freetvboxd/game_session.c freetvboxd/game_place.c \
     freetvboxd/game_files.c freetvboxd/game_screen.c freetvboxd/games_runner.c \
@@ -277,7 +287,7 @@ compile_tests() {
   compile board_art_test -Ifreetvbox-games -Ifreetvboxd -Iui -Ibuild/generated \
     freetvbox-games/tests/board_art_test.c freetvbox-games/board_art.c \
     freetvboxd/game_art_pack_files.c freetvboxd/sha256.c build/generated/game_art_pack_table.c \
-    build/generated/board_art_files.c ui/ui_racer_look.c
+    build/generated/board_art_files.c ui/ui_racer_look.c -lm
   compile racer_art_test -Ifreetvbox-games -Ifreetvboxd -Iui -Ibuild/generated \
     freetvbox-games/tests/racer_art_test.c freetvbox-games/sprite_core.c \
     freetvbox-games/sprite_sheet.c freetvbox-games/jpeg_decode.c freetvbox-games/board_art.c \
@@ -492,6 +502,12 @@ compile_tests() {
     freetvboxd/monotonic.c -lpthread
   compile game_files_test -Ifreetvboxd freetvboxd/tests/game_files_test.c freetvboxd/game_files.c \
     freetvboxd/game_times.c
+  compile network_login_test -Ifreetvboxd -Iui freetvboxd/tests/network_login_test.c \
+    freetvboxd/game_files.c freetvboxd/game_times.c -lpthread
+  if [ "$(uname)" = Linux ]; then
+    compile network_cache_test -Ifreetvboxd -Iui freetvboxd/tests/network_cache_test.c \
+      freetvboxd/game_files.c freetvboxd/game_times.c -lpthread
+  fi
   compile game_notice_test -Ifreetvboxd -Iui freetvboxd/tests/game_notice_test.c \
     freetvboxd/game_notice.c
   compile game_picture_notice_test -Ifreetvboxd -Iui freetvboxd/tests/game_picture_notice_test.c \
@@ -773,8 +789,11 @@ compile() {
   shift
   tests="$tests $name"
   rm -f $out/$name.failed
-  { cc $cflags -std=gnu11 -Wall -Wextra -Werror -O2 -o $out/$name "$@" > $out/$name.build.log 2>&1 \
+  { "${CC:-cc}" $cflags -std=gnu11 -Wall -Wextra -Werror -O2 -o $out/$name "$@" > $out/$name.build.log 2>&1 \
     || : > $out/$name.failed; } &
+  submitted=$((submitted + 1))
+  # Bound memory on small build VMs. wait_for_builds still checks every result.
+  if [ $((submitted % jobs)) -eq 0 ]; then wait; fi
 }
 
 wait_for_builds() {

@@ -5,6 +5,8 @@ description: Back up before the hard drive in your Fetch Mighty fails, spot the 
 
 # Failed hard drive
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 The hard drive in a Fetch Mighty is probably getting on in years. Your recordings, settings and Freetvbox itself are on it, so when it dies, live TV stops too.
 
 If Freetvbox no longer starts, go to [Drive already dead](#drive-already-dead).
@@ -30,13 +32,7 @@ The box checks the drive every hour and warns you on the TV. You can also open S
 > [!IMPORTANT]<br>
 > Two people have now installed Freetvbox on a brand new or blank drive. The steps to change the drive come from owners who did it in a box with the Fetch software.
 
-Get a new 1&nbsp;TB, 3.5-inch SATA hard drive. Either of these should suit:
-
-- [WD Purple `WD11PURZ`](https://www.amazon.com.au/dp/B0DSPH6XR6?tag=freetvarr-22) is a newer model, made for security recorders that write to it day and night. That's close to what this box does, so it's the one I'd go for.
-- [WD AV-GP `WD10EURX`](https://www.amazon.com.au/dp/B006IMFT32?tag=freetvarr-22) is the same model as the original drive in my box. It's an older design, but you know it fits.
-
-> [!NOTE]<br>
-> The Amazon links are affiliate links: as an Amazon Associate I earn from qualifying purchases, at no extra cost to you.
+The upstream guide lists two 1&nbsp;TB, 3.5-inch SATA drives as examples, WD Purple `WD11PURZ` and WD AV-GP `WD10EURX`. MightyBox RC3 has no verified drive replacement procedure.
 
 Some owners couldn't get a 2&nbsp;TB drive to work with the Fetch software, so don't go bigger. [One owner](https://michael.mckinnon.au/2026/04/15/when-a-fetch-tv-mighty-dies-upgrading-to-ssd/) fitted a 1&nbsp;TB SATA SSD in a 3.5-inch caddy, and that worked.
 
@@ -86,7 +82,7 @@ It can take 15 minutes. If it stops or the power goes out, do what the message s
 The TV may show an error about the hard drive once the box is back on Fetch. That's fine: [change the drive](#_2-change-the-drive) next.
 
 > [!WARNING]<br>
-> If you no longer have that computer, or a copy of its `~/.config/freetvbox` folder, I don't know of a way to get the box back on Fetch. [Ask me](https://github.com/furey/freetvbox/discussions) before you buy a drive.
+> Without the original computer or a backup of `~/.config/freetvbox`, recovery may be impossible. Check your backups before buying a drive.
 
 ### 2. Change the drive
 
@@ -150,7 +146,7 @@ On the command line, type the same word when it asks. With `--yes` it never eras
 
 #### No option to erase
 
-If you see "There may be Fetch or Freetvbox recordings on this hard drive", the drive is in the format that both of them use, but the box can't open it. You can't erase it in the installer, because a drive like that can often be saved. If you want the recordings, [tell me](https://github.com/furey/freetvbox/discussions) before you try anything else.
+If the installer detects possible Fetch or Freetvbox recordings, preserve the drive unchanged and seek recovery advice before continuing.
 
 If you don't want anything on it, format the drive on a computer, then put it back. A quick format as NTFS or exFAT is enough. Formatting deletes everything on the disk you pick for good, so check its name and size first. The installer then lets you erase it, but you have to type `erase anyway`.
 
@@ -173,7 +169,7 @@ If the TV shows "Critical Hardware Fault" or "HDD failed to mount" instead, rese
 
 When the drive is ready, the installer goes straight on to the [normal install](/install#steps). Click **Choose file** and pick your backup, or choose **Your last install** if the installer lists it. You'll have to [pair your phones and set your PIN](/backup#after-a-restore) again.
 
-If it says the box has no hard drive, unplug the box and check that the drive is pushed all the way onto the connector. If you're stuck, or if it all works, [tell me how it went](https://github.com/furey/freetvbox/discussions).
+If the installer reports no hard drive, unplug the box and check the drive connector.
 
 ## What you can't get back
 

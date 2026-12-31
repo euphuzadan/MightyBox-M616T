@@ -1,6 +1,6 @@
 import {KNOWN_FIRMWARE, FINGERPRINT_FILES} from './firmware.js'
 import {markCommand} from './drive-setup.js'
-import {mountCommand, wholeDiskCommand} from './fetch-drive.js'
+import {CHECKED_MOUNT, mountCommand, wholeDiskCommand} from './fetch-drive.js'
 
 export const ENV_PARTITIONS = ['/dev/mmcblk0p1', '/dev/mmcblk0p2']
 export const VENDOR_PATH = 'LD_LIBRARY_PATH=/lib:/usr/lib:/home/hybroad/lib'
@@ -88,11 +88,9 @@ export const checkStorage = async (shell, {canMount = true} = {}) => {
   const device = isPartition ? '/dev/sda1' : '/dev/sda'
   const {output: mounts} = await shell.run(`grep ' ${MOUNT_POINT} ' /proc/mounts | head -1 | cut -d' ' -f3`)
   if (!mounts && !canMount) return {ok: false, reason: 'not-mounted', device}
-  if (!mounts) {
-    if (isPartition && await isUnfinished(shell)) return {ok: false, reason: 'unfinished-drive'}
-    const {code} = await shell.run(`mkdir -p ${MOUNT_POINT} && mount -t xfs ${device} ${MOUNT_POINT}`)
-    if (code !== 0) return {ok: false, reason: 'mount-failed', device}
-  }
+  if (!mounts && isPartition && await isUnfinished(shell)) return {ok: false, reason: 'unfinished-drive'}
+  const {code} = await shell.run(`${CHECKED_MOUNT}checked_mount ${device}${mounts ? ' existing' : ''}`)
+  if (code !== 0) return {ok: false, reason: 'mount-failed', device}
   const {output: df} = await shell.run(`df -k ${MOUNT_POINT} | tail -1`)
   const [, sizeKb, usedKb, freeKb] = df.trim().split(/\s+/).map(Number)
   const {output: recordings} = await shell.run(
@@ -107,7 +105,7 @@ export const checkStorage = async (shell, {canMount = true} = {}) => {
   }
 }
 
-export const mountDriveCommand = () => mountCommand(MOUNT_POINT)
+export const mountDriveCommand = () => mountCommand()
 
 export const checkPersistentHome = async (shell) => {
   const {output} = await shell.run(`grep ' /root ' /proc/mounts | head -1 | cut -d' ' -f3`)

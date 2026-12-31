@@ -66,7 +66,7 @@ If you run Plex or Jellyfin at home, it can use the box as a TV tuner.
 
 Plex and Jellyfin can show one channel at a time to begin with. To allow up to four, choose Channels at the same time on the same page.
 
-Jellyfin has only been tested with sample recordings and Plex only as far as the channel list, so tell me in [Discussions](https://github.com/furey/freetvbox/discussions) if something doesn't work.
+Upstream testing covered sample recordings in Jellyfin and the Plex channel list. For MightyBox, see [bug reports](troubleshooting.md#bug-reports).
 
 Record on the box and not in the app, because the app gets cut off when the box needs the tuner.
 

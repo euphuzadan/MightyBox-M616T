@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import {REPO, SUMS, PROGRAMS, pem, releaseKey, otherKey, makeSandbox, publishRelease, filesUnder}
+import {REPO, PROGRAMS, otherKey, makeSandbox, publishRelease, filesUnder}
   from './release-fixtures.js'
-import {REQUIRED_PAYLOAD_FILES} from '../src/payload.js'
 
 const SHELLS = [['sh'], ['dash'], ['bash'], ['/bin/bash'], ['zsh', '--emulate', 'sh']]
   .filter(([name]) => spawnSync(name, ['-c', 'true']).status === 0)
@@ -222,49 +221,10 @@ test('the uninstall scripts are not made from a script without its default comma
   assert.match(result.stderr, /needs exactly one line/)
 })
 
-test('the release build checksums and signs the uninstall scripts, with a throwaway key', () => {
-  const copy = path.join(sandbox, 'repo')
-  for (const folder of ['tools', 'installer/payload', 'installer/bin', 'freetvboxd', 'bin']) {
-    fs.mkdirSync(path.join(copy, folder), {recursive: true})
-  }
-  for (const name of ['build-installer-release.sh', 'make-uninstall-scripts.sh',
-    'installer-signing.mjs']) {
-    fs.copyFileSync(path.join(REPO, 'tools', name), path.join(copy, 'tools', name))
-  }
-  fs.cpSync(path.join(REPO, 'installer/src'), path.join(copy, 'installer/src'), {recursive: true})
-  for (const name of ['install.sh', 'install.ps1']) fs.copyFileSync(script(name), path.join(copy, name))
-  fs.writeFileSync(path.join(copy, 'installer/package.json'), '{"type": "module"}')
-  const writePayload = (names) => {
-    for (const name of names) {
-      fs.mkdirSync(path.join(copy, 'installer/payload', path.dirname(name)), {recursive: true})
-      fs.writeFileSync(path.join(copy, 'installer/payload', name), name)
-    }
-    fs.writeFileSync(path.join(copy, 'installer/payload/manifest.json'),
-      JSON.stringify({files: Object.fromEntries(names.map((name) => [name, {}]))}))
-  }
-  fs.writeFileSync(path.join(copy, 'bin/bun'), `#!/bin/sh
-while [ $# -gt 0 ]; do [ "$1" = --outfile ] && echo program > "$2"; shift; done
-`, {mode: 0o755})
-  fs.writeFileSync(path.join(copy, 'bin/codesign'), '#!/bin/sh\nexit 0\n', {mode: 0o755})
-  const keyFile = path.join(sandbox, 'throwaway.pem')
-  fs.writeFileSync(keyFile, pem(releaseKey))
-  const runBuild = () => spawnSync('sh', [path.join(copy, 'tools/build-installer-release.sh')],
-    {encoding: 'utf8', env: {...environment(), PATH: `${path.join(copy, 'bin')}:${process.env.PATH}`,
-      VERSION: '1.0.0', SKIP_PAYLOAD_BUILD: '1', FREETVBOX_INSTALLER_SIGNING_KEY: keyFile}})
-  writePayload(REQUIRED_PAYLOAD_FILES.filter((name) => name !== 'copy/receive-files'))
-  const stopped = runBuild()
+test('the preview cannot sign or publish uninstallers', () => {
+  const script = path.join(sandbox, 'build-installer-release.sh')
+  fs.copyFileSync(path.join(REPO, 'tools/build-installer-release.sh'), script)
+  const stopped = spawnSync('sh', [script], {encoding: 'utf8', env: environment()})
   assert.notEqual(stopped.status, 0)
-  assert.match(stopped.stderr, /payload lacks copy\/receive-files/)
-  assert.ok(!fs.existsSync(path.join(copy, 'dist')))
-  writePayload(REQUIRED_PAYLOAD_FILES)
-  const build = runBuild()
-  assert.equal(build.status, 0, build.stderr)
-  const sums = fs.readFileSync(path.join(copy, 'dist', SUMS), 'utf8')
-  for (const name of ['install.sh', 'install.ps1', 'uninstall.sh', 'uninstall.ps1']) {
-    assert.match(sums, new RegExp(`^[0-9a-f]{64}  ${name.replace('.', '\\.')}$`, 'm'))
-  }
-  assert.ok(fs.existsSync(path.join(copy, 'dist', `${SUMS}.sig`)))
-  for (const line of build.stdout.split('\n').filter((text) => /gh release (create|upload)/.test(text))) {
-    assert.match(line, /dist\/uninstall\.sh dist\/uninstall\.ps1/)
-  }
+  assert.match(stopped.stderr, /Installer signing is disabled for the MightyBox source preview/)
 })

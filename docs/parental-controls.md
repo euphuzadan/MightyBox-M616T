@@ -58,7 +58,9 @@ The Settings lock keeps kids out of the settings. It comes on with your first ra
 
 ![The PIN screen on the TV, with four boxes and a row of digits.](/screens/settings-pin.png)
 
-With the lock on, you need the PIN to open Settings on the TV or in the web app, to uninstall or reset Freetvbox, to pair a new phone or computer, and to delete a recording for good. Playing games never needs it, but changing the game settings does. Once you've typed it, Settings stay open until you go and do something else, or for 10 minutes if you walk away.
+With the lock on, you need the PIN to open Settings on the TV or in the web app, to uninstall or reset Freetvbox, to pair a new phone or computer, and to delete a recording for good. Once you've typed it, Settings stay open until you go and do something else, or for 10 minutes if you walk away.
+
+Playing games doesn't require the PIN. The lock covers game options inside Settings. In the [MightyBox preview](preview.md), **Games › Network › Connection settings** opens separately. Anyone with access to that menu can change the library source or forget the saved SMB login. Use a dedicated read-only account.
 
 ![The Settings PIN question in the web app on a phone.](/screens/web-settings-pin.png)
 
@@ -79,14 +81,12 @@ These can still get past it:
 
 ## Forgotten PIN
 
-You can't look up the PIN or reset it on the TV or in the web app. You need the computer you installed Freetvbox with, or another one that's [paired with the box](/install#another-computer). Run this on it, with the address of your box:
+> **MightyBox RC3 is a [source preview](preview.md).** Its CLI refuses PIN resets. There is no verified MightyBox recovery procedure. Do not use upstream tools on a MightyBox device.
+
+**Historical Freetvbox command only.** The TV and web app could not show a forgotten PIN. The original [command line](/command-line#run-one-job) allowed the installation computer or another [paired computer](/install#another-computer) to clear it.
 
 ```sh
 freetvbox reset-pin <box-address>
 ```
 
-If the computer doesn't have the `freetvbox` command, see [Command line](/command-line#run-one-job).
-
-This turns off the Settings lock, parental controls and the kids menu lock, so set a new PIN straight away. Your limit, blocked channels and kids menu lock come back with it.
-
-If you don't have that computer any more, see [Forgot your PIN?](/troubleshooting#forgot-your-pin) in Troubleshooting. You can still watch TV and play games in the meantime, but anything blocked stays blocked.
+The upstream reset disabled the Settings lock, parental controls and kids menu lock until a new PIN was set. The previous rating limit, blocked channels and kids menu lock then took effect again. The inherited [troubleshooting notes](/troubleshooting#forgot-your-pin) describe Freetvbox recovery.

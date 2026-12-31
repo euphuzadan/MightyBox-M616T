@@ -5,6 +5,8 @@ description: Answers to common questions about Freetvbox and the Fetch Mighty.
 
 # FAQ
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 ## Which Fetch boxes does it work on?
 
 Only the Fetch Mighty with model number `M616T`. There's a newer Mighty, the `M681T`, and it won't work on that one or on a Mini.

@@ -82,7 +82,7 @@ static void check_box_name(const char *path) {
   write_settings(path, "menu_title=1\nmenu_title_name=Family telly\n");
   settings_load(path);
   box_name_title(text, sizeof text);
-  expect(!strcmp(text, "Freetvbox"), "Greeting gives the box name Freetvbox");
+  expect(!strcmp(text, "MightyBox"), "Greeting gives the box name MightyBox");
   settings_set_menu_title(UI_MENU_TITLE_CUSTOM, "The \"big\" TV");
   box_name_title(text, sizeof text);
   expect(!strcmp(text, "The \"big\" TV"), "the web app title keeps quotes");
@@ -92,7 +92,7 @@ static void check_box_name(const char *path) {
   settings_set_menu_title(UI_MENU_TITLE_CUSTOM, "\"<>\"");
   box_name_publish();
   read_first_line(name_path, text, sizeof text);
-  expect(!strcmp(text, "Freetvbox"), "an all-punctuation title gives Freetvbox on the network");
+  expect(!strcmp(text, "MightyBox"), "an all-punctuation title gives MightyBox on the network");
   durable_save_flush();
   unlink(name_path);
 }

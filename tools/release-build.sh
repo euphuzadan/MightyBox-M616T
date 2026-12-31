@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
+echo "Release builds are disabled for the MightyBox source preview." >&2
+exit 1
+
 cd "$(dirname "$0")/.."
 version=${1:?usage: tools/release-build.sh <version> [tested]}
 tested=${2:-}

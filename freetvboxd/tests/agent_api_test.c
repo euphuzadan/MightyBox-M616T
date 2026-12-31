@@ -366,7 +366,11 @@ static void test_agents(void) {
   cJSON_free(json);
   expect(call_agents("POST", "/agents/check ", NULL, &json) == 401, "no key");
   cJSON_free(json);
-  expect(call_agents("POST", "/agents ", "{\"name\":\"Freetvbox\"}", &json) == 400, "own name");
+  expect(call_agents("POST", "/agents ", "{\"name\":\"Freetvbox\"}", &json) == 400 &&
+    strstr(json, "\"code\":\"bad_input\""), "upstream name");
+  cJSON_free(json);
+  expect(call_agents("POST", "/agents ", "{\"name\":\"MightyBox\"}", &json) == 400 &&
+    strstr(json, "\"code\":\"bad_input\""), "own name");
   cJSON_free(json);
   expect(call_agents("POST", "/agents ", "{\"name\":\"claude CODE\"}", &json) == 409 &&
     strstr(json, "\"code\":\"name_taken\""), "a name that is taken");

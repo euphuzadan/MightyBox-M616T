@@ -161,9 +161,9 @@ enum backup_verdict backup_request_read(const char *text, size_t size, char pin[
 }
 
 const char *backup_problem(enum backup_verdict verdict) {
-  if (verdict == BACKUP_TOO_NEW) return "This backup needs a newer version of Freetvbox";
+  if (verdict == BACKUP_TOO_NEW) return "This backup needs a newer version of MightyBox";
   if (verdict == BACKUP_DAMAGED) return "This backup file is damaged. Nothing was changed";
-  return "That file is not a Freetvbox backup";
+  return "That file is not a compatible backup";
 }
 
 char *backup_settings_text(const cJSON *backup, const char *current) {

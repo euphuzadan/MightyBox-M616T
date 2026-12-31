@@ -20,10 +20,10 @@ enum box_control_answer box_control_restart(const struct restart_facts *facts) {
 }
 
 const char *box_control_restart_refusal(enum box_control_answer answer) {
-  if (answer == BOX_CONTROL_RECORDING) return "Freetvbox can't restart during a recording";
-  if (answer == BOX_CONTROL_SCANNING) return "Freetvbox can't restart during a channel scan";
+  if (answer == BOX_CONTROL_RECORDING) return "MightyBox can't restart during a recording";
+  if (answer == BOX_CONTROL_SCANNING) return "MightyBox can't restart during a channel scan";
   if (answer == BOX_CONTROL_RECORDING_SOON) {
-    return "Freetvbox can't restart just before a recording";
+    return "MightyBox can't restart just before a recording";
   }
   return NULL;
 }

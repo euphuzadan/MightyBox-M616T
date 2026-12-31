@@ -14,8 +14,20 @@ const read = (name) => fs.readFileSync(path.join(source, name), 'utf8')
 const rendererText = read('renderer/app.js')
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'freetvbox-ipc-'))
-process.env.FREETVBOX_HOME = path.join(home, 'state')
+const original = path.join(home, 'state')
+const originalLogs = path.join(original, 'logs')
+const login = path.join(original, 'boxes', '02-00-00-00-00-52', 'box.json')
+const saved = JSON.stringify({mac: '02:00:00:00:00:52', rootPassword: 'test-only'})
+fs.mkdirSync(path.dirname(login), {recursive: true})
+fs.writeFileSync(login, saved)
+fs.mkdirSync(originalLogs)
+// More than the run log's retention limit, so shared log rotation would delete files.
+const names = Array.from({length: 21}, (_, i) => `2026-01-01-0000${String(i).padStart(2, '0')}-app.log`)
+for (const name of names) fs.writeFileSync(path.join(originalLogs, name), name)
+process.env.FREETVBOX_FAKE_BOX = '1'
+process.env.FREETVBOX_HOME = original
 process.env.FREETVBOX_USER_DATA = path.join(home, 'user-data')
+const simulator = path.join(process.env.FREETVBOX_USER_DATA, 'simulator-state')
 fs.mkdirSync(process.env.FREETVBOX_USER_DATA)
 globalThis.APP_VERSION = '1.0.0'
 Object.defineProperty(process, 'versions', {value: {...process.versions, electron: '44.0.0'}})
@@ -93,6 +105,21 @@ after(() => {
 
 const NOT_FOR_THE_CONTROLLER = ['openLink', 'note']
 
+test('simulation isolates log rotation and installer credentials from the original state', async () => {
+  const {STATE_ROOT, knownBoxes} = await import('../../installer/src/state.js')
+  assert.equal(STATE_ROOT, simulator)
+  assert.deepEqual(await knownBoxes(), [])
+  const info = await bridge.appInfo()
+  assert.equal(info.fake, true)
+  const userHome = os.homedir()
+  const expected = process.platform !== 'win32' && simulator.startsWith(`${userHome}/`)
+    ? simulator.replace(userHome, '~') : simulator
+  assert.equal(info.folder, expected)
+  assert.deepEqual(fs.readdirSync(originalLogs).sort(), names)
+  for (const name of names) assert.equal(fs.readFileSync(path.join(originalLogs, name), 'utf8'), name)
+  assert.equal(fs.readFileSync(login, 'utf8'), saved)
+})
+
 test('every call of the window has a way through the preload to main.js', () => {
   const sent = [...new Set(callsIn(rendererText).map(({method}) => method))]
   assert.ok(sent.length > 20, `${sent.length} calls`)
@@ -125,7 +152,7 @@ test('a link name opens its page, and a note reaches the log', async () => {
   assert.equal(seen.opened.length, names.length)
   await bridge.note({screen: 'progress'})
   await bridge.note({action: 'choose', choice: 'keep'})
-  const folder = path.join(process.env.FREETVBOX_HOME, 'logs')
+  const folder = path.join(simulator, 'logs')
   const log = fs.readdirSync(folder).map((name) => fs.readFileSync(path.join(folder, name), 'utf8')).join('')
   assert.match(log, /screen progress/)
   assert.match(log, /chose choose keep/)

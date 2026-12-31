@@ -246,13 +246,13 @@ static void render_message(void) {
   const int typed = ui_keyboard_text()[0] != 0;
   show(message, !result_count);
   if (!typed && games_only) {
-    ui_web_text_set(message, "Type a game name. To type on a phone, open Remote in the Freetvbox "
+    ui_web_text_set(message, "Type a game name. To type on a phone, open Remote in the MightyBox "
       "web app {address}.");
     return;
   }
   if (!typed) {
     ui_web_text_set(message, "Type a name to find channels, programmes, recordings, games and "
-      "settings. To type on a phone, open Remote in the Freetvbox web app {address}.");
+      "settings. To type on a phone, open Remote in the MightyBox web app {address}.");
     return;
   }
   if (strcmp(shown_query, ui_keyboard_text())) ui_web_text_set(message, "");

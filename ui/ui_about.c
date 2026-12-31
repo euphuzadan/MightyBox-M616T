@@ -49,19 +49,19 @@ void ui_about_create(lv_obj_t *page, int top) {
 }
 
 void ui_about_set_version(const char *version) {
-  lv_label_set_text_fmt(version_label, "Version %s", version);
+  lv_label_set_text_fmt(version_label, "Version %s (RC3)", version);
 }
 
 static int build_product(lv_obj_t *page, int y) {
-  place_text(page, ui_fonts.section, COLOUR_TEXT_1, "Freetvbox", ABOUT_X, y);
+  place_text(page, ui_fonts.section, COLOUR_TEXT_1, "MightyBox", ABOUT_X, y);
   y = next_line(ui_fonts.section, y);
   version_label = place_text(page, ui_fonts.body, COLOUR_TEXT_2, "", ABOUT_X, y);
   y = next_line(ui_fonts.body, y) + BLOCK_GAP - LINE_GAP;
-  place_text(page, ui_fonts.body, COLOUR_TEXT_1, "By James Furey", ABOUT_X, y);
+  place_text(page, ui_fonts.body, COLOUR_TEXT_1, "Fork by @euphuzadan", ABOUT_X, y);
   y = next_line(ui_fonts.body, y);
-  place_text(page, ui_fonts.body, COLOUR_TEXT_2, "github.com/furey", ABOUT_X, y);
+  place_text(page, ui_fonts.body, COLOUR_TEXT_2, "Based on Freetvbox", ABOUT_X, y);
   y = next_line(ui_fonts.body, y);
-  place_text(page, ui_fonts.body, COLOUR_TEXT_2, "about.me/jamesfurey", ABOUT_X, y);
+  place_text(page, ui_fonts.body, COLOUR_TEXT_2, "by James Furey", ABOUT_X, y);
   return next_line(ui_fonts.body, y) - LINE_GAP;
 }
 
@@ -71,7 +71,7 @@ static int build_repo(lv_obj_t *page, int y) {
   const int text_x = lv_obj_get_x(box) + lv_obj_get_width(box) + QR_TEXT_GAP;
   const int text_height = next_line(ui_fonts.section, 0) + lv_font_get_line_height(ui_fonts.body);
   const int text_y = y + (box_height - text_height) / 2;
-  place_text(page, ui_fonts.section, COLOUR_TEXT_1, "Freetvbox on GitHub", text_x, text_y);
+  place_text(page, ui_fonts.section, COLOUR_TEXT_1, "Original project", text_x, text_y);
   place_text(page, ui_fonts.body, COLOUR_TEXT_2, "github.com/furey/freetvbox", text_x,
     next_line(ui_fonts.section, text_y));
   return y + box_height;

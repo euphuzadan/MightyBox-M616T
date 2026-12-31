@@ -56,15 +56,16 @@ void ui_update_create(lv_obj_t *screen) {
 void ui_update_prompt_show(void) {
   if (!ui_update_prompt_showing() || going_back) shown_at = lv_tick_get();
   going_back = 0;
-  show_prompt("Update ready", "Installing restarts Freetvbox.", install_buttons);
+  show_prompt("Update ready", "Installing restarts MightyBox.", install_buttons);
 }
 
 void ui_update_confirm_go_back(const char *version) {
   char title[64];
   snprintf(title, sizeof title, "Restore version %s?", version);
   going_back = 1;
-  show_prompt(title, "Restoring restarts Freetvbox. Recordings and settings stay.",
-    go_back_buttons);
+  show_prompt(title, ui_settings_updates()->preview
+    ? "Restoring restarts MightyBox. Recovery is unverified for this preview. Check your backup first."
+    : "Restoring restarts MightyBox. Recordings and settings stay.", go_back_buttons);
 }
 
 int ui_update_prompt_holds_keys(void) {
@@ -100,11 +101,11 @@ enum ui_update_answer ui_update_prompt_handle_key(enum ui_key key) {
 }
 
 void ui_updating_show(void) {
-  show_page("Updating Freetvbox. Don't switch off or unplug the box.");
+  show_page("Updating MightyBox. Don't switch off or unplug the box.");
 }
 
 void ui_restarting_show(void) {
-  show_page("Restarting Freetvbox. This takes about a minute.");
+  show_page("Restarting MightyBox. This takes about a minute.");
 }
 
 void ui_updating_hide(void) {

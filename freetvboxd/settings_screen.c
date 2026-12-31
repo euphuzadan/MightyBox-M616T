@@ -5,6 +5,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "ui.h"
+#include "adjust.h"
 #include "ui_kids.h"
 #include "bluetooth.h"
 #include "channel_scan.h"
@@ -16,6 +17,7 @@
 #include "game_art_pack.h"
 #include "game_files.h"
 #include "imagery.h"
+#include "mighty_preview.h"
 #include "network.h"
 #include "player.h"
 #include "remote.h"
@@ -198,7 +200,7 @@ void settings_screen_start(void) {
     settings_set_play_next_episode, settings_set_radio_move, settings_set_radio_dim,
     settings_set_radio_black, settings_set_radio_menu,
     bluetooth_search_game_pads, bluetooth_pair_game_pad, bluetooth_cancel_game_pad_search,
-    bluetooth_forget_game_pad, settings_set_game_tips_seen,
+    bluetooth_forget_game_pad, bluetooth_select_pad, settings_set_game_tips_seen,
     settings_set_game_choices, settings_set_playing_game, settings_set_games_free_play,
     set_button_choice, set_pin_hours, set_unlock_minutes, settings_set_keep_deleted,
     add_button, remove_button,
@@ -222,6 +224,7 @@ void settings_screen_start(void) {
   ui_set_address_handlers(&(struct ui_address_handlers){fixed_address_try,
     fixed_address_use_automatic, fixed_address_answer});
   ui_set_picture_rate_handler(display_output_try_rate);
+  ui_set_adjust_handler(adjust_picture_supported() ? adjust_picture : NULL);
   ui_set_four_three_handler(set_four_three);
   ui_set_tuner_sharing_handler(settings_set_share_tuners);
   ui_set_tuner_sharing(settings_share_tuners());
@@ -369,13 +372,19 @@ static void fill_game_values(int *values) {
   values[SETTING_GAME_BACKDROP] = settings_game_backdrop();
 }
 
+static int preview_build(void) {
+  struct update_status status;
+  updates_copy(&status);
+  return mighty_preview(status.current);
+}
+
 static void fill_power_values(int *values) {
   values[SETTING_STANDBY_AFTER] = settings_standby_after_minutes();
   values[SETTING_FOLLOW_TV] = settings_follow_tv();
   values[SETTING_TV_CONTROL] = settings_tv_control();
   values[SETTING_TV_REMOTE] = settings_tv_remote();
   values[SETTING_VOICE_SEARCH] = settings_voice_search();
-  values[SETTING_AUTO_UPDATE] = settings_auto_update();
+  values[SETTING_AUTO_UPDATE] = !preview_build() && settings_auto_update();
 }
 
 static void fill_subtitle_values(int *values) {
@@ -834,7 +843,7 @@ static void show_computers(void) {
     if (found[i].address[0] && date[0]) {
       snprintf(shown[i].detail, sizeof shown[i].detail, "%s \xc2\xb7 Paired %s",
         found[i].address, date);
-    } else snprintf(shown[i].detail, sizeof shown[i].detail, "Paired when Freetvbox was installed");
+    } else snprintf(shown[i].detail, sizeof shown[i].detail, "Paired when MightyBox was installed");
   }
   ui_set_computers(shown, kept);
 }
@@ -910,6 +919,7 @@ static void apply_away(void) {
 }
 
 static void set_auto_update(int enabled) {
+  if (preview_build()) return;
   settings_set_auto_update(enabled);
   updates_wake();
 }
@@ -929,13 +939,15 @@ static void revert_update(void) {
 static void apply_updates(void) {
   struct update_status status;
   updates_copy(&status);
-  const int automatic = settings_auto_update();
+  const int preview = mighty_preview(status.current);
+  const int automatic = !preview && settings_auto_update();
   if (updates_shown && status.generation == updates_shown_generation &&
     automatic == updates_shown_automatic) return;
   updates_shown = 1;
   updates_shown_generation = status.generation;
   updates_shown_automatic = automatic;
   struct ui_updates shown = {0};
+  shown.preview = preview;
   shown.automatic = automatic;
   shown.install_requested = status.install_requested;
   shown.waiting_for_recording = status.waiting == UPDATE_WAIT_RECORDING ||

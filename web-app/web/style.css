@@ -2483,7 +2483,7 @@ summary:focus-visible,
   position: relative;
   display: flex;
   align-items: flex-start;
-  font-size: clamp(44px, 15vw, 84px);
+  font-size: min(15vw, 45vh, 84px);
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -2500,23 +2500,21 @@ summary:focus-visible,
 .intro-segment {
   position: relative;
   display: block;
+  color: #61acff;
 }
 
-.intro-segment.is-free {
-  color: var(--blue);
+.intro-segment.is-cyan .intro-chip {
+  color: #54e5ee;
 }
 
-.intro-segment.is-tv {
-  color: var(--orange);
-}
-
-.intro-segment.is-box {
-  color: var(--yellow);
+.intro-segment.is-amber {
+  color: #ffb247;
 }
 
 .intro-clip {
   display: block;
-  overflow: hidden;
+  /* Only mask the rising letters at the bottom. The y and x overhang to the right. */
+  clip-path: inset(-0.1em -0.08em 0);
 }
 
 .intro-letters {
@@ -2595,7 +2593,7 @@ summary:focus-visible,
 
 @keyframes intro-rise {
   0% {
-    transform: translateY(110%);
+    transform: translateY(120%);
     animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
   }
 
@@ -2737,6 +2735,11 @@ summary:focus-visible,
 .empty .scan-progress {
   max-width: 20rem;
   margin: var(--space-4) auto var(--space-2);
+}
+
+/* Reordering favourites should leave the current scroll position alone. */
+.on-now-list {
+  overflow-anchor: none;
 }
 
 .on-now-row {
@@ -2913,9 +2916,11 @@ summary:focus-visible,
   }
 
   .rail-brand {
-    display: flex;
-    gap: 3px;
-    margin-bottom: 36px;
+    display: block;
+    width: 36px;
+    height: 36px;
+    background: url('/favicon.svg') center / contain no-repeat;
+    margin: -15px 0 21px;
   }
 
   .tabs a.rail-only {
@@ -2924,21 +2929,6 @@ summary:focus-visible,
 
   .tabs a.phone-only {
     display: none;
-  }
-
-  .rail-brand span {
-    width: 8px;
-    height: 6px;
-    border-radius: 1px;
-    background: var(--blue);
-  }
-
-  .rail-brand span:nth-child(2) {
-    background: var(--orange);
-  }
-
-  .rail-brand span:nth-child(3) {
-    background: var(--yellow);
   }
 
   .tabs a {
@@ -4687,25 +4677,17 @@ body[data-pad-mode="gamepad"] .gamepad-toggle {
   }
 }
 
-.page-brand {
+#view-remote .view-heading {
   display: flex;
-  gap: 3px;
-  margin-bottom: 8px;
+  align-items: center;
+  gap: 8px;
 }
 
-.page-brand span {
-  width: 7px;
-  height: 5px;
-  border-radius: 1px;
-  background: var(--blue);
-}
-
-.page-brand span:nth-child(2) {
-  background: var(--orange);
-}
-
-.page-brand span:nth-child(3) {
-  background: var(--yellow);
+.page-brand {
+  display: block;
+  width: 34px;
+  height: 34px;
+  background: url('/favicon.svg') center / contain no-repeat;
 }
 
 @media (min-width: 1024px) {

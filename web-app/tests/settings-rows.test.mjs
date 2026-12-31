@@ -31,6 +31,36 @@ const tvOnlyNames = () => namesOf('tv_only_names')
 
 const rows = SETTING_SECTIONS.flatMap(({rows: sectionRows}) => sectionRows)
 
+test('the preview keeps the saved menu title value and marks automatic updates unavailable', () => {
+  const menu = rows.find(({name}) => name === 'menu_title')
+  assert.equal(valueText(menu, 'freetvbox'), 'MightyBox')
+  const updates = rows.find(({name}) => name === 'auto_update')
+  assert.equal(updates.label, 'Automatic updates')
+  assert.equal(updates.disabled, true)
+  assert.match(updates.note, /Unavailable in the MightyBox source preview/)
+})
+
+test('restart and rollback identify MightyBox and warn about unverified recovery', async (t) => {
+  const {wireSettings} = await import('../web/settings.js')
+  const {confirmRestore} = await import('../web/stores/settings.js')
+  const nodes = {restart: new EventTarget(), confirm: new EventTarget()}
+  nodes.confirm.showModal = () => { nodes.confirm.open = true }
+  globalThis.document = {addEventListener: () => {}, getElementById: (id) => (nodes[id] ??= {})}
+  t.after(() => { delete globalThis.document })
+  wireSettings()
+  nodes.restart.dispatchEvent(new Event('click'))
+  assert.equal(nodes.confirm.open, true)
+  assert.equal(nodes['confirm-title'].textContent, 'Restart MightyBox?')
+  nodes.confirm.open = false
+  nodes.confirm.dispatchEvent(new Event('close'))
+  confirmRestore({previous: '1.0.15-mighty'})
+  assert.equal(nodes.confirm.open, true)
+  assert.equal(nodes['confirm-title'].textContent, 'Restore version 1.0.15-mighty?')
+  assert.equal(nodes['confirm-body'].textContent,
+    'Rollback restarts MightyBox. Recovery has not been verified for this preview. ' +
+    'Back up your recordings and settings first.')
+})
+
 test('every Settings row names a setting the box knows', () => {
   const fields = serverFields()
   const known = new Set([...fields.keys(), ...tvOnlyNames()])

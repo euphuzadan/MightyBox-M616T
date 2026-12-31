@@ -41,8 +41,8 @@ export const parseBackup = (text) => {
   if (!isObject(backup) || backup.format !== BACKUP_FORMAT) throw notABackup()
   if (!whole(backup.version, 1, 1e9)) throw damaged()
   if (backup.version > BACKUP_VERSION) {
-    throw withAdvice(new Error('This backup needs a newer version of Freetvbox.'),
-      'Run the newest Freetvbox installer.')
+    throw withAdvice(new Error('This backup needs a newer version of MightyBox.'),
+      'Keep the original file. This preview cannot restore a newer format.')
   }
   if (repeatsAKey(text) || !goodBackup(backup)) throw damaged()
   return backup
@@ -147,7 +147,7 @@ const restoreOn = async ({shell, client, backup, now}) => {
     settings: true,
     notes: [
       'The settings are used after the next restart.',
-      switchedOff.length && `Series recordings that are paused, because Freetvbox did not write ` +
+      switchedOff.length && `Series recordings that are paused, because the box did not write ` +
         `their title pattern: ${switchedOff.join(', ')}.`,
       ...missingLines(missing).map((line) => `Not restored. ${line}`),
     ].filter(Boolean),
@@ -175,7 +175,7 @@ const parsed = (text) => {
   }
 }
 
-const notABackup = () => withAdvice(new Error('That file is not a Freetvbox backup.'),
+const notABackup = () => withAdvice(new Error('That file is not a compatible backup.'),
   'Choose a file whose name starts with freetvbox-backup.')
 
 const isAFolder = () => withAdvice(new Error('That is a folder, not a backup file.'),

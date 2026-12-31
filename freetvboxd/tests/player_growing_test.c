@@ -33,6 +33,9 @@ static void test_a_file_that_stands_still_and_then_closes(void);
 static void test_keys_while_it_waits(void);
 static void test_opens_again_with_another_library(void);
 static void test_opens_the_last_part_with_another_library(void);
+static void test_resume_after_close_with_another_library(void);
+static void test_pause_before_reopening_with_another_library(void);
+static void test_stop_before_reopening_with_another_library(void);
 static void test_left_after_the_real_end(void);
 static void test_a_finished_recording_opens_once(void);
 static void begin(struct pretend_growth growth, const char *path, unsigned start_ms);
@@ -56,6 +59,9 @@ int main(void) {
   run(test_keys_while_it_waits, "keys in the wait");
   run(test_opens_again_with_another_library, "another library");
   run(test_opens_the_last_part_with_another_library, "the last part, another library");
+  run(test_resume_after_close_with_another_library, "resume after close, another library");
+  run(test_pause_before_reopening_with_another_library, "pause before reopening, another library");
+  run(test_stop_before_reopening_with_another_library, "stop before reopening, another library");
   run(test_left_after_the_real_end, "Left after the end");
   run(test_a_finished_recording_opens_once, "a finished recording");
   if (failures) return 1;
@@ -202,7 +208,10 @@ static void test_opens_again_with_another_library(void) {
   begin((struct pretend_growth){60 * SECOND, SECOND, 0, 0, 1}, GROWING, 0);
   pass(55 * SECOND);
   expect(look().truth.opens == 1, "it plays the first part");
-  const struct sight late = pass(120 * SECOND);
+  const struct sight resumed = pass(10 * SECOND);
+  expect(plays(&resumed) && resumed.truth.opens == 2 && resumed.truth.place_ms > 60 * SECOND,
+    "a zero position reported at the old end does not restart playback at the beginning");
+  const struct sight late = pass(110 * SECOND);
   expect(late.truth.place_ms > 160 * SECOND, "it goes on past the first length");
   expect(late.truth.opens >= 2 && late.truth.opens <= 4, "with few openings");
 }
@@ -212,6 +221,59 @@ static void test_opens_the_last_part_with_another_library(void) {
   const struct sight end = pass(60 * SECOND);
   expect(ended_at(&end, 30 * SECOND), "the last seconds play too");
   expect(end.truth.opens == 2, "with one more opening");
+}
+
+static void test_resume_after_close_with_another_library(void) {
+  begin((struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 11 * SECOND, 1}, GROWING, 0);
+  const struct sight before = pass(4 * SECOND);
+  player_set_paused(1);
+  const struct sight paused = pass(30 * SECOND);
+  expect(paused.view.state == UI_PLAYER_PAUSED && paused.truth.opens == 1,
+    "the recorder finishing does not resume or reopen a paused recording");
+  expect(llabs(paused.truth.place_ms - before.truth.place_ms) < SECOND, "the pause holds its place");
+  player_set_paused(0);
+  const struct sight tail = pass(20 * SECOND);
+  expect(plays(&tail) && tail.truth.opens == 2 && tail.truth.place_ms > 20 * SECOND,
+    "resuming plays into the final part rather than starting over");
+  expect(tail.view.request == before.view.request && tail.view.ended_request != before.view.request,
+    "the first end does not finish the playback request");
+  const struct sight end = pass(15 * SECOND);
+  expect(ended_at(&end, 30 * SECOND) && end.truth.opens == 2,
+    "the recording ends once at its final length");
+}
+
+static void test_pause_before_reopening_with_another_library(void) {
+  begin((struct pretend_growth){8 * SECOND, SECOND, 24 * SECOND, 25 * SECOND, 1}, GROWING, 0);
+  const struct sight waiting = pass(10 * SECOND);
+  expect(waiting.truth.over && waiting.truth.opens == 1 && waiting.view.state == UI_PLAYER_PLAYING,
+    "Pause is pressed at the old end while the player waits for more data");
+  player_set_paused(1);
+  const struct sight growing = pass(8 * SECOND);
+  expect(growing.view.state == UI_PLAYER_PAUSED && growing.truth.opens == 1,
+    "enough new data to reopen does not override Pause");
+  const struct sight closed = pass(16 * SECOND);
+  expect(closed.view.state == UI_PLAYER_PAUSED && closed.truth.opens == 1 &&
+    closed.view.ended_request != waiting.view.request,
+    "closing the recording does not finish or reopen the paused request");
+  player_set_paused(0);
+  const struct sight resumed = pass(4 * SECOND);
+  expect(plays(&resumed) && resumed.view.request == waiting.view.request && resumed.truth.opens == 2 &&
+    resumed.truth.place_ms > 8 * SECOND && resumed.truth.place_ms < 16 * SECOND,
+    "Play opens the remaining part at the old end");
+  const struct sight end = pass(30 * SECOND);
+  expect(ended_at(&end, 32 * SECOND) && end.truth.opens == 2,
+    "the remainder plays through the final picture without reopening again");
+}
+
+static void test_stop_before_reopening_with_another_library(void) {
+  begin((struct pretend_growth){8 * SECOND, SECOND, 0, 0, 1}, GROWING, 0);
+  const struct sight waiting = pass(10 * SECOND);
+  expect(waiting.truth.over && waiting.truth.opens == 1 && waiting.view.state == UI_PLAYER_PLAYING,
+    "the first part ended before enough new data arrived to reopen");
+  player_stop();
+  const struct sight stopped = pass(30 * SECOND);
+  expect(stopped.view.state == UI_PLAYER_IDLE && !stopped.truth.sources && stopped.truth.opens == 1,
+    "new recording data cannot reopen playback after Stop");
 }
 
 static void test_left_after_the_real_end(void) {

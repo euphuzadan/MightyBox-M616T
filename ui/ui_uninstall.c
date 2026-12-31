@@ -138,12 +138,12 @@ static void show(void) {
 static void show_stage(void) {
   switch (facts.stage) {
     case UI_UNINSTALL_READING:
-      fill("", "Uninstall Freetvbox", "Checking the box.", "", VIEW_WAIT);
+      fill("", "Uninstall MightyBox", "Checking the box.", "", VIEW_WAIT);
       break;
     case UI_UNINSTALL_NEEDS_COMPUTER:
       fill("", "Uninstall from a computer",
-        "This box needs the Freetvbox installer on a computer to uninstall. The steps are at "
-        "`furey.github.io/freetvbox/uninstall`.", "", VIEW_FACT);
+        "Use a computer and the recovery instructions saved with this `MightyBox` build. "
+        "If you don't have them, stop here.", "", VIEW_FACT);
       break;
     case UI_UNINSTALL_BLOCKED:
       fill("", "Can't uninstall now", facts.message, "", VIEW_FACT);
@@ -152,23 +152,23 @@ static void show_stage(void) {
       show_question();
       break;
     case UI_UNINSTALL_REQUESTING:
-      fill("", "Uninstalling Freetvbox", "Getting the box ready. Don't unplug the box.", "",
+      fill("", "Uninstalling MightyBox", "Getting the box ready. Don't unplug the box.", "",
         VIEW_WAIT);
       break;
     case UI_UNINSTALL_REFUSED: {
       char body[BODY_TEXT];
-      snprintf(body, sizeof body, "%s Freetvbox stays installed.", facts.message);
+      snprintf(body, sizeof body, "%s MightyBox stays installed.", facts.message);
       fill("", "Uninstall didn't start", body, "", VIEW_FACT);
       break;
     }
     case UI_UNINSTALL_RESTARTING:
-      fill("", "Uninstalling Freetvbox",
+      fill("", "Uninstalling MightyBox",
         "The box restarts now. The uninstall takes about 5 minutes. Don't unplug the box. The "
         "Fetch software starts when this is done.", "", VIEW_WAIT);
       break;
     case UI_UNINSTALL_CANCELLED_NOTE: {
       char body[BODY_TEXT];
-      snprintf(body, sizeof body, "%s Freetvbox stays installed.", facts.message);
+      snprintf(body, sizeof body, "%s MightyBox stays installed.", facts.message);
       fill("", "Uninstall didn't start", body, "", VIEW_FACT);
       break;
     }
@@ -198,7 +198,7 @@ static void show_question(void) {
   }
   if (page == 2) {
     snprintf(body, sizeof body, "%ld Fetch recording%s go%s back to the Fetch software%s. The "
-      "Fetch software starts instead of Freetvbox. It may not work: it needs a Fetch "
+      "Fetch software starts instead of MightyBox. It may not work: it needs a Fetch "
       "subscription, and a box that Fetch or an internet provider cancelled may stay cancelled.",
       facts.fetch_recordings, facts.fetch_recordings == 1 ? "" : "s",
       facts.fetch_recordings == 1 ? "es" : "",
@@ -207,9 +207,9 @@ static void show_question(void) {
     return;
   }
   if (page == 3 && keep) {
-    fill(step, "Reinstall to bring them back", "A reinstall from a computer brings back the kept "
-      "recordings and settings. The steps are at `github.com/furey/freetvbox`. The uninstall takes "
-      "about 5 minutes and restarts the box twice.", "", VIEW_QUESTION);
+    fill(step, "Check your backup first", "Recovery is unverified for this MightyBox preview. "
+      "Keep a separate backup of your recordings and settings. If you don't have one, "
+      "cancel now. The uninstall restarts the box twice.", "", VIEW_QUESTION);
     return;
   }
   if (page == 3) {
@@ -225,7 +225,7 @@ static void show_question(void) {
 static void show_coming_back(void) {
   char step[16];
   snprintf(step, sizeof step, "1 of %d", PAGE_COUNT);
-  fill(step, "Keep your recordings and settings?", "Keep them if you may use Freetvbox again.",
+  fill(step, "Keep your recordings and settings?", "Keep them if you may use MightyBox again.",
     "", VIEW_ANSWER);
 }
 
@@ -239,7 +239,7 @@ static void final_delete(char *title, size_t title_size, char *body, size_t body
   }
   char recordings[120] = "";
   if (facts.freetvbox_recordings) {
-    snprintf(recordings, sizeof recordings, "%ld Freetvbox recording%s (%.1fGB), ",
+    snprintf(recordings, sizeof recordings, "%ld MightyBox recording%s (%.1fGB), ",
       facts.freetvbox_recordings, facts.freetvbox_recordings == 1 ? "" : "s",
       facts.freetvbox_bytes / BYTES_PER_GB);
   }
@@ -247,14 +247,14 @@ static void final_delete(char *title, size_t title_size, char *body, size_t body
   if (facts.kept_recordings) {
     snprintf(kept, sizeof kept, "%ld kept by an earlier uninstall, ", facts.kept_recordings);
   }
-  snprintf(body, body_size, "This deletes %s%sand your settings. Deleted files can't be brought "
-    "back. The uninstall takes about 5 minutes and restarts the box twice.", recordings, kept);
+  snprintf(body, body_size, "This deletes %s%syour settings, added games, local and network game saves "
+    "and previously kept data. This cannot be undone. The box restarts twice.", recordings, kept);
 }
 
 static void show_kept(char *body, size_t size) {
   char recordings[160] = "Your settings stay";
   if (facts.freetvbox_recordings) {
-    snprintf(recordings, sizeof recordings, "%ld Freetvbox recording%s (%.1fGB) and your "
+    snprintf(recordings, sizeof recordings, "%ld MightyBox recording%s (%.1fGB) and your "
       "settings stay", facts.freetvbox_recordings, facts.freetvbox_recordings == 1 ? "" : "s",
       facts.freetvbox_bytes / BYTES_PER_GB);
   }
@@ -272,7 +272,8 @@ static void show_deleted(char *body, size_t size) {
       "uninstall.", facts.kept_recordings, facts.kept_recordings == 1 ? "" : "s");
   }
   snprintf(body, size, "This deletes %s, settings, favourites, the Watchlist, paired phones, "
-    "developer keys and saved Wi-Fi details.%s", recordings, kept);
+    "developer keys, saved Wi-Fi details, added games, local and network game saves and "
+    "previously kept data.%s", recordings, kept);
 }
 
 static void show_code(void) {
@@ -419,10 +420,10 @@ static void style_buttons(void) {
 
 static void recordings_text(char *out, size_t size) {
   if (!facts.freetvbox_recordings) {
-    snprintf(out, size, "Freetvbox");
+    snprintf(out, size, "MightyBox");
     return;
   }
-  snprintf(out, size, "Freetvbox, its %ld recording%s (%.1fGB)", facts.freetvbox_recordings,
+  snprintf(out, size, "MightyBox, its %ld recording%s (%.1fGB)", facts.freetvbox_recordings,
     facts.freetvbox_recordings == 1 ? "" : "s", facts.freetvbox_bytes / BYTES_PER_GB);
 }
 

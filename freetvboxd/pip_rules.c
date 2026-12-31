@@ -11,18 +11,27 @@ int pip_corner_or_default(int corner) {
 
 struct pip_rect pip_window_rect(int corner, int display_width, int display_height) {
   const int chosen = pip_corner_or_default(corner);
-  const int design_x = on_left(chosen) ? PIP_WINDOW_NEAR : PIP_WINDOW_FAR_X;
-  const int design_y = on_bottom(chosen) ? PIP_WINDOW_FAR_Y : PIP_WINDOW_NEAR;
+  const int small = pip_needs_separate_windows(display_width);
+  const int width = small ? PIP_SMALL_WIDTH : PIP_WINDOW_WIDTH;
+  const int height = small ? PIP_SMALL_HEIGHT : PIP_WINDOW_HEIGHT;
+  const int far_x = PIP_DESIGN_WIDTH - PIP_WINDOW_NEAR - width;
+  const int far_y = PIP_DESIGN_HEIGHT - PIP_WINDOW_NEAR - height;
+  const int design_x = on_left(chosen) ? PIP_WINDOW_NEAR : far_x;
+  const int design_y = on_bottom(chosen) ? far_y : PIP_WINDOW_NEAR;
   return (struct pip_rect){
     scaled(design_x, display_width, PIP_DESIGN_WIDTH),
     scaled(design_y, display_height, PIP_DESIGN_HEIGHT),
-    scaled(PIP_WINDOW_WIDTH, display_width, PIP_DESIGN_WIDTH),
-    scaled(PIP_WINDOW_HEIGHT, display_height, PIP_DESIGN_HEIGHT),
+    scaled(width, display_width, PIP_DESIGN_WIDTH),
+    scaled(height, display_height, PIP_DESIGN_HEIGHT),
   };
 }
 
 struct pip_rect pip_full_rect(int display_width, int display_height) {
   return (struct pip_rect){0, 0, display_width, display_height};
+}
+
+int pip_needs_separate_windows(int display_width) {
+  return display_width > PIP_HD_WIDTH;
 }
 
 struct pip_size pip_decode_size(const char *video_type) {

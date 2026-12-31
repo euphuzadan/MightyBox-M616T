@@ -5,6 +5,8 @@ description: Go from PhoenixDVR to Freetvbox on a Fetch Mighty, keep your record
 
 # Move from PhoenixDVR
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 [PhoenixDVR](https://github.com/smd81734/PhoenixDVR) is another free project that turns a Fetch Mighty into a TV recorder. It runs from a USB stick, so to move to Freetvbox you take the stick out and do the normal install.
 
 > [!IMPORTANT]<br>
@@ -109,4 +111,4 @@ To go all the way back to the Fetch software, [uninstall Freetvbox](/uninstall) 
 | Change between the two with the stick                               | Not tested                                               |
 | Download recordings from the PhoenixDVR page on port 9981           | Not tested                                               |
 
-These steps are for PhoenixDVR build 50, from December 2026. If you try the move, please say how it went in [Discussions](https://github.com/furey/freetvbox/discussions), even if it all just worked.
+These steps describe PhoenixDVR build 50 from December 2026. MightyBox migration has not been verified.

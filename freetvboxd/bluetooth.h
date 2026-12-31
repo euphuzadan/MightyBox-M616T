@@ -12,6 +12,8 @@ void bluetooth_set_message_handler(bluetooth_message_fn handler);
 int bluetooth_queue_key(const char *message);
 int bluetooth_note_pad_buttons(const char *message);
 uint32_t bluetooth_pad_buttons(void);
+uint32_t bluetooth_second_buttons(void);
+void bluetooth_select_pad(int second, struct ui_game_pad *out);
 void bluetooth_pair(void);
 void bluetooth_cancel_pairing(void);
 void bluetooth_forget(void);

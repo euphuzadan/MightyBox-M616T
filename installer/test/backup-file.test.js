@@ -51,15 +51,15 @@ test('a good backup is read from its file', async () => {
   assert.deepEqual(await readBackupFile(file),
     {name: 'freetvbox-backup-2026-12-21.json', backup: goodBackup()})
   await fs.writeFile(file, 'x'.repeat(BACKUP_BYTES_LIMIT + 1))
-  await assert.rejects(readBackupFile(file), /not a Freetvbox backup/)
+  await assert.rejects(readBackupFile(file), /not a compatible backup/)
   await fs.writeFile(file, Buffer.from([0x7b, 0xff, 0x7d]))
-  await assert.rejects(readBackupFile(file), /not a Freetvbox backup/)
+  await assert.rejects(readBackupFile(file), /not a compatible backup/)
   await fs.rm(folder, {recursive: true})
 })
 
 test('a damaged or hostile file is refused, the same as on the box', () => {
   for (const [name, text] of Object.entries(NOT_BACKUPS)) {
-    assert.throws(() => parseBackup(text), /not a Freetvbox backup|file is damaged/, name)
+    assert.throws(() => parseBackup(text), /not a compatible backup|file is damaged/, name)
   }
   for (const [name, text] of Object.entries(DAMAGED_BACKUPS)) {
     assert.throws(() => parseBackup(text), /This backup file is damaged/, name)

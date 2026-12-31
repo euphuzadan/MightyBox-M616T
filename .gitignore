@@ -40,3 +40,29 @@ docs/public/social/
 installer/receiver/receive-files
 recorder/freetvbox-recorder
 library-check/library-check
+
+# Local configuration and appliance exports
+relay-routes.conf
+*.pem
+*.key
+*.pfx
+*.p12
+.env
+.env.*
+*.local
+settings.conf
+wifi.conf
+storage.conf
+.storage-*
+box-root.json
+tools.env
+**/var/lib/mighty-games/
+**/games/network-saves/
+*.password
+*.log
+/private/
+/backups/
+/vendor-harvest/
+
+# Private cheat data
+/ui/catalog109.local.h

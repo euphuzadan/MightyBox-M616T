@@ -6,7 +6,7 @@ import {waitText} from './pin-ask.js'
 import {setSettingsSummary} from './settings.js'
 
 const LARGEST_FILE = 256 * 1024
-const NOT_A_BACKUP = 'That file is not a Freetvbox backup.'
+const NOT_A_BACKUP = 'That file is not a compatible backup.'
 const AFTER_DOWNLOAD_MS = 2000
 const MINUTE = 60
 const RESTORE_MS = 5 * MINUTE * 1000
@@ -56,8 +56,8 @@ const sendRestore = ({text, pin}) => apiText('POST', 'backup/restore',
 export const restoredText = ({restarting}) => `Backup restored. ${restartText(restarting)}`
 
 export const restartText = (restarting) => restarting
-  ? 'Freetvbox is restarting.'
-  : 'Restart Freetvbox to use it.'
+  ? 'MightyBox is restarting.'
+  : 'Restart MightyBox to use it.'
 
 export const seriesChanges = ({series_left_out: leftOut = [],
   series_switched_off: switchedOff = [], series_kept: kept = []}) => [

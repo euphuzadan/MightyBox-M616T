@@ -41,7 +41,7 @@ const openUntil = async ({userData, env, text, args = []}) => {
   }
 }
 
-const logsOf = (userData) => path.join(path.dirname(userData), 'state', 'logs')
+const logsOf = (userData) => path.join(userData, 'simulator-state', 'logs')
 
 const readLog = async (userData) => {
   const names = await fs.readdir(logsOf(userData)).catch(() => [])

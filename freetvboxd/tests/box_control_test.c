@@ -36,11 +36,11 @@ int main(void) {
 static void test_restart(void) {
   expect_restart((struct restart_facts){0, 0, 0}, BOX_CONTROL_OK, "");
   expect_restart((struct restart_facts){1, 1, 1}, BOX_CONTROL_RECORDING,
-    "Freetvbox can't restart during a recording");
+    "MightyBox can't restart during a recording");
   expect_restart((struct restart_facts){0, 1, 0}, BOX_CONTROL_RECORDING_SOON,
-    "Freetvbox can't restart just before a recording");
+    "MightyBox can't restart just before a recording");
   expect_restart((struct restart_facts){0, 0, 1}, BOX_CONTROL_SCANNING,
-    "Freetvbox can't restart during a channel scan");
+    "MightyBox can't restart during a channel scan");
 }
 
 static void expect_restart(struct restart_facts facts, enum box_control_answer answer,

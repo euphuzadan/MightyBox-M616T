@@ -8,11 +8,7 @@ full_stamp=build/health/preflight-passed
 quick_stamp=build/health/preflight-quick-passed
 stop_grace_seconds=10
 checks=
-build_mac_inputs="third-party vendor-harvest alpine/alpine-rootfs.tar.gz boot-hook/hook.so
-  installer/payload reference"
 shared_files='./ui/embed-fonts.sh && ./ui/embed-game-art.sh && ./ui/host/build-lvgl.sh'
-build_mac=${FTB_REMOTE:-$HOME/.local/bin/ftb-remote}
-[ -x "$build_mac" ] && [ -z "${FREETVBOX_LOCAL_ONLY:-}" ] || build_mac=
 
 main() {
   local tier stamp key commit started clean_at_start=yes
@@ -27,9 +23,9 @@ main() {
   rm -rf $logs
   mkdir -p $status
   trap stop_and_exit INT TERM
-  echo "Preflight, $tier tier, $(place_name)"
-  [ -z "$build_mac" ] || run_serial build-mac prepare_build_mac
-  run_serial prepare in_checkout sh -c "$shared_files"
+  # The preview must never sync the checkout or private inputs to a build host.
+  echo "Preflight, $tier tier, local checkout"
+  run_serial prepare sh -c "$shared_files"
   set -m
   "${tier}_checks"
   set +m
@@ -82,41 +78,6 @@ start_shell_tests() {
   done
 }
 
-place_name() {
-  [ -n "$build_mac" ] && echo "on the build Mac" || echo "on this Mac"
-}
-
-prepare_build_mac() {
-  FTB_SUFFIX=-preflight FTB_INPUTS="$build_mac_inputs" FTB_NO_COPY_BACK=1 \
-    "$build_mac" "$PWD" "sh tools/health/build-mac.sh ready"
-}
-
-in_checkout() {
-  if [ -n "$build_mac" ]; then
-    FTB_SUFFIX=-preflight FTB_NO_SYNC=1 FTB_NO_COPY_BACK=1 \
-      "$build_mac" "$PWD" "$(remote_command "$@")"
-  else
-    "$@"
-  fi
-}
-
-remote_command() {
-  local word
-  printf 'mkdir -p build/health && ps -o pgid= -p $$ >> build/health/build-mac-groups &&'
-  printf ' BUILDX_NO_DEFAULT_ATTESTATIONS=1'
-  for word in "$@"; do printf ' %s' "$(printf '%s' "$word" | sed 's/[^A-Za-z0-9_./=-]/\\&/g')"; done
-}
-
-stop_build_mac() {
-  [ -z "$build_mac" ] || FTB_SUFFIX=-preflight FTB_NO_SYNC=1 FTB_NO_COPY_BACK=1 \
-    "$build_mac" "$PWD" "sh tools/health/build-mac.sh stop" || :
-}
-
-fetch_build_mac_results() {
-  [ -z "$build_mac" ] || FTB_SUFFIX=-preflight FTB_NO_SYNC=1 FTB_BACK_SKIP="host host-1080" \
-    "$build_mac" "$PWD" true || :
-}
-
 run_serial() {
   local name=$1
   shift
@@ -129,7 +90,7 @@ start() {
   local name=$1
   shift
   checks="$checks $name"
-  run_check "$name" in_checkout "$@" &
+  run_check "$name" "$@" &
   echo $! > $status/$name.group
 }
 
@@ -143,7 +104,7 @@ start_in_order() {
 run_in_order() {
   local name
   for name in "$@"; do
-    run_check "$name" in_checkout ./$(build_script_of "$name")
+    run_check "$name" "./$(build_script_of "$name")"
     passed "$name" || return 0
   done
 }
@@ -205,13 +166,11 @@ result_of() {
 
 stop_checks() {
   local groups
+  # Other jobs may mount this checkout. Only stop our own process groups.
   groups=$(running_groups)
   signal_groups TERM $groups
-  kill_containers
-  stop_build_mac
   wait_until_gone $groups
   signal_groups KILL $groups
-  kill_containers
   wait 2>/dev/null || :
 }
 
@@ -229,12 +188,6 @@ signal_groups() {
     kill -"$signal" -- "-$group" 2>/dev/null || :
     kill -CONT -- "-$group" 2>/dev/null || :
   done
-}
-
-kill_containers() {
-  local containers
-  containers=$(docker ps -q --filter "volume=$PWD" 2>/dev/null || :)
-  [ -z "$containers" ] || docker kill $containers > /dev/null 2>&1 || :
 }
 
 wait_until_gone() {
@@ -265,7 +218,6 @@ stop_and_exit() {
 report_failure() {
   local name
   name=$(first_failure)
-  fetch_build_mac_results
   print_table
   echo "== Last lines of $logs/$name.log"
   tail -n 30 $logs/$name.log

@@ -133,36 +133,36 @@ static void test_late_answer_of_the_player(void) {
 
 static void test_words(void) {
   struct player_stopped_words words = while_recording(1, 0);
-  expect_detail(&words, "Freetvbox restarts when the recording ends, at 9:30pm.");
+  expect_detail(&words, "MightyBox restarts when the recording ends, at 9:30pm.");
   expect_note(&words, "Restart now stops the recording.");
   words.clock_24_hour = 1;
-  expect_detail(&words, "Freetvbox restarts when the recording ends, at 21:30.");
+  expect_detail(&words, "MightyBox restarts when the recording ends, at 21:30.");
   words = while_recording(2, 0);
-  expect_detail(&words, "Freetvbox restarts when all recordings end, at 9:30pm.");
+  expect_detail(&words, "MightyBox restarts when all recordings end, at 9:30pm.");
   expect_note(&words, "Restart now stops the recordings.");
   words = while_recording(1, 1);
-  expect_detail(&words, "Freetvbox restarts when all recordings end, at 9:30pm.");
+  expect_detail(&words, "MightyBox restarts when all recordings end, at 9:30pm.");
   expect_note(&words, "Restart now stops the recording.");
   words = while_recording(0, 1);
-  expect_detail(&words, "Freetvbox restarts after the next recording, at 9:30pm.");
+  expect_detail(&words, "MightyBox restarts after the next recording, at 9:30pm.");
   expect_note(&words, "Restart now can cut the start of the recording.");
   words = while_recording(1, 0);
   words.now = words.view.recordings.ends_at + 31;
-  expect_detail(&words, "Freetvbox restarts when the late recording ends.");
+  expect_detail(&words, "MightyBox restarts when the late recording ends.");
   words.view.recordings.running = 2;
-  expect_detail(&words, "Freetvbox restarts when all recordings end.");
+  expect_detail(&words, "MightyBox restarts when all recordings end.");
   words = while_recording(1, 0);
   words.view.clock_known = 0;
-  expect_detail(&words, "Freetvbox restarts when the recording ends.");
+  expect_detail(&words, "MightyBox restarts when the recording ends.");
   words = (struct player_stopped_words){.view.plan = PLAYER_RESCUE_AFTER_SCAN};
-  expect_detail(&words, "Freetvbox restarts when the channel scan ends.");
+  expect_detail(&words, "MightyBox restarts when the channel scan ends.");
   expect_note(&words, "Restart now stops the scan.");
   words = (struct player_stopped_words){.view.plan = PLAYER_RESCUE_RESTART, .seconds_left = 10};
-  expect_detail(&words, "Freetvbox restarts in 10 seconds.");
+  expect_detail(&words, "MightyBox restarts in 10 seconds.");
   words.seconds_left = 1;
-  expect_detail(&words, "Freetvbox restarts in 1 second.");
+  expect_detail(&words, "MightyBox restarts in 1 second.");
   words.seconds_left = 0;
-  expect_detail(&words, "Restarting Freetvbox.");
+  expect_detail(&words, "Restarting MightyBox.");
 }
 
 static void test_buttons(void) {
@@ -208,7 +208,7 @@ static void test_json(void) {
   cJSON *json = cJSON_Parse(text);
   const cJSON *detail = cJSON_GetObjectItem(json, "detail");
   expect(cJSON_IsString(detail) && !strcmp(detail->valuestring,
-    "Freetvbox restarts when all recordings end, at 9:30pm."), "status has the same words");
+    "MightyBox restarts when all recordings end, at 9:30pm."), "status has the same words");
   cJSON_Delete(json);
 }
 

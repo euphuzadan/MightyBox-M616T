@@ -206,27 +206,27 @@ test('a damaged or hostile file changes nothing', async () => {
     assert.equal((await reply.json()).error, problem, name)
   }
   for (const [name, body] of Object.entries(NOT_BACKUPS)) {
-    await refused(name, body, 400, 'That file is not a Freetvbox backup')
+    await refused(name, body, 400, 'That file is not a compatible backup')
   }
   for (const [name, body] of Object.entries(DAMAGED_BACKUPS)) {
     await refused(name, body, 400, 'This backup file is damaged. Nothing was changed')
   }
   const good = JSON.stringify(goodBackup())
   await refused('a newer version', NEWER_BACKUP, 400,
-    'This backup needs a newer version of Freetvbox')
+    'This backup needs a newer version of MightyBox')
   for (const [name, body] of Object.entries(REPEATED_KEYS)) {
     await refused(name, body, 400, 'This backup file is damaged. Nothing was changed')
   }
-  await refused('a zero byte', `${good}\0`, 400, 'That file is not a Freetvbox backup')
+  await refused('a zero byte', `${good}\0`, 400, 'That file is not a compatible backup')
   await refused('broken text', '\u0000'.repeat(3), 400,
-  'That file is not a Freetvbox backup')
+  'That file is not a compatible backup')
   await refused('a huge file', 'x'.repeat(256 * 1024 + 65), 413,
-    'That file is not a Freetvbox backup')
+    'That file is not a compatible backup')
   const empty = await sendRestore('')
   assert.equal((await empty.json()).error, 'The file is empty')
   const broken = await sendRestore(Buffer.concat([Buffer.from(`{"backup":${good.slice(0, -1)}`),
     Buffer.from([0x2c, 0x22, 0xff, 0xfe, 0x22, 0x3a, 0x31, 0x7d, 0x7d])]))
-  assert.equal((await broken.json()).error, 'That file is not a Freetvbox backup')
+  assert.equal((await broken.json()).error, 'That file is not a compatible backup')
   for (const body of [good, `{"backup":${good},"pin":"12"}`, `{"backup":${good},"extra":1}`]) {
     assert.equal((await sendRestore(body)).status, 400, body.slice(-20))
   }
@@ -238,7 +238,7 @@ test('a damaged or hostile file changes nothing', async () => {
 test('a restore waits until no recording runs', async () => {
   const reply = await restore(JSON.stringify(goodBackup()), {to: recording})
   assert.equal(reply.status, 409)
-  assert.equal((await reply.json()).error, "Freetvbox can't restart during a recording")
+  assert.equal((await reply.json()).error, "MightyBox can't restart during a recording")
   assert.ok(!fs.existsSync(staged))
 })
 

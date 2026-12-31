@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import crypto from 'node:crypto'
-import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync,
+  writeFileSync} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -12,6 +13,59 @@ import {isUpdateKeyAllowed} from './update-key-allowed.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const UPDATE_NAME_LIMIT = 31
+
+const licenceFixture = (t) => {
+  const folder = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'mightybox-offer-'))
+  t.after(() => rmSync(folder, {recursive: true, force: true}))
+  const run = (out) => spawnSync('sh', ['tools/licences.sh', out], {cwd: REPO_ROOT, encoding: 'utf8'})
+  return {folder, out: path.join(folder, 'licences'), run}
+}
+
+test('the source offer distinguishes RC3 from the device version and includes asset notices', (t) => {
+  const {out, run} = licenceFixture(t)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = run(out)
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const offer = readFileSync(path.join(out, 'SOURCE-OFFER.txt'), 'utf8')
+  const {version} = JSON.parse(readFileSync(path.join(REPO_ROOT, 'installer/package.json'), 'utf8'))
+  assert.equal(offer.split('\n')[0], `MightyBox RC3 (device version ${version})`)
+  assert.match(offer, /^RC3 is a source-only preview\. There is no supported MightyBox binary release\./m)
+  const generated = readdirSync(out).map((name) => readFileSync(path.join(out, name)))
+  for (const source of ['web-app/web/vendor/LICENSE', 'web-app/web/fonts/figtree-OFL.txt',
+    'ui/fonts/OFL.txt']) {
+    const notice = readFileSync(path.join(REPO_ROOT, source))
+    assert.equal(generated.filter((data) => data.equals(notice)).length, 1, source)
+  }
+})
+
+test('licence generation refuses unrelated files, modified notices and symlinks', (t) => {
+  const {folder, out, run} = licenceFixture(t)
+  const refused = (dir) => {
+    const result = run(dir)
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /Unsafe licence output/)
+  }
+  for (const name of ['.private', 'LICENSE']) {
+    const dir = path.join(folder, 'existing-' + name)
+    mkdirSync(dir)
+    writeFileSync(path.join(dir, name), 'original')
+    refused(dir)
+    assert.deepEqual(readdirSync(dir), [name])
+    assert.equal(readFileSync(path.join(dir, name), 'utf8'), 'original')
+  }
+  const target = path.join(folder, 'keep')
+  const link = path.join(folder, 'link')
+  mkdirSync(target)
+  symlinkSync(target, link, 'junction')
+  refused(link)
+  refused(path.join(link, 'child'))
+  mkdirSync(out)
+  symlinkSync(target, path.join(out, 'LICENSE'), 'junction')
+  refused(out)
+  assert.deepEqual(readdirSync(out), ['LICENSE'])
+  assert.deepEqual(readdirSync(target), [])
+})
 
 const artFiles = () => gameArtPaths().map((artPath) => ({
   name: gameArtName(artPath),
@@ -102,4 +156,16 @@ test('only a signed release, or the holder of the signing key, puts the update k
   assert.equal(await allowed({signer: ours, isChanged: true}), false)
   assert.equal(await allowed({signer: null}, theirs), false)
   assert.equal(await allowed({signer: null}, ours), true)
+})
+
+test('preview signing CLIs stop before accessing keys or producing artifacts', () => {
+  for (const tool of ['release.mjs', 'installer-signing.mjs']) {
+    for (const command of ['sign', 'keygen']) {
+      const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'tools', tool), command],
+        {encoding: 'utf8', env: {...process.env, FREETVBOX_SIGNING_KEY: '',
+          FREETVBOX_INSTALLER_SIGNING_KEY: ''}})
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /signing is disabled for the MightyBox source preview/)
+    }
+  }
 })

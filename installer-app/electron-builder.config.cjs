@@ -9,8 +9,8 @@ const plainNamesByArchName = {
 }
 
 module.exports = {
-  appId: 'io.github.furey.freetvbox-installer',
-  productName: 'Freetvbox Installer',
+  appId: 'io.github.euphuzadan.mightybox-installer',
+  productName: 'MightyBox Installer',
   copyright: 'Copyright © James Furey. GPL-3.0-or-later. An independent project, not made, ' +
     'endorsed, or supported by Fetch TV.',
   directories: {output: '../build/desktop-installer', buildResources: 'resources'},
@@ -34,14 +34,14 @@ module.exports = {
     gatekeeperAssess: false,
     category: 'public.app-category.utilities',
     extendInfo: {
-      NSLocalNetworkUsageDescription: 'Freetvbox Installer looks for your Fetch box on your ' +
-        'home network and installs Freetvbox on it.'
+      NSLocalNetworkUsageDescription: 'MightyBox Installer looks for your Fetch box on your ' +
+        'home network and installs MightyBox on it.'
     }
   },
   dmg: {
     sign: false,
     format: 'ULFO',
-    title: 'Freetvbox Installer ${version}',
+    title: 'MightyBox Installer ${version}',
     artifactName: 'Freetvbox-Installer-Mac-${arch}.${ext}'
   },
   win: {
@@ -53,7 +53,7 @@ module.exports = {
     oneClick: true,
     perMachine: false,
     deleteAppDataOnUninstall: false,
-    shortcutName: 'Freetvbox Installer',
+    shortcutName: 'MightyBox Installer',
     artifactName: 'Freetvbox-Installer-Windows.${ext}'
   },
   afterAllArtifactBuild: ({artifactPaths}) => {

@@ -32,6 +32,7 @@ static const char new_dhcp[] =
   "#!/bin/sh\n[ \"$1\" = self-check ] && { echo \"udhcpc.script ok\"; exit 0; }\necho lease\n";
 
 int updates_installing(void) { return 0; }
+static int never_healthy(void) { return 0; }
 
 static int failures;
 static char root[] = "/tmp/boot-files-test-XXXXXX";
@@ -62,6 +63,12 @@ static char update_script_path[256];
 static char update_kept_path[256];
 
 int main(void) {
+  expect(boot_files_start("1.0.15-mighty", never_healthy) == 0, "preview",
+    "no delayed boot file refresh worker starts");
+  expect(boot_files_start(NULL, never_healthy) == 0, "missing version",
+    "unidentified builds leave recovery files intact");
+  expect(boot_files_start("", never_healthy) == 0, "empty version",
+    "unidentified builds leave recovery files intact");
   if (!mkdtemp(root)) return 1;
   snprintf(program, sizeof program, "%s/freetvboxd", root);
   snprintf(screen, sizeof screen, "%s/disk-screen", root);

@@ -45,7 +45,7 @@ static void check_welcome_screensaver(lv_display_t *display, const char *directo
   expect(!ui_screensaver_showing() && welcome_answered(0, UI_WELCOME_ANSWER_NONE),
     "welcome page: OK only ends the screensaver");
   settle(display);
-  expect(text_shown(lv_screen_active(), "Freetvbox is ready"),
+  expect(text_shown(lv_screen_active(), "MightyBox is ready"),
     "welcome page: it shows again after the screensaver");
   ui_set_screensaver_held(1);
 }
@@ -148,7 +148,7 @@ static void check_welcome_page(lv_display_t *display, const char *directory) {
   lv_obj_t *above = lv_obj_get_child(lv_screen_active(), -1);
   show_welcome_page(UI_WELCOME_PAGE_NO_VIDEO);
   lv_obj_t *top = lv_obj_get_child(lv_screen_active(), -1);
-  expect(top != above && text_shown(top, "Freetvbox is ready"),
+  expect(top != above && text_shown(top, "MightyBox is ready"),
     "welcome page: the scroll bar of the menu stays below it");
   run_for(600);
   capture(display, directory, "ws-6-no-video");

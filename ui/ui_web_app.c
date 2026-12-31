@@ -62,7 +62,7 @@ void ui_web_app_set_address(const char *address) {
 static int build_intro(lv_obj_t *page, int y) {
   lv_obj_t *intro = build_line(page, ui_fonts.body, COLOUR_TEXT_2, TIP_WIDTH);
   ui_set_wrapped_text(intro,
-    "Use Freetvbox from a phone, tablet or computer on the same home network.");
+    "Use MightyBox from a phone, tablet or computer on the same home network.");
   lv_obj_set_pos(intro, WEB_APP_X, y);
   lv_obj_update_layout(intro);
   return y + lv_obj_get_height(intro);

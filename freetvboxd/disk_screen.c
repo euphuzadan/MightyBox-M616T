@@ -108,7 +108,7 @@ static lv_display_t *render(int width, int height) {
     LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(display, flush_to_layer);
   ui_disk_screen_create(lv_screen_active(), height);
-  if (getenv(SCREEN_FILE_VARIABLE)) ui_disk_screen_set_text("Uninstalling Freetvbox",
+  if (getenv(SCREEN_FILE_VARIABLE)) ui_disk_screen_set_text("Uninstalling MightyBox",
     "Don't unplug the box.");
   lv_refr_now(display);
   return display;

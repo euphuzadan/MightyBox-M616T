@@ -326,6 +326,6 @@ static int copy_file(const char *from, const char *to) {
 
 static void plain_failure(const char *output, int status, char *message, size_t size) {
   printf("FREETVBOXD UNINSTALL SCRIPT STATUS=%d OUTPUT=%.200s\n", status, output);
-  snprintf(message, size, "The uninstall check didn't finish. Freetvbox stays installed. "
+  snprintf(message, size, "The uninstall check didn't finish. MightyBox stays installed. "
     "Restart the box and try again.");
 }

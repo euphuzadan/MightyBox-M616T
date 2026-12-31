@@ -61,4 +61,5 @@ check_update_set() {
   for script in "$out"/*.sh; do sh -n "$script"; done
 }
 
-main
+echo "Release signing is disabled for the MightyBox source preview." >&2
+exit 1

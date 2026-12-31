@@ -7,15 +7,17 @@ static const int tv_systems[UI_PICTURE_RATE_COUNT][UI_RESOLUTION_COUNT] = {
     [UI_RESOLUTION_1080P] = TV_SYSTEM_1080P_50,
     [UI_RESOLUTION_1080I] = TV_SYSTEM_1080I_50,
     [UI_RESOLUTION_720P] = TV_SYSTEM_720P_50,
+    [UI_RESOLUTION_2160P] = TV_SYSTEM_2160P_50,
   },
   [UI_PICTURE_RATE_60] = {
     [UI_RESOLUTION_1080P] = TV_SYSTEM_1080P_60,
     [UI_RESOLUTION_1080I] = TV_SYSTEM_1080I_60,
     [UI_RESOLUTION_720P] = TV_SYSTEM_720P_60,
+    [UI_RESOLUTION_2160P] = TV_SYSTEM_2160P_60,
   },
 };
 static const char *const setting_keys[UI_RESOLUTION_COUNT] = {
-  "automatic", "1080p", "1080i", "720p",
+  "automatic", "1080p", "1080i", "720p", "2160p",
 };
 static const enum ui_resolution sharpest_first[] = {
   UI_RESOLUTION_1080P, UI_RESOLUTION_1080I, UI_RESOLUTION_720P,
@@ -152,8 +154,14 @@ int output_format_sixty_hertz_of(int tv_system) {
   return tv_systems[UI_PICTURE_RATE_60][resolution_of(tv_system)];
 }
 
+int output_format_for_pip(int tv_system) {
+  if (resolution_of(tv_system) != UI_RESOLUTION_2160P) return -1;
+  return tv_systems[output_format_rate_of(tv_system)][UI_RESOLUTION_1080P];
+}
+
 const char *output_format_short_name(int tv_system) {
   const enum ui_resolution resolution = resolution_of(tv_system);
+  if (resolution == UI_RESOLUTION_2160P) return "4K";
   return resolution == UI_RESOLUTION_COUNT ? "" : setting_keys[resolution];
 }
 

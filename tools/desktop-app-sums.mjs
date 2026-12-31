@@ -20,11 +20,11 @@ Usage:
   node tools/desktop-app-sums.mjs <folder with the apps of the release> <version>
 
 The folder holds each app twice, under its fixed name and under its name with the version.
-It writes ${DESKTOP_SUMS_FILE} into the folder and prints the commands that sign and publish it.
+It writes ${DESKTOP_SUMS_FILE} into the folder.
 It signs nothing and uploads nothing.`
 
 export const writeDesktopSums = async ({folder, version}) => {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`${version} is not a version such as 1.0.1.`)
+  if (!/^\d+\.\d+\.\d+(?:-mighty)?$/.test(version)) throw new Error(`${version} is not a version such as 1.0.1.`)
   const sums = {}
   for (const name of desktopAppFiles(version)) sums[name] = sha256(await readApp({folder, name}))
   for (const app of DESKTOP_APPS) {
@@ -43,12 +43,6 @@ const readApp = ({folder, name}) => fs.readFile(path.join(folder, name))
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex')
 
-const nextCommands = ({sumsFile, version}) => `Wrote ${sumsFile}
-
-Sign it on the computer that holds the installer signing key, then publish it:
-  node tools/installer-signing.mjs sign ${sumsFile}
-  gh release upload v${version} --repo furey/freetvbox ${sumsFile} ${sumsFile}.sig`
-
 const main = async () => {
   const [folder, version] = process.argv.slice(2)
   if (!folder || !version) {
@@ -57,7 +51,7 @@ const main = async () => {
     return
   }
   const sumsFile = await writeDesktopSums({folder, version})
-  console.log(nextCommands({sumsFile, version}))
+  console.log('Wrote', sumsFile)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

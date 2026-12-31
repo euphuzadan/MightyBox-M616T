@@ -22,6 +22,7 @@
 #define OLD_GLIBC_STAT_VERSION 3
 
 #define RETRO_FUNCTIONS(core) \
+  void core##_retro_set_controller_port_device(unsigned,unsigned); \
   void core##_retro_init(void); \
   void core##_retro_deinit(void); \
   void core##_retro_set_environment(retro_environment_t); \
@@ -41,8 +42,8 @@
   void *core##_retro_get_memory_data(unsigned); \
   size_t core##_retro_get_memory_size(unsigned);
 
-#define RETRO_API(core) { \
-  core##_retro_init, core##_retro_deinit, core##_retro_set_environment, \
+#define MIGHTY_CORE_API(core) { \
+  core##_retro_set_controller_port_device, core##_retro_init, core##_retro_deinit, core##_retro_set_environment, \
   core##_retro_set_video_refresh, core##_retro_set_audio_sample, \
   core##_retro_set_audio_sample_batch, core##_retro_set_input_poll, \
   core##_retro_set_input_state, core##_retro_get_system_av_info, core##_retro_load_game, \
@@ -59,6 +60,7 @@ RETRO_FUNCTIONS(pcsx)
 RETRO_FUNCTIONS(stella)
 
 struct retro_api {
+  void (*controller)(unsigned,unsigned);
   void (*init)(void);
   void (*deinit)(void);
   void (*set_environment)(retro_environment_t);
@@ -124,13 +126,13 @@ static const struct core_option pcsx_options[] = {
     "disabled"}, {"pcsx_rearmed_memcard2", "disabled"}, {NULL, NULL},
 };
 
-static const struct retro_core nes_retro = {RETRO_API(fceumm), no_options, false};
-static const struct retro_core snes_retro = {RETRO_API(supafaust), supafaust_options, false};
-static const struct retro_core gba_retro = {RETRO_API(mgba), no_options, false};
-static const struct retro_core mega_drive_retro = {RETRO_API(clownmdemu), no_options, false};
-static const struct retro_core sega_8_bit_retro = {RETRO_API(gearsystem), no_options, false};
-static const struct retro_core playstation_retro = {RETRO_API(pcsx), pcsx_options, true};
-static const struct retro_core atari_retro = {RETRO_API(stella), no_options, false};
+static const struct retro_core nes_retro = {MIGHTY_CORE_API(fceumm), no_options, false};
+static const struct retro_core snes_retro = {MIGHTY_CORE_API(supafaust), supafaust_options, false};
+static const struct retro_core gba_retro = {MIGHTY_CORE_API(mgba), no_options, false};
+static const struct retro_core mega_drive_retro = {MIGHTY_CORE_API(clownmdemu), no_options, false};
+static const struct retro_core sega_8_bit_retro = {MIGHTY_CORE_API(gearsystem), no_options, false};
+static const struct retro_core playstation_retro = {MIGHTY_CORE_API(pcsx), pcsx_options, true};
+static const struct retro_core atari_retro = {MIGHTY_CORE_API(stella), no_options, false};
 
 static const struct button_map button_maps[] = {
   {GAME_BUTTON_UP, RETRO_DEVICE_ID_JOYPAD_UP}, {GAME_BUTTON_DOWN, RETRO_DEVICE_ID_JOYPAD_DOWN},
@@ -161,7 +163,8 @@ static uint32_t *frame_pixels;
 static struct game_frame_shape shape;
 static float aspect_ratio;
 static uint32_t millihertz;
-static uint32_t held_buttons;
+static uint32_t held_buttons, second_buttons;
+void game_second_buttons(uint32_t buttons) { second_buttons = buttons; }
 static char option_text[OPTION_TEXT_LIMIT];
 static GB_gameboy_t *gameboy;
 static uint8_t *battery_copy;
@@ -310,6 +313,8 @@ static int retro_start(const struct retro_core *core, const char *path, const ui
     api->deinit();
     return 1;
   }
+  if (api->controller != mgba_retro_set_controller_port_device)
+    api->controller(1, RETRO_DEVICE_JOYPAD);
   struct retro_system_av_info av = {0};
   api->get_system_av_info(&av);
   note_geometry(&av.geometry);
@@ -463,10 +468,21 @@ static void retro_poll(void) {
 }
 
 static int16_t retro_input(unsigned port, unsigned device, unsigned index, unsigned id) {
-  if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+  if (port > 1 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
   for (size_t i = 0; i < BUTTON_MAP_COUNT; i++) {
-    if (button_maps[i].retro_id == id) return (held_buttons & button_maps[i].button) != 0;
+    if (button_maps[i].retro_id == id) return ((port ? second_buttons : held_buttons) & button_maps[i].button) != 0;
   }
+  return 0;
+}
+
+int game_check_players(void) {
+  retro_set_buttons(GAME_BUTTON_A);
+  game_second_buttons(GAME_BUTTON_B);
+  if (!retro_input(0,1,0,RETRO_DEVICE_ID_JOYPAD_A) ||
+      retro_input(1,1,0,RETRO_DEVICE_ID_JOYPAD_A) ||
+      retro_input(0,1,0,RETRO_DEVICE_ID_JOYPAD_B) ||
+      !retro_input(1,1,0,RETRO_DEVICE_ID_JOYPAD_B) ||
+      retro_input(2,1,0,RETRO_DEVICE_ID_JOYPAD_B)) return 1;
   return 0;
 }
 

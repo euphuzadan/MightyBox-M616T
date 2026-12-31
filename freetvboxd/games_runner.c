@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 #include "disk_flush.h"
 #include "games_runner.h"
@@ -131,6 +132,11 @@ static int keep_own_runner(const char *current, const char *previous, const char
 static int hash_of(const char *path, char out[2 * SHA256_BYTES + 1]) {
   struct file_identity identity;
   if (identify(path, &identity)) return -1;
+  /* A rapid replacement can reuse both the inode and the same filesystem
+   * timestamp. Only cache a runner after its change timestamp has aged. */
+  const time_t now = time(NULL);
+  if (now == (time_t)-1 || identity.changed >= (long long)now - 1)
+    return sha256_file_hex(path, out, NULL);
   if (!recall(path, &identity, out)) return 0;
   if (sha256_file_hex(path, out, NULL)) return -1;
   remember(path, &identity, out);
@@ -164,8 +170,13 @@ static void remember(const char *path, const struct file_identity *identity, con
 
 #ifdef __linux__
 static int identify(const char *path, struct file_identity *identity) {
+#if defined(SYS_stat64) && !defined(__USE_TIME_BITS64)
   struct stat64 status;
   if (syscall(SYS_stat64, path, &status)) return -1;
+#else
+  struct stat status;
+  if (stat(path, &status)) return -1;
+#endif
   *identity = (struct file_identity){status.st_dev, status.st_ino, status.st_size,
     status.st_mtim.tv_sec, status.st_mtim.tv_nsec, status.st_ctim.tv_sec};
   return 0;

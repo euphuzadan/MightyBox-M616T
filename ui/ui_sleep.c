@@ -143,7 +143,7 @@ static void refresh(void) {
   char note[UI_TEXT];
   if (chosen_minutes) describe_left(note, sizeof note);
   else snprintf(note, sizeof note, "%s", ui_settings_tv_control()
-    ? "The TV and Freetvbox go to standby at the end" : "Freetvbox goes to standby at the end");
+    ? "The TV and MightyBox go to standby at the end" : "MightyBox goes to standby at the end");
   lv_label_set_text(sheet_note, note);
 }
 

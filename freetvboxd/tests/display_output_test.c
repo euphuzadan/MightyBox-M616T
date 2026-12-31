@@ -59,10 +59,16 @@ static void test_late_tv_in_standby(void);
 static void test_other_tv_in_standby(void);
 static void test_other_tv_just_before_the_wake(void);
 static void test_other_tv_during_a_game(void);
+static void test_pip_in_4k(void);
+static void test_pip_in_full_hd(void);
+static void test_other_resolution_during_pip(void);
+static void test_other_tv_during_pip(void);
 static void test_4k_trial(void);
 static void test_4k_trial_ends_early(void);
 static void test_4k_refusals(void);
+static void test_4k_activity_without_switch(void);
 static void test_4k_failures(void);
+static void test_game_restore_retry(void);
 static void test_offer_waits_for_the_answer(void);
 static void test_offer_accepted_and_kept(void);
 static void test_offer_without_an_answer(void);
@@ -93,7 +99,9 @@ int main(void) {
     test_late_tv_on_automatic, test_late_tv_with_a_slow_list, test_same_tv_again, test_other_tv,
     test_other_tv_without_a_gap, test_other_tv_during_a_question, test_late_tv_in_standby,
     test_other_tv_in_standby, test_other_tv_just_before_the_wake, test_other_tv_during_a_game,
+    test_pip_in_4k, test_pip_in_full_hd, test_other_resolution_during_pip, test_other_tv_during_pip,
     test_4k_trial, test_4k_trial_ends_early, test_4k_refusals, test_4k_failures,
+    test_game_restore_retry, test_4k_activity_without_switch,
     test_offer_waits_for_the_answer, test_offer_accepted_and_kept, test_offer_without_an_answer,
     test_offer_after_a_power_cut, test_offer_declined, test_no_offer, test_offer_waits_for_quiet,
     test_offer_after_a_try_in_settings, test_offer_waits_for_the_4k_trial,
@@ -386,6 +394,57 @@ static void test_other_tv_during_a_game(void) {
   expect(hd_system == TV_SYSTEM_1080I_50, test, "the old format does not come back");
 }
 
+static void test_pip_in_4k(void) {
+  const char *test = "picture in picture, 4K";
+  start(UI_RESOLUTION_2160P, UI_PICTURE_RATE_60);
+  expect(hd_system == TV_SYSTEM_2160P_60, test, "starts in 4K at 60 Hz");
+  expect(display_output_in_4k(), test, "says it is in 4K");
+  display_output_set_pip(1, 1);
+  expect(!display_output_in_4k(), test, "says it left 4K");
+  expect(hd_system == TV_SYSTEM_1080P_60, test, "1080p at the same rate while it is open");
+  display_output_note_hotplug();
+  wait_ms(2000);
+  display_output_set_pip(1, 1);
+  expect(hd_system == TV_SYSTEM_1080P_60, test, "a second channel keeps 1080p");
+  display_output_set_pip(0, 0);
+  expect(hd_system == TV_SYSTEM_2160P_60, test, "4K comes back");
+  format_changes = 0;
+  display_output_set_pip(0, 0);
+  expect(!format_changes, test, "and stays");
+}
+
+static void test_pip_in_full_hd(void) {
+  start(UI_RESOLUTION_1080P, UI_PICTURE_RATE_50);
+  format_changes = 0;
+  display_output_set_pip(1, 1);
+  display_output_set_pip(0, 0);
+  expect(!format_changes, "picture in picture, 1080p", "the output never changes");
+}
+
+static void test_other_resolution_during_pip(void) {
+  const char *test = "picture in picture, other resolution";
+  start(UI_RESOLUTION_2160P, UI_PICTURE_RATE_50);
+  display_output_set_pip(1, 1);
+  display_output_try(UI_RESOLUTION_720P);
+  display_output_set_pip(0, 0);
+  expect(hd_system == TV_SYSTEM_720P_50, test, "the tried resolution stays when it closes");
+  display_output_answer(0);
+  expect(hd_system == TV_SYSTEM_2160P_50, test, "going back goes to 4K");
+}
+
+static void test_other_tv_during_pip(void) {
+  const char *test = "picture in picture, other TV";
+  start(UI_RESOLUTION_2160P, UI_PICTURE_RATE_50);
+  display_output_set_pip(1, 1);
+  tv_model = "HD READY";
+  tv_listed = HD_READY;
+  display_output_note_hotplug();
+  wait_ms(2000);
+  expect(hd_system == TV_SYSTEM_1080I_50, test, "a format that the new TV lists");
+  display_output_set_pip(0, 0);
+  expect(hd_system == TV_SYSTEM_1080I_50, test, "4K does not come back on it");
+}
+
 static void test_4k_trial(void) {
   const char *test = "4K trial";
   start(UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_50);
@@ -441,6 +500,39 @@ static void test_4k_refusals(void) {
   display_output_request_4k_trial(25, 10);
   wait_ms(1000);
   expect(!format_changes, test, "no 4K during a game");
+}
+
+static void test_4k_activity_without_switch(void) {
+  const char *test = "4K refusal without switch";
+  start(UI_RESOLUTION_1080P, UI_PICTURE_RATE_60);
+  format_changes = 0;
+  for (int fallback = 0; fallback <= 1; fallback++) {
+    display_output_set_pip(1, fallback);
+    display_output_request_4k_trial(25, 10);
+    wait_ms(1000);
+    expect(!format_changes, test, "no 4K with PiP even without a rate change");
+    display_output_set_pip(0, 0);
+  }
+  display_output_set_game_rate(1);
+  display_output_request_4k_trial(25, 10);
+  wait_ms(1000);
+  expect(!format_changes, test, "no 4K during a game without a rate change");
+  display_output_set_game_rate(0);
+  display_output_request_4k_trial(25, 10);
+  wait_ms(1000);
+  expect(hd_system == TV_SYSTEM_2160P_25, test, "trial allowed after game and PiP");
+}
+
+static void test_game_restore_retry(void) {
+  const char *test = "game restore retry";
+  start(UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_50);
+  display_output_set_game_rate(1);
+  refused_system = TV_SYSTEM_1080P_50;
+  display_output_set_game_rate(0);
+  expect(hd_system == TV_SYSTEM_1080P_60, test, "initial restore fails");
+  refused_system = REFUSES_NOTHING;
+  wait_ms(30000);
+  expect(hd_system == TV_SYSTEM_1080P_50, test, "retry succeeds");
 }
 
 static void test_4k_failures(void) {

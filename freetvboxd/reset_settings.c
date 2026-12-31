@@ -11,8 +11,10 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "directory_names.h"
 #include "disk_flush.h"
 #include "reset_settings.h"
+#include "storage_cleanup.h"
 #include "tvheadend_logins_rules.h"
 
 #define PATH_LIMIT 512
@@ -34,6 +36,7 @@ struct pending {
 
 static const struct reset_file files[] = {
   {"alpine/root/.ssh/authorized_keys", RESET_REVOKED},
+  {"alpine/var/lib/mighty-games/storage.conf", RESET_REVOKED},
   {".kept-restore/", RESET_REVOKED},
   {"agents/", RESET_REVOKED},
   {"ssh/", RESET_REVOKED},
@@ -54,6 +57,7 @@ static const struct reset_file files[] = {
   {"parental", RESET_CLEARED},
   {"reminders.txt", RESET_CLEARED},
   {"settings-lock", RESET_CLEARED},
+  {"relay-routes.conf", RESET_CLEARED},
   {"settings.conf", RESET_CLEARED},
   {"stream-logos/", RESET_CLEARED},
   {"streams.json", RESET_CLEARED},
@@ -266,13 +270,14 @@ int reset_settings_end_sessions(const char *proc_directory, void (*end)(pid_t pi
   DIR *folder = opendir(proc_directory);
   if (!folder) return 0;
   int ended = 0;
-  for (struct dirent *entry; (entry = readdir(folder));) {
-    if (!isdigit((unsigned char)entry->d_name[0])) continue;
-    const pid_t pid = (pid_t)atoi(entry->d_name);
+  for (const char *name; (name = next_directory_name(folder));) {
+    if (!isdigit((unsigned char)name[0])) continue;
+    const pid_t pid = (pid_t)atoi(name);
     if (!holds_session(proc_directory, pid)) continue;
     end(pid);
     ended++;
   }
+  if (errno) printf("FREETVBOXD RESET SESSION_SCAN_FAILED errno=%d\n", errno);
   closedir(folder);
   return ended;
 }
@@ -355,7 +360,9 @@ static int clear_entry(int data, uint64_t device, const char *path) {
   if (parent < 0) return not_cleared(path, errno);
   char *slash = strchr(name, '/');
   if (slash) *slash = 0;
-  const int failed = slash ? clear_folder(parent, name, device) : clear_file(parent, name);
+  int failed = slash ? clear_folder(parent, name, device) : clear_file(parent, name);
+  if (!strcmp(path, "alpine/var/lib/mighty-games/storage.conf"))
+    failed |= storage_clear_login(parent);
   close(parent);
   return failed;
 }
@@ -407,10 +414,11 @@ static int empty_folder(int folder, uint64_t device) {
     return not_cleared("folder", error);
   }
   int failed = 0;
-  for (struct dirent *entry; (entry = readdir(entries));) {
-    if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
-    failed |= remove_child(folder, entry->d_name, device);
+  for (const char *name; (name = next_directory_name(entries));) {
+    if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
+    failed |= remove_child(folder, name, device);
   }
+  if (errno) failed |= not_cleared("folder", errno);
   closedir(entries);
   return failed;
 }

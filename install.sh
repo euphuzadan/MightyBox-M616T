@@ -3,7 +3,7 @@ set -eu
 
 DEFAULT_COMMAND=install
 FREETVBOX_RELEASES_OVERRIDE="${FREETVBOX_RELEASES:-}"
-FREETVBOX_RELEASES="${FREETVBOX_RELEASES:-https://github.com/furey/freetvbox/releases}"
+FREETVBOX_RELEASES="${FREETVBOX_RELEASES:-https://github.com/euphuzadan/MightyBox-M616T/releases}"
 FREETVBOX_VERSION="${FREETVBOX_VERSION:-}"
 SUMS_ASSET="freetvbox-installer-SHA256SUMS.txt"
 SIGNATURE_ASSET="$SUMS_ASSET.sig"
@@ -11,7 +11,7 @@ SCRIPT_ASSET="install.sh"
 PROGRAM_NAME="freetvbox-installer"
 OLDEST_MACOS=13
 OLDEST_GLIBC_MINOR=25
-INSTALLER_KEY='MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA33ddQFfnmnc5wwTq46+1NNT1Z1+GaE7vSws3nSWUxTR6st2Z3u8TzJRPxo+yV3DCU8+sRxOvHo3aGrG2zTEuPcioSu+4cM+BSji0VpQX5tJYlsn9IDQpMXPkgIDatElYnR4x5+LEmotVHsqYtCOOjJ9q2EoTK+xVx/k4o6GKG9rnEE5leezqaIt6n0ifXIS94ssPSfZ719RCFaIi+hfylgtvGXZk40Tfa8b1/MAKbETSCAD89mzmc2KEguKZ8jkpVwpzObipkE533pwr0vF7Q7yAjgzErLdrfSkWyjpQTyAobyIoixrFQNh4IAFSzJ2cD7db5xx1F1msl7toaXu9kImPCxoCV8rBOSZ+Hd3wbuBtVeAlkcviXivAKiDnCLWZjA8BAQj/OQzMErOe3MevtEyw7Iydy95Z4ncODS2fmvnRba0LvlnQ3QHLKxBXWYORhoq0DkeohoZLWPJ7dvWVr48cxo+xHk41aJgEJnqQ4NAdFxYOuEcYG8T81loNtQqJAgMBAAE='
+INSTALLER_KEY=''
 
 use_colour() { [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; }
 
@@ -497,6 +497,10 @@ delete_work() {
 }
 
 main() {
+  if [ -z "$INSTALLER_KEY" ]; then
+    echo "This MightyBox source preview has no signing key. No signed installer is available." >&2
+    exit 1
+  fi
   setup_colour
   if [ "$DEFAULT_COMMAND" = uninstall ] && [ "${1:-}" != uninstall ]; then
     set -- uninstall "$@"

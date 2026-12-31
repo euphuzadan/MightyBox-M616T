@@ -597,7 +597,7 @@ static void describe_tv_detail(const struct ui_sensors *sensors, int tv_power_co
   describe_picture(sensors, picture->value, sizeof picture->value);
   struct ui_health_row *power = add_detail_row(detail, "TV power");
   snprintf(power->value, sizeof power->value, "%s", tv_power_control
-    ? "On · Freetvbox turns the TV on and off" : "Off · Freetvbox does not switch the TV");
+    ? "On · MightyBox turns the TV on and off" : "Off · MightyBox does not switch the TV");
   struct ui_health_row *cec = add_detail_row(detail, "HDMI-CEC");
   char down[UI_TEXT];
   if (ui_health_describe_tv_control_down(sensors, down, sizeof down)) {

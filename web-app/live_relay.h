@@ -5,7 +5,7 @@
 #include "lock_watch.h"
 #include "upstream.h"
 
-#define LIVE_RELAY_PLACES 4
+#include "relay_routes.h"
 #define LIVE_RELAY_CHANNEL_LIMIT 128
 
 void live_relay_configure(const struct upstream *tvheadend, const struct upstream *freetvboxd);
@@ -14,6 +14,7 @@ struct live_relay_guest {
   int (*tuners_now)(unsigned peer);
   unsigned peer;
   int tuners;
+  const struct relay_routes *routes;
 };
 
 struct live_relay_watching {

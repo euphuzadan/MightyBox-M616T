@@ -99,6 +99,10 @@ static void test_lookup(void) {
   expect(tvh_still_records("d"), "a running recording still records");
   expect(!tvh_still_records("e") && !tvh_still_records("a"),
     "a scheduled and a finished one do not");
+#ifdef __linux__
+  /* close alone can leave a concurrent accept waiting for one more client. */
+  expect(shutdown(server, SHUT_RDWR) == 0, "the test listener stops accepting connections");
+#endif
   close(server);
   usleep(100000);
   expect(tvh_still_records("a"), "no answer changes nothing");

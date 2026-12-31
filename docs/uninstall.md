@@ -5,6 +5,8 @@ description: Remove Freetvbox and go back to the Fetch software.
 
 # Uninstall
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 You can take Freetvbox off the box and go back to the Fetch software it came with. It takes about 5 minutes, and your old Fetch recordings go back to where the Fetch software can find them.
 
 ## Contents
@@ -70,46 +72,11 @@ If the installer loses touch with the box, look at the TV. Once "Welcome to Fetc
 
 ### Via the command line
 
-macOS or Linux:
-
-```sh
-curl -fsSL https://github.com/furey/freetvbox/releases/latest/download/uninstall.sh | sh
-```
-
-Linux without `curl`:
-
-```sh
-wget -nv -O - https://github.com/furey/freetvbox/releases/latest/download/uninstall.sh | sh
-```
-
-Windows, in PowerShell:
-
-```powershell
-irm https://github.com/furey/freetvbox/releases/latest/download/uninstall.ps1 | iex
-```
-
-1. If you have more than one box, type the number of yours.
-2. If a code shows on the TV, type it on the computer, then press OK on the remote. You only get one if the computer isn't the one you installed from.
-3. Type `k` to keep your recordings and settings, or `d` to delete them.
-4. Read the summary, then type `uninstall`.
-
-This doesn't leave a program on the computer. If you already have the `freetvbox` command, `freetvbox uninstall` does the same job. You can also [see what would change first](/building#uninstall-options).
+The upstream uninstaller can delete files and recordings. MightyBox recovery testing is pending, so this preview omits those commands.
 
 ### Remove the command
 
-Uninstalling Freetvbox from the box leaves the `freetvbox` command on your computer. You can remove it once you've finished with Freetvbox.
-
-macOS or Linux:
-
-```sh
-rm -r ~/.local/share/freetvbox ~/.local/bin/freetvbox
-```
-
-Windows, in PowerShell:
-
-```powershell
-Remove-Item -Recurse "$env:LOCALAPPDATA\freetvbox"
-```
+Keep the original Freetvbox tools, recovery notes and saved logins until you have verified recovery. This preview does not provide a replacement.
 
 ## During the uninstall
 
@@ -131,7 +98,7 @@ The installer deletes the box's login details from your computer when it can tel
 | "Uninstall paused"                                | Wait. The box restarts and tries again, up to 3 times                                                                                                                                                                                                                                           |
 | "Uninstall didn't finish"                         | Freetvbox stays installed and comes back after the box restarts. Then try the uninstall again                                                                                                                                                                                                   |
 | "Uninstall stopped"                               | Don't unplug the box. Plug in a network cable, because Wi-Fi doesn't work at this point. On the computer you installed from, open the installer, click **Freetvbox is already on my box**, then **Finish the uninstall**. Via the command line, run the uninstall again and it offers to finish |
-| A test screen in Chinese                          | In the installer, click **Freetvbox is already on my box**, type the IP address from the TV and click **Connect**. Then click **Finish the uninstall**. Or run `freetvbox uninstall <address>` with that address                                                                                |
+| A test screen in Chinese                          | In the installer, click **Freetvbox is already on my box**, type the IP address from the TV and click **Connect**. Then click **Finish the uninstall**. Keep the original installer and credentials available.                                                                                |
 | "Welcome to Fetch", but the Fetch service fails   | The uninstall worked. The Fetch service needs a Fetch subscription                                                                                                                                                                                                                              |
 
 ## Restore kept recordings
@@ -150,13 +117,4 @@ If a channel isn't found after the reinstall, the last page of the installer lis
 
 ## Delete kept recordings
 
-If you're sure you won't use Freetvbox again, you can delete what you kept and get the space back. Put the box in [Service Mode](/service-mode) first, unless Freetvbox is still installed.
-
-```sh
-freetvbox forget-kept <box-address>
-```
-
-Read the list, then type `delete`.
-
-> [!WARNING]<br>
-> If a restore stopped part way, run the installer again before you use this command. If you don't, any recordings already restored lose their titles and won't show on the TV.
+The upstream removal tool can permanently delete the only remaining copy of a recording. It is unavailable in this preview. Keep the saved recordings and settings until you have verified a restore.

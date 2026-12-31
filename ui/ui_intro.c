@@ -54,7 +54,7 @@ struct pop_pose {
   float scale_y;
 };
 
-static const char *const segment_texts[SEGMENT_COUNT] = {"Free", "tv", "box"};
+static const char *const segment_texts[SEGMENT_COUNT] = {UI_WORDMARK_PARTS};
 const uint32_t ui_brand_chip_colours[BRAND_CHIP_COUNT] = {COLOUR_BRAND_BLUE, COLOUR_BRAND_ORANGE,
   COLOUR_BRAND_YELLOW};
 static const struct pop_pose pop_poses[POP_KEYFRAME_COUNT] = {
@@ -198,7 +198,8 @@ static void build_word(void) {
     lv_obj_set_style_bg_opa(segment->chip, LV_OPA_COVER, 0);
   }
   const float baseline = (float)(lv_font_get_line_height(intro_font) - intro_font->base_line);
-  const float clip_height = baseline + 3 * unit;
+  // Keep the descenders in MightyBox above the animated bars.
+  const float clip_height = (float)lv_font_get_line_height(intro_font);
   for (int i = 0; i < SEGMENT_COUNT; i++) {
     lv_obj_set_pos(segments[i].clip, (int32_t)lefts[i], 0);
     lv_obj_set_size(segments[i].clip, (int32_t)widths[i] + 1, (int32_t)clip_height);
@@ -215,7 +216,7 @@ static void plan_chips(float word_width, const float *lefts, const float *widths
   chip_width = chips.width;
   chip_height = chips.height;
   const float gap = chips.gap;
-  const float clip_height = baseline + 3 * unit;
+  const float clip_height = (float)lv_font_get_line_height(intro_font);
   const float bar_height = 6 * unit;
   const float bar_centre_y = clip_height + 2 * unit + bar_height / 2;
   const float mark_centre_y = baseline - CAP_HEIGHT_EM * INTRO_FONT_PX / 2;

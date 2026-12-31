@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Freetvbox",
-  "short_name": "Freetvbox",
-  "description": "Control the TV, check the guide and manage recordings on your Freetvbox.",
+  "name": "MightyBox",
+  "short_name": "MightyBox",
+  "description": "Control the TV, check the guide and manage recordings with MightyBox.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

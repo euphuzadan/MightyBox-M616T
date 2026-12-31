@@ -6,6 +6,8 @@
 
 #define GAME_FILES_DIRECTORY "/tmp/sda1/freetvbox/games/files"
 #define GAME_SAVES_DIRECTORY "/tmp/sda1/freetvbox/games/saves"
+#define GAME_NETWORK_SAVES_DIRECTORY "/tmp/sda1/freetvbox/games/network-saves"
+#define GAME_SAVE_SUFFIXES "state", "sav", "slot1", "slot2"
 #define GAME_HEADER_BYTES 0x150
 #define GAME_NAME_LIMIT 96
 #define GAME_PATH_LIMIT 256
@@ -48,6 +50,7 @@ void game_backdrop_note(char *out, size_t size);
 enum game_system game_system_from_flag(const char *flag);
 int game_system_order(enum game_system system);
 void game_status_json(enum game_system system, int paused, char *out, size_t size);
+enum game_system game_file_extension_system(const char *name);
 long game_file_bytes_limit(const char *file_name);
 int game_file_is_cue_track(const char *folder, const char *file_name);
 int game_file_cue_mentions(const char *cue_path, const char *file_name);

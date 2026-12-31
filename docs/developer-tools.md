@@ -1,13 +1,13 @@
 ---
 title: Developer tools
-description: Use Freetvbox from your AI apps, your own scripts or a terminal, with the MCP server, the HTTP API and SSH access.
+description: Use MightyBox from your AI apps, your own scripts or a terminal with the MCP server, the HTTP API and SSH access.
 ---
 
 # Developer tools
 
-If you like to tinker, you can get at the box without the remote. Ask an AI app to record something for you, control the TV from a script, or sign in and have a look around.
+> **MightyBox RC3 is a [source preview](preview.md).** You can review the tools locally without pairing a device or supplying credentials. The interfaces below can change a running box.
 
-Everything is in Settings › System › Developer on the TV, and on the same page of the [web app](/using-web-app).
+On an existing development box, open Settings › System › Developer on the TV or in the [web app](/using-web-app). Here you can manage AI app access, review the HTTP API and add SSH keys.
 
 ![The Developer page on the TV, with SSH access, MCP server and HTTP API.](/screens/settings-developer.png)
 
@@ -27,13 +27,13 @@ It's off until you turn it on at the TV, and each app gets its own key that you 
 
 Your own scripts can use the HTTP API, which is what the web app runs on too. Put the TV on a channel when your alarm goes off, record a show from a shortcut on your phone, or hook the box up to your home automation.
 
-The API is always on, but a script has to be paired with the box before it can use it. The box has its own reference with every call, at `http://<box-ip>/api`.
+Most web app API calls require a pairing token. The box serves its own reference at `http://<box-ip>/api`. You can read the same OpenAPI descriptions in `docs/api/` in the source checkout.
 
 [Get started with the HTTP API](/http-api)
 
 ## Sign in to the box
 
-With SSH access you can open a terminal on the box, look at the logs and change things that have no setting. It's off by default, and you sign in with your own key, not a password.
+SSH lets you open a terminal and read logs on the box. Developer keys are off by default. The SSH server still accepts authorised maintenance keys from an existing installation.
 
 > [!WARNING]<br>
 > SSH gives you full control of the box, so a wrong command can break it. Only give access to people and programs you trust.
@@ -42,4 +42,4 @@ With SSH access you can open a terminal on the box, look at the logs and change 
 
 ## Build it yourself
 
-The source code is on GitHub. [Building and deploying](/building) shows how to build Freetvbox and put your own version on a box.
+See the [build notes](/building) and [preview checklist](/preview) for local testing. The source preview does not provide a supported installation path.

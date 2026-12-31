@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define main static __attribute__((unused)) freetvboxd_main
 #include <time.h>
 static int pretend_nanosleep(const struct timespec *wait, struct timespec *left);

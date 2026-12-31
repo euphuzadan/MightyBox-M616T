@@ -160,6 +160,7 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define PIP_FROZEN_TEXT "Picture in picture closed because the picture stopped"
 #define PIP_NO_TUNER_TEXT "No tuner is free for that channel"
 #define PIP_UNAVAILABLE_TEXT "Picture in picture isn't available"
+#define PIP_4K_REFUSED_TEXT "Try again to use picture in picture in 1080p"
 #define PIP_CHANNEL_REFUSED_TEXT "This channel can't play in picture in picture"
 #define STREAM_PICTURE_URL "http://127.0.0.1:9990/timeshift/stream?segment=%u&offset=%llu"
 
@@ -188,6 +189,7 @@ struct playback {
   int64_t over_since_ms;
   int growth_known;
   int end_told;
+  int paused_at_eof;
   struct ts_tracks tracks;
   uint16_t audio_pid_wanted;
   int audio_pending;
@@ -796,13 +798,14 @@ void player_describe_json(char *out, size_t size) {
     pip.pictures[1].uuid, pip.unavailable);
 }
 
-unsigned player_live_picture_height(unsigned request_id) {
+unsigned player_live_picture_size(unsigned *width, unsigned request_id) {
   pthread_mutex_lock(&player_lock);
   const int live = playing && current.media == PLAYER_LIVE && current.request == request_id;
   pthread_mutex_unlock(&player_lock);
   if (!live) return 0;
   word video[DECODER_STATUS_WORDS] = {0};
   mosaic_main_decoder_status(video);
+  if (width) *width = video[VIDEO_STATUS_WIDTH];
   return video[VIDEO_STATUS_HEIGHT];
 }
 
@@ -1334,11 +1337,18 @@ static void begin_growth(void) {
   pthread_mutex_unlock(&player_lock);
   if (superseded(current.request)) return;
   growing_recording_begin(&growing, path, length, total_ms, timeshift_now_ms());
-  vendor_wait_at_the_end(growing.written);
+  /* With opaque streams the decoder must report the original EOF. Holding
+   * the read open here would prevent open_the_rest from resuming the file. */
+  vendor_wait_at_the_end(growing.written && !vendor_requires_reopen());
+  if (growing.followed && vendor_requires_reopen()) say("PLAYER GROWING MODE=REOPEN");
   if (growing.followed) say("PLAYER GROWING LENGTH_MS=%u WRITTEN=%d", total_ms, growing.written);
 }
 
 static void take_growth(void) {
+  if (vendor_requires_reopen()) {
+    vendor_wait_at_the_end(0);
+    return;
+  }
   const int rc = vendor_grow(growing.size, (unsigned)growing.total_ms);
   if (rc == VENDOR_BUSY) return;
   vendor_wait_at_the_end(growing.written && !rc);
@@ -1401,6 +1411,7 @@ static int recording_never_opens(void) {
 
 static void follow_recording_end(void) {
   if (!playing || current.media != PLAYER_RECORDING) return;
+  if (current.paused_at_eof) return;
   const int stays_over = recording_stays_over();
   if (growing.followed && growing.written) return;
   const int rest_looked_for = !growing.followed || current.end_told;
@@ -1422,7 +1433,19 @@ static void open_the_rest(void) {
   const int enough = growing.total_ms ? left_ms >= GROWING_REOPEN_MS
     : growing.size - length >= GROWING_REOPEN_BYTES;
   if (growing.written && !enough) return;
-  restart_recording_here();
+  if (current.paused || superseded(current.request)) return;
+  unsigned resume_ms = 0;
+  if (!recording_position(&resume_ms)) {
+    if (published.position_request != current.request || !published.position_ms) {
+      end_by_itself(UI_PLAYER_FAILED, "Could not find the resume point");
+      return;
+    }
+    resume_ms = published.position_ms;
+  }
+  say("PLAYER GROWING REOPEN");
+  restart_recording_at(resume_ms);
+  if (playing && !current.position_trusted && !superseded(current.request))
+    end_by_itself(UI_PLAYER_FAILED, "Could not resume this recording");
 }
 
 static int recording_total(unsigned *total_ms) {
@@ -1491,7 +1514,7 @@ static int seek_landed(unsigned request_id, unsigned start_ms) {
     const unsigned distance = position_ms > start_ms
       ? position_ms - start_ms
       : start_ms - position_ms;
-    if (!rc && distance < SEEK_TOLERANCE_MS) return 1;
+    if (!rc && distance < SEEK_TOLERANCE_MS && (position_ms || start_ms < SEEK_MIN_MS)) return 1;
   }
   return 0;
 }
@@ -1522,6 +1545,13 @@ static void toggle_pause(void) {
   }
   if (!playing || current.media == PLAYER_LIVE || current.media == PLAYER_OWN_STREAM) return;
   const int pausing = !current.paused;
+  /* The decoder has stopped here, so Pause belongs to the pending reopen. */
+  if (current.paused_at_eof || (pausing && current.growth_known && growing.followed &&
+      growing.written && vendor_requires_reopen() && recording_over())) {
+    current.paused_at_eof = pausing;
+    publish_paused(pausing);
+    return;
+  }
   if (!pausing && current.media == PLAYER_MEDIA) {
     resume_media();
     return;
@@ -1615,7 +1645,14 @@ static int recording_position(unsigned *position_ms) {
   const int known = !vendor_place(&vendor_ms);
   const int64_t now_ms = current.paused ? last_seek.at_ms : timeshift_now_ms();
   const struct playback_reading reading = {known, vendor_ms, video_pts(), now_ms};
-  return playback_seek_position(&last_seek, &reading, position_ms);
+  const int valid = playback_seek_position(&last_seek, &reading, position_ms);
+  /* Some players reset their clock as soon as the old length is reached.
+   * Keep the last position from this request while we wait for more data. */
+  if (valid && !*position_ms && current.growth_known && growing.followed &&
+      published.position_request == current.request && published.position_ms &&
+      vendor_requires_reopen() && recording_over())
+    *position_ms = published.position_ms;
+  return valid;
 }
 
 static void note_seek(unsigned target_ms) {
@@ -1728,6 +1765,15 @@ static void restart_recording_at(unsigned at_ms) {
   tell_recording_place(at_ms);
   begin_switch();
   const int stop_rc = vendor_stop();
+  if (superseded(before.request)) {
+    start_outputs();
+    pthread_mutex_lock(&player_lock);
+    playing = 0;
+    pthread_mutex_unlock(&player_lock);
+    publish_shift();
+    publish_choices();
+    return;
+  }
   apply_surround_sound("START");
   const int failed = start_recording(before.request, path, at_ms, message, sizeof message);
   start_outputs();
@@ -3026,7 +3072,8 @@ static void open_pip(const char *uuid, int corner) {
     if (plan.claim) freetvboxd_live_release(window.tag);
     memset(pip.pictures, 0, sizeof pip.pictures);
     pip.unavailable = structural_failure(mosaic_failed_at());
-    pip_notice(pip.unavailable ? PIP_UNAVAILABLE_TEXT : PIP_CHANNEL_REFUSED_TEXT);
+    const char *refusal = pip.unavailable ? PIP_UNAVAILABLE_TEXT : PIP_CHANNEL_REFUSED_TEXT;
+    pip_notice(strcmp(mosaic_failed_at(), "separate_windows") ? refusal : PIP_4K_REFUSED_TEXT);
     restart_big_alone();
     return;
   }

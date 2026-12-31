@@ -5,6 +5,8 @@ description: What Freetvbox does on a Fetch Mighty, what you need, and what stay
 
 # What Freetvbox is
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 Freetvbox is free software that turns a Fetch Mighty set-top box into a free-to-air TV box and recorder. It replaces the Fetch software, so you don't need a Fetch account or a subscription, and it works with the Fetch remote you already have. It's built for speed, with none of the old clutter.
 
 You can change your mind, too. Your Fetch recordings and the Fetch software both stay on the box, so you can [go back to Fetch](/uninstall).
@@ -48,10 +50,10 @@ Once it's installed, TV, the guide and recordings work without the internet. You
 
 ## PDF guide
 
-The whole guide is also a [PDF](https://furey.github.io/freetvbox/freetvbox-guide.pdf), laid out for A4 paper. It's made again each time the website changes, and leaves out the pages for developers.
+The [original Freetvbox PDF guide](https://furey.github.io/freetvbox/freetvbox-guide.pdf) covers upstream software only. Check [MightyBox preview notes](preview.md) for the fork.
 
 ## Freetvarr
 
-If you run a home server, have a look at [Freetvarr](https://github.com/furey/freetvarr), my other TV project. It records free-to-air TV into a media library such as Plex, and it can [use a Freetvbox](/freetvarr) to do it.
+James Furey also maintains [Freetvarr](https://github.com/furey/freetvarr). It records free-to-air TV into a media library such as Plex and can [use a Freetvbox](/freetvarr) to do it.
 
 Next: [Install](/install).

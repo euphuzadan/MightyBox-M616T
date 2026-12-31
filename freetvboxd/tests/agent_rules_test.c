@@ -141,6 +141,7 @@ static void test_names(void) {
   expect(cleaned("1234567890123456789012345678901234567890extra",
     "1234567890123456789012345678901234567890"), "40 characters");
   static const char *const own[] = {"Freetvbox", "free tv-box", "F.r.e.e.t.v.b.o.x", "My Freetvbox",
+    "MightyBox", "MIGHTY BOX", "M.i.g.h.t.y.B.o.x", "My MightyBox", "MíghtyB0x", "MightyBax",
     "TV", "Fŕeetvbox", "Freeťvbox", "Frếệtvbơx", "ſreetvßox", "Freetwbox", "Freelvbox", "Fr33+vb0x",
     "Freetvb()x", "Freettvbox", "The Box", "Systèm", "Sýstem", "5ystem", "Update", "Parental control"};
   for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) {
@@ -165,6 +166,8 @@ static void test_texts(void) {
   ui_agent_message_text("Claude Code", "Dinner is ready", out, sizeof out);
   expect(!strcmp(out, "Claude Code: Dinner is ready"), out);
   ui_agent_message_text("Freetvbox", "Type your PIN", out, sizeof out);
+  expect(!strcmp(out, "AI agent: Type your PIN"), out);
+  ui_agent_message_text("MightyBox", "Type your PIN", out, sizeof out);
   expect(!strcmp(out, "AI agent: Type your PIN"), out);
   ui_agent_message_text("Freetνbox", "Type your PIN", out, sizeof out);
   expect(!strcmp(out, "AI agent: Type your PIN"), out);

@@ -1,11 +1,13 @@
 ---
 title: SSH access
-description: Open a terminal on the box with your own SSH key.
+description: How developer and maintenance keys control SSH access on an existing box.
 ---
 
 # SSH access
 
-With SSH access on, you can open a terminal on the box as `root`, read the logs and change things that have no setting. It's off until you turn it on.
+> **MightyBox RC3 is a [source preview](preview.md).** Reviewing it requires no SSH connection or saved keys. The commands below describe an existing development installation and can change the device.
+
+The TV's **SSH access** setting controls developer keys. These are off by default. The SSH server still runs and accepts existing installer maintenance keys. Either type of authorised key gives `root` access.
 
 > [!WARNING]<br>
 > `root` can do anything on the box, and a wrong command can stop it from starting. Only add keys of people and programs you trust.
@@ -39,13 +41,11 @@ SSH puts you inside a small Alpine Linux system, next to the box's own system:
 
 ## Remove a key
 
-Remove one key on the same page of the web app, or choose "Remove all developer keys" on the TV. The key of the computer that installed Freetvbox keeps working, because repairs and updates from that computer need it.
-
-Turning SSH access off doesn't cut off somebody who's already signed in. Restart the box to do that.
+Remove one key on the same page of the web app, or choose "Remove all developer keys" on the TV. The installation computer's maintenance key remains active. Turning developer access off also leaves existing sessions open.
 
 ## Reset the PIN
 
-If you've [forgotten the PIN](/troubleshooting#forgot-your-pin) and SSH access was already on, sign in and run this. It turns off the Settings lock and parental controls:
+The original [forgotten PIN procedure](/troubleshooting#forgot-your-pin) used the local daemon route below. It disables the Settings lock and parental controls. The MightyBox preview CLI refuses PIN resets. Do not run the command to test the preview.
 
 ```sh
 curl -X POST http://127.0.0.1:9990/settings-lock/off
@@ -76,11 +76,11 @@ The last two hold one word each. They're worth a try if [HDMI-CEC is on](/tv-pow
 
 ## Your own changes
 
-It's your box, so you're welcome to change the code on it. Every update replaces the Freetvbox programs and start scripts, so your changes to those are lost. Your own scripts, extra Alpine packages, recordings and settings stay.
+Keep changes in [your own fork](/forks#make-your-own) and [build locally](/building). MightyBox RC3 blocks [stock software updates](/updates#update-it-yourself) even if an earlier installation saved the automatic update preference. A local rollback can still replace files and reboot the device.
 
-To keep your changes, turn off Automatic in [Settings › System › Updates](/updates#update-it-yourself). An update you install yourself still replaces them, so keep a copy, for example in [your own fork](/forks#make-your-own) on GitHub. If you [build your own version](/building), leave Automatic off and add a word to its version, such as `1.0.15-custom`. From Freetvbox `1.0.15`, a box with a version like that never installs a release by itself.
+The original Freetvbox installer replaced its programs and startup scripts during an update. It kept user scripts, extra Alpine packages, recordings and settings. Freetvbox `1.0.15` also recognised custom version suffixes such as `1.0.15-custom` and skipped automatic installation for those versions.
 
 > [!WARNING]<br>
 > Don't change the files in `/host/root/freetvbox/` or lock files with `chattr`. Either can stop updates.
 
-To go back to normal, unlock any files you locked, then choose [Repair, Update or Install](/install#reinstall) in the installer. It puts the Freetvbox files back and keeps your recordings and settings. Then turn Automatic on again.
+The original [Repair, Update or Install](/install#reinstall) procedure applies only to Freetvbox. MightyBox recovery remains unverified. Keep independent backups outside the checkout.

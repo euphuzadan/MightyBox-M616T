@@ -277,7 +277,7 @@ static void test_json_shape(void) {
   values.values[SETTING_CLOCK] = 24;
   values.values[SETTING_TV_CONTROL] = 1;
   values.values[SETTING_CHANNEL_FILTER] = 2;
-  values.values[SETTING_RESOLUTION] = 4;
+  values.values[SETTING_RESOLUTION] = UI_RESOLUTION_COUNT;
   snprintf(values.menu_title_name, sizeof values.menu_title_name, "Lounge");
   char *text = settings_api_json(&values);
   cJSON *json = cJSON_Parse(text);

@@ -5,10 +5,10 @@ import {EventEmitter} from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {fileURLToPath, pathToFileURL} from 'node:url'
+import {pathToFileURL} from 'node:url'
 import {catchStrayErrors, isClosedReplyError} from '../src/stray-errors.js'
 
-const CLI = fileURLToPath(new URL('../bin/freetvbox.js', import.meta.url))
+const fixture = new URL('./cli-fixture.js', import.meta.url)
 
 const closedReply = (frame = 'Parser.finish (node:internal/deps/undici/undici:7433:9)') =>
   Object.assign(new Error('The expression evaluated to a falsy value:\n\n  assert(!this.paused)\n'), {
@@ -54,7 +54,9 @@ const runCli = (t, thrown) => {
   const preload = path.join(home, 'throw.mjs')
   fs.writeFileSync(preload, `setTimeout(() => { throw ${thrown} }, 700)\nsetTimeout(() => {}, 1200)\n`)
   const {status, stdout, stderr} = spawnSync(process.execPath,
-    ['--import', pathToFileURL(preload).href, CLI, 'fingerprint'],
+    ['--import', pathToFileURL(preload).href, '--input-type=module', '-e',
+      `import {runCli} from ${JSON.stringify(fixture.href)}; await runCli({dispatch: async () => {}})`,
+      '--', 'test-cli', 'fingerprint'],
     {encoding: 'utf8', env: {...process.env, HOME: home, FREETVBOX_HOME: path.join(home, 'state')}})
   const logs = path.join(home, 'state', 'logs')
   return {status, shown: stdout + stderr,

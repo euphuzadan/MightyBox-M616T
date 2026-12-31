@@ -13,8 +13,8 @@
 #define PIP_WINDOW_WIDTH 384
 #define PIP_WINDOW_HEIGHT 216
 #define PIP_WINDOW_NEAR 60
-#define PIP_WINDOW_FAR_X 836
-#define PIP_WINDOW_FAR_Y 444
+#define PIP_SMALL_WIDTH 320
+#define PIP_SMALL_HEIGHT 180
 #define PIP_SD_WIDTH 720
 #define PIP_SD_HEIGHT 576
 #define PIP_HD_WIDTH 1920
@@ -77,6 +77,7 @@ struct pip_arrival {
 int pip_corner_or_default(int corner);
 struct pip_rect pip_window_rect(int corner, int display_width, int display_height);
 struct pip_rect pip_full_rect(int display_width, int display_height);
+int pip_needs_separate_windows(int display_width);
 struct pip_size pip_decode_size(const char *video_type);
 int pip_size_holds(struct pip_size open, struct pip_size wanted);
 uint32_t pip_vendor_video_codec(const char *video_type);

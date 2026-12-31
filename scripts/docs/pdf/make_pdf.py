@@ -6,13 +6,9 @@ from html import escape
 from pathlib import Path
 from xml.etree import ElementTree
 
-import tinyhtml5
-from weasyprint import HTML
-
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-SITE = 'https://furey.github.io'
-BASE = '/freetvbox/'
+BASE = '/MightyBox/'
 LEFT_OUT = {'For developers'}
 DROPPED_CLASSES = {'dark', 'narrow', 'header-anchor', 'copy', 'lang', 'source-card__choice',
                    'source-card__copy', 'source-card__status', 'visually-hidden',
@@ -21,6 +17,8 @@ DROPPED_TAGS = {'button', 'script', 'style', 'select', 'label', 'wbr'}
 
 
 def main():
+    from weasyprint import HTML
+
     dist, output = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
     groups = read_groups()
     chapters = {link: read_chapter(dist, link) for _, items in groups for _, link in items}
@@ -34,7 +32,7 @@ def main():
 
 
 def read_groups():
-    config = (REPO / 'docs/.vitepress/config.mjs').read_text()
+    config = (REPO / 'docs/.vitepress/config.mjs').read_text(encoding='utf-8')
     sidebar = re.search(r'const sidebar = \[\n(.*?)\n\]\n', config, re.S)[1]
     groups = []
     for block in re.split(r'\n  \},?\n?', sidebar):
@@ -46,7 +44,10 @@ def read_groups():
 
 
 def read_chapter(dist, link):
-    page = tinyhtml5.parse((dist / f'{link}.html').read_text(), namespace_html_elements=False)
+    import tinyhtml5
+
+    html = (dist / f'{link}.html').read_text(encoding='utf-8')
+    page = tinyhtml5.parse(html, namespace_html_elements=False)
     return next(node for node in page.iter('div') if 'vp-doc' in classes(node))
 
 
@@ -124,17 +125,13 @@ def keep_text_after(parent, previous, text):
 
 
 def show_film(video, dist):
-    address = SITE + next(source.get('src') for source in video.iter('source'))
     poster, label, tail = video.get('poster'), video.get('aria-label'), video.tail
     video.clear()
     video.tail = tail
     video.tag = 'figure'
     video.set('class', 'film')
     ElementTree.SubElement(video, 'img', src=file_of(poster, dist), alt=label)
-    caption = ElementTree.SubElement(video, 'figcaption')
-    caption.text = f'Video: {label}. Watch it at '
-    ElementTree.SubElement(caption, 'a', {'href': address, 'class': 'address'}).text = \
-        address.removeprefix('https://')
+    ElementTree.SubElement(video, 'figcaption').text = label
 
 
 def show_picture(image, dist):
@@ -160,13 +157,19 @@ def point_link(node, link, chapters):
         node.set('href', f'#{anchor(link, href[1:])}')
         node.set('class', 'inside')
         return
-    if href.startswith(BASE):
-        page, _, part = href.removeprefix(BASE).partition('#')
+    # VitePress emits both site paths and relative links from Markdown.
+    if href.startswith((BASE, './')):
+        page, _, part = href.removeprefix(BASE).removeprefix('./').partition('#')
         if page in chapters:
             node.set('href', f'#{anchor(page, part) if part else chapter_id(page)}')
             node.set('class', 'inside')
-            return
-        node.set('href', SITE + href)
+        else:
+            # Developer chapters are available in the checkout, outside this PDF.
+            node.tag = 'span'
+            node.attrib.pop('href')
+            if (REPO / 'docs' / f'{page}.md').is_file():
+                ElementTree.SubElement(node, 'span').text = f' (docs/{page}.md)'
+        return
     add_footnote(node)
 
 
@@ -181,7 +184,7 @@ def add_footnote(node):
 
 def page_of(groups, chapters):
     version = re.search(r'#define FREETVBOXD_VERSION "([^"]+)"',
-                        (REPO / 'freetvboxd/freetvboxd.c').read_text())[1]
+                        (REPO / 'freetvboxd/freetvboxd.c').read_text(encoding='utf-8'))[1]
     today = date.today()
     made = f'{today.day} {today:%B %Y}'
     contents = ''.join(contents_of(title, items, chapters) for title, items in groups)
@@ -189,10 +192,15 @@ def page_of(groups, chapters):
         f'<section class="chapter" id="{chapter_id(link)}">'
         f'<p class="part">{escape(title)}</p>{as_html(chapters[link])}</section>'
         for title, items in groups for _, link in items)
-    cover = (HERE / 'cover.html').read_text().replace('{version}', version).replace('{date}', made)
-    return (f'<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><title>Freetvbox guide'
-            f'</title><meta name="author" content="James Furey"><meta name="description" '
-            f'content="The guide to Freetvbox {version}, made on {made}"></head><body>{cover}'
+    # WeasyPrint drops the gradient on the M in the SVG favicon.
+    cover = (HERE / 'cover.html').read_text(encoding='utf-8').format(
+        version=version, date=made, preview=(REPO / 'docs/preview').as_uri(),
+        mark=(REPO / 'web-app/web/icon-512.png').as_uri())
+    return (f'<!doctype html><html lang="en-AU"><head><meta charset="utf-8">'
+            f'<title>MightyBox RC3 source preview</title>'
+            f'<meta name="author" content="@euphuzadan (MightyBox), James Furey (Freetvbox)">'
+            f'<meta name="description" content="Source review for the Fetch Mighty M616T, '
+            f'device version {version}, generated on {made}"></head><body>{cover}'
             f'<nav class="contents"><h1>Contents</h1>{contents}</nav>{body}</body></html>')
 
 

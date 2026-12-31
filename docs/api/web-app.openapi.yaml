@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
-  title: Freetvbox web app API
+  title: MightyBox web app API
   version: 1.1.0
   summary: Pair a device, read box status, press remote keys, read the guide, and schedule recordings over the LAN.
   description: |
-    `freetvbox-web` is the web server on the box. It listens on port `80`, serves the web app page at `/`, and serves this JSON API under `/api/v1/`. It is a separate process from freetvboxd, so a crash never stops live TV or recordings.
+    In the MightyBox RC3 source preview, `freetvbox-web` serves the web app at `/`, the local reference at `/api` and this JSON API under `/api/v1/`. It listens on port `80` over plain HTTP. Keep the box on a trusted network and protect pairing tokens.
 
-    Authentication uses a pairing token.
+    The reference files are `docs/api/web-app.openapi.yaml` and `docs/api/freetvboxd.openapi.yaml`. The installer CLI guard leaves the HTTP API active. Requests can still change settings, delete recordings or trigger rollback. Stock software updates are disabled.
+
+    Most web app requests use a pairing token. The original header names, cookie and settings values remain compatible with Freetvbox clients.
 
     1. `POST /api/v1/pair/start` shows a six-digit code on the TV for two minutes.
     2. `POST /api/v1/pair` with that code returns a `token`.
@@ -24,9 +26,9 @@ info:
 
     Owners and scripts can also make a token on the box with `freetvbox-web --new-token <label>`.
 
-    Errors from this API are JSON: `{"error": "<plain-English message>"}`. Requests for paths outside `/api/` and `/media/` serve the web app files and answer `GET` only. The `/media/` routes carry playlists and video; they accept the media key as well as a token.
+    API errors use JSON such as `{"error": "<plain-English message>"}`. The `/media/` routes carry playlists and video and accept a media key or a pairing token. Guest tuner routes such as `/discover.json` require sharing to be enabled and an allowed home network client.
 
-    `POST /api/v1/watch` plays a channel or a recording on the TV. The box-only freetvboxd routes (for example the video screenshot) are not exposed here; reach them over SSH, with SSH access on, then `curl http://127.0.0.1:9990/...` (see `freetvboxd.openapi.yaml`).
+    `POST /api/v1/watch` plays a channel or recording on the TV. Some daemon functions, such as capturing the video picture, are available only on the box. See `docs/api/freetvboxd.openapi.yaml`.
   license:
     name: GPL-3.0
     identifier: GPL-3.0-only
@@ -58,9 +60,9 @@ tags:
   - name: Games
     description: List, upload and delete game files.
   - name: Update
-    description: Check for an update, install it, or restore the previous version.
+    description: The preview blocks automatic and manual stock updates. Rollback can still change files and restart the box.
   - name: Developer
-    description: SSH access state and SSH keys.
+    description: Developer SSH key state and key management.
   - name: Agents
     description: Keys of the MCP server for AI apps. The MCP server itself answers at `POST /mcp`, with one of these keys and never with a pairing token.
   - name: Power
@@ -84,8 +86,6 @@ paths:
       responses:
         '202':
           description: Code on screen.
-        '403':
-          $ref: '#/components/responses/MissingPairingHeader'
           content:
             application/json:
               schema:
@@ -96,6 +96,8 @@ paths:
                     type: integer
                     description: Seconds the code stays valid.
               example: {expires_in: 120}
+        '403':
+          $ref: '#/components/responses/MissingPairingHeader'
         '429':
           description: A code is already on the TV, or pairing is locked after wrong codes.
           content:
@@ -1502,7 +1504,7 @@ paths:
       tags: [Media]
       operationId: getTunerDevice
       summary: Describe the box to a media server
-      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. Plex and Jellyfin read it when a person types the address of the box. `TunerCount` is the `share_tuner_count` setting.
+      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. `TunerCount` is the effective limit. It starts at the saved `share_tuner_count` of 1–4. A valid routes file with `slots=16` and a secondary route expands counts of 2–4 to 16. Discovery does not test tuner availability. An invalid configuration returns `503`.
       security: []
       responses:
         '200':
@@ -1523,7 +1525,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: The box or the TV service did not answer.
+          description: Invalid tuner relay configuration or no response from the box or TV service.
           content:
             application/json:
               schema:
@@ -1554,7 +1556,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: The box or the TV service did not answer.
+          description: Invalid tuner relay configuration or no response from the box or TV service.
           content:
             application/json:
               schema:
@@ -1585,7 +1587,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: The box or the TV service did not answer.
+          description: Invalid tuner relay configuration or no response from the box or TV service.
           content:
             application/json:
               schema:
@@ -1616,7 +1618,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: The box or the TV service did not answer.
+          description: Invalid tuner relay configuration or no response from the box or TV service.
           content:
             application/json:
               schema:
@@ -1647,7 +1649,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: The box or the TV service did not answer.
+          description: Invalid tuner relay configuration or no response from the box or TV service.
           content:
             application/json:
               schema:
@@ -1657,7 +1659,7 @@ paths:
       tags: [Media]
       operationId: getTunerStream
       summary: Stream a channel to a media server
-      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. The `share_tuner_count` setting is the number of streams at the same time. A stream that a paired device started counts too. It never stops a stream that a paired device started; a paired device, the TV or a recording can stop it. The box checks parental controls and the settings again every 10 seconds. A lower count stops the newest streams.
+      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. Local and secondary streams share the effective limit from `/discover.json` with live playback in the web app, which takes priority. Routing is fixed at the start of the stream. The box rechecks sharing permissions and capacity about every 10 seconds. A lower count can stop the newest guest streams.
       security: []
       parameters:
         - $ref: '#/components/parameters/Uuid'
@@ -1680,7 +1682,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Every shared tuner is in use, no tuner is free, or the box did not answer.
+          description: The relay configuration or channel mapping is invalid, every shared slot is in use, no tuner is free, or the box did not answer.
           content:
             application/json:
               schema:
@@ -2048,8 +2050,8 @@ paths:
     post:
       tags: [Update]
       operationId: checkUpdate
-      summary: Check for an update
-      description: Starts an update check on the box. The call relays to freetvboxd `GET /update/check` and passes the JSON and the status code through. No request body.
+      summary: Request an update check
+      description: Relays to freetvboxd `GET /update/check` and returns the current state. The preview check completes asynchronously with `no-key` before any release request. No request body.
       responses:
         '200':
           description: The update state, in the same shape as `freetvboxd.update` in `GET /api/v1/status`.
@@ -2067,8 +2069,8 @@ paths:
     post:
       tags: [Update]
       operationId: installUpdate
-      summary: Install a ready update now
-      description: Asks the box to install an update that is ready. The request skips the idle-time rule only; the box still waits while something records. The call relays to freetvboxd `GET /update/install` and passes the JSON and the status code through. No request body. The state shows `install_requested` `true` until the install starts.
+      summary: Request installation (disabled in this preview)
+      description: Relays to freetvboxd `GET /update/install`. The preview ignores the install request and returns the current state. HTTP 200 does not indicate installation. No request body.
       responses:
         '200':
           description: The update state.
@@ -2086,8 +2088,8 @@ paths:
     post:
       tags: [Update]
       operationId: revertUpdate
-      summary: Restore the previous version
-      description: Asks the box to restore the version that ran before the last update. The call relays to freetvboxd `GET /update/revert` and passes the JSON and the status code through. No request body. The box restarts when the restore runs. The restore waits while something records; the state stays and `waiting` shows `recording`.
+      summary: Request rollback to a stored version
+      description: Relays to freetvboxd `GET /update/revert`. This remains active in the preview and can replace files and restart the box. Recovery is unverified. While a recording is in progress, `waiting` shows `recording`. No request body.
       responses:
         '200':
           description: The update state.
@@ -2185,11 +2187,11 @@ paths:
     get:
       tags: [Developer]
       operationId: getDeveloper
-      summary: SSH access state
+      summary: Developer SSH key state
       description: |
-        Returns whether SSH access is on and the developer SSH keys. Only the TV turns SSH access on or off (Settings › System › Developer › SSH access).
+        Returns the developer key setting and the list of developer SSH keys. Only the TV changes this setting (Settings › System › Developer › SSH access).
 
-        With SSH access on, sign in with `ssh root@<box-ip>`, then run `curl http://127.0.0.1:9990/...` on the box to reach the box-only freetvboxd routes.
+        Turning off developer keys leaves the SSH server running and existing installer maintenance keys active.
       responses:
         '200':
           description: Developer state.
@@ -3016,7 +3018,7 @@ paths:
         '403':
           $ref: '#/components/responses/SettingsLocked'
         '409':
-          description: '`Freetvbox can''t restart during a recording`, `Freetvbox can''t restart just before a recording`, `Freetvbox can''t restart during a channel scan`, or no TV screen on this box.'
+          description: '`MightyBox can''t restart during a recording`, `MightyBox can''t restart just before a recording`, `MightyBox can''t restart during a channel scan`, or no TV screen on this box.'
           content:
             application/json:
               schema:
@@ -3130,7 +3132,7 @@ paths:
       tags: [Control]
       operationId: testInternetSpeed
       summary: Test the internet speed
-      description: Starts a download test of at most 10 seconds, or returns the test that runs now. The box reads a release file of Freetvbox from GitHub and keeps nothing.
+      description: Starts a download test of at most 10 seconds, or returns the test that runs now. By default, the speed test reads an upstream Freetvbox release file from GitHub and discards the bytes. It performs no installation.
       responses:
         '200':
           description: The state now.
@@ -3161,7 +3163,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {format: freetvbox-backup, version: 1, freetvbox: 0.126.0, saved_at: 1797900000, settings: {clock: '12'}, favourites: [], hidden_channels: [], series: [], series_left_out: [], priority: [one-offs]}
+              example: {format: freetvbox-backup, version: 1, freetvbox: 1.0.15-mighty, saved_at: 1797900000, settings: {clock: '12'}, favourites: [], hidden_channels: [], series: [], series_left_out: [], priority: [one-offs]}
         '401':
           $ref: '#/components/responses/Unauthorised'
         '502':
@@ -3201,7 +3203,7 @@ paths:
               schema: {type: object}
               example: {restored: true, restarting: true, series_left_out: [], series_switched_off: [], series_kept: []}
         '400':
-          description: '`That file is not a Freetvbox backup`, `This backup file is damaged. Nothing was changed`, or `This backup needs a newer version of Freetvbox`.'
+          description: '`That file is not a compatible backup`, `This backup file is damaged. Nothing was changed`, or `This backup needs a newer version of MightyBox`.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3218,7 +3220,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: '`Freetvbox can''t restart during a recording`, or a restore already runs.'
+          description: '`MightyBox can''t restart during a recording`, or a restore already runs.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4027,7 +4029,7 @@ components:
             $ref: '#/components/schemas/Error'
           example: {error: Missing X-Freetvbox header}
     MediaUnauthorised:
-      description: 'Neither a paired token nor the media key came with the request: `Open this link from the Freetvbox web app`.'
+      description: 'Neither a paired token nor the media key came with the request: `Open this link from the MightyBox web app`.'
       content:
         application/json:
           schema:
@@ -4179,12 +4181,12 @@ components:
       type: object
       required: [automatic, state, result, waiting, install_requested, current, available, failed, previous, self_check, last_check]
       properties:
-        automatic: {type: boolean, description: '`true` when the TV setting allows automatic updates.'}
+        automatic: {type: boolean, description: 'Effective update policy. Always `false` for this MightyBox preview, regardless of the saved `auto_update` setting.'}
         state: {type: string, enum: [idle, checking, downloading, ready, installing]}
         result: {type: string, enum: [none, current, unreachable, rejected, no-key, no-clock, disk, install-failed], description: The result of the last check or install.}
         waiting: {type: string, enum: [none, clock, tvheadend, recording, due, in-use], description: What an install or restore waits for. `recording` while something records.}
         install_requested: {type: boolean}
-        current: {type: string, description: The running version.}
+        current: {type: string, description: The running version., example: 1.0.15-mighty}
         available: {type: string, description: The version that is ready or downloading. Empty when none.}
         failed: {type: string, description: The version that failed its trial. Empty when none.}
         previous: {type: string, description: The version that a restore returns to. Empty when there is none.}
@@ -4417,7 +4419,7 @@ components:
         auto_delete_watched: {type: boolean, description: 'Deletes each recording 7 days after it was watched, whatever the free space. Off at first.'}
         keep_deleted_recordings: {type: boolean, description: 'On: Delete moves a recording to Deleted. Off: Delete removes the file. On at first.'}
         share_tuners: {type: boolean, description: 'On: media servers such as Plex and Jellyfin on the home network list the TV channels and stream them, with no login. Off at first.'}
-        share_tuner_count: {type: integer, enum: [1, 2, 3, 4], description: 'How many channels media servers can stream at the same time while `share_tuners` is on. `1` at first. The TV and recordings can stop these streams.'}
+        share_tuner_count: {type: integer, enum: [1, 2, 3, 4], description: 'Saved sharing count, initially `1`. A valid relay configuration with `slots=16` and a secondary route can expand counts of 2–4 to 16 at runtime.'}
         live_pause_hours: {type: integer, enum: [1, 2, 4], description: 'How far back live TV can go. `2` at first. When there is room for less than 22 hours of HD, the box keeps 1 hour until there is space again. The choice stays.'}
         skip_back_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Left goes back in a recording, and in live TV that is behind. `10` at first.'}
         skip_forward_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Right goes forward in a recording, and in live TV that is behind. `30` at first.'}
@@ -4461,7 +4463,7 @@ components:
         extra_button_6: {type: string, pattern: '^(nothing|live_tv|guide|recordings|radio|games|search|channel:[0-9a-fA-F]+)$', description: 'What Extra button 6 opens, as `netflix_button`. Present only after the button is added on the TV.'}
         extra_button_7: {type: string, pattern: '^(nothing|live_tv|guide|recordings|radio|games|search|channel:[0-9a-fA-F]+)$', description: 'What Extra button 7 opens, as `netflix_button`. Present only after the button is added on the TV.'}
         extra_button_8: {type: string, pattern: '^(nothing|live_tv|guide|recordings|radio|games|search|channel:[0-9a-fA-F]+)$', description: 'What Extra button 8 opens, as `netflix_button`. Present only after the button is added on the TV.'}
-        auto_update: {type: boolean}
+        auto_update: {type: boolean, description: 'Saved preference. The preview keeps automatic software updates disabled.'}
         subtitles: {type: boolean}
         prefer_audio_description: {type: boolean}
         subtitle_size: {type: string, enum: [standard, large]}

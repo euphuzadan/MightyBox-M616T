@@ -77,7 +77,7 @@ uninstall_boot() {
   wait_for 60 drivers_loaded || echo "UNINSTALL drivers not loaded"
   start_dhcp
   set_root_password
-  wait_for 60 sata_present && mount_data
+  wait_for 60 sata_present && mount_data || stop "UNINSTALL disk validation failed"
   sh $home/uninstall.sh check
   [ $? = 3 ] && { echo "UNINSTALL did not start; normal start"; return 0; }
   commit_boot
@@ -331,8 +331,30 @@ restrict_telnet() {
 }
 
 mount_data() {
-  mkdir -p /tmp/sda1
-  grep -q ' /tmp/sda1 ' /proc/mounts || mount -t xfs $data_disk /tmp/sda1
+  if [ "$data_disk" = /dev/sda ]; then
+    [ ! -e /dev/sda1 ] && whole_disk_known || return 1
+  fi
+  checked_mount "$data_disk"
+}
+
+checked_mount() {
+  local data_disk=$1 valid
+  [ ! -L /tmp/sda1 ] && mkdir -p /tmp/sda1 || return 1
+  if grep -q ' /tmp/sda1 ' /proc/mounts; then
+    [ "$(grep -c ' /tmp/sda1 ' /proc/mounts)" = 1 ] || return 1
+    grep -q "^$data_disk /tmp/sda1 xfs rw," /proc/mounts || return 1
+  else
+    [ "$2" != existing ] || return 1
+    ! grep -q "^$data_disk " /proc/mounts || return 1
+    if [ "$data_disk" = /dev/sda ]; then
+      mount -t xfs -o ro,norecovery /dev/sda /tmp/sda1 || return 1
+      valid=0
+      if [ -d /tmp/sda1/PVR ] && [ ! -L /tmp/sda1/PVR ]; then valid=1; fi
+      umount /tmp/sda1 && [ "$valid" = 1 ] || return 1
+    fi
+    mount -t xfs "$data_disk" /tmp/sda1 || return 1
+  fi
+  [ "$data_disk" != /dev/sda ] || { [ -d /tmp/sda1/PVR ] && [ ! -L /tmp/sda1/PVR ]; }
 }
 
 bring_up_ethernet() {

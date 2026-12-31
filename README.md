@@ -1,290 +1,64 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://furey.github.io/freetvbox/media/freetvbox-logo-dark.gif"/>
-    <img src="https://furey.github.io/freetvbox/media/freetvbox-logo-light.gif" alt="Freetvbox" width="400"/>
-  </picture>
-</p>
-
-<p align="center">
-  <strong>Free-to-air TV on your old Fetch box, rebuilt to be quick, simple and free.</strong><br/>
-  Freetvbox replaces the software on a Fetch Mighty set-top box. Watch live TV, browse the guide, set up recordings and skip the ad breaks. There's a companion web app with mobile remote, built-in games, parental controls and so much more. No Fetch&nbsp;account required.
-</p>
-
-<p align="center">
-  <img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-f28c28.svg?style=flat-square"/>
-  <img alt="Box: Fetch Mighty M616T" src="https://img.shields.io/badge/box-Fetch%20Mighty%20M616T-3ba4ff.svg?style=flat-square"/>
-  <a href="https://furey.github.io/freetvbox/"><img alt="Documentation" src="https://img.shields.io/badge/docs-vitepress-3ba4ff.svg?style=flat-square"/></a>
-</p>
-
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/media/hero.webp" alt="Freetvbox on a TV: Live TV, the TV guide, a recording set, Recordings, Games and voice search" width="800"/>
-</p>
-
-<p align="center">
-  <a href="https://furey.github.io/freetvbox/"><strong>Read the documentation →</strong></a>
-</p>
-
-> [!IMPORTANT]<br>
-> Freetvbox only works on the Fetch Mighty (model `M616T`). It's tested on factory version `1.0.1832`, which Service Mode shows as 厂测版本. If yours has another version, the installer checks the box and tries Freetvbox once. If the box can't start it and record TV, it goes back to the Fetch software. On any other box, the installer stops before it changes anything.
-
-## Contents
-
-- [Overview](#overview)
-- [Demo](#demo)
-- [Screenshots](#screenshots)
-- [Prerequisites](#prerequisites)
-- [Quick start](#quick-start)
-- [Features](#features)
-- [Freetvarr](#freetvarr)
-- [Uninstall](#uninstall)
-- [Developer tools](#developer-tools)
-- [Troubleshooting](#troubleshooting)
-- [Disclaimer](#disclaimer)
-- [Support](#support)
-- [Licence](#licence)
-
-## Overview
-
-Freetvbox is free software that turns a Fetch Mighty into a free-to-air TV box and recorder. It replaces the Fetch software, so you don't need a Fetch account or a subscription, and it works with the Fetch remote you already have. It's built for speed, with none of the old clutter.
-
-You can change your mind, too. Your Fetch recordings and the Fetch software both stay on the box, so you can [go back to Fetch](#uninstall).
-
-> [!TIP]<br>
-> Not sure if the box is yours to change? Read [Is my box mine to change?](https://furey.github.io/freetvbox/faq#is-my-box-mine-to-change) before you install.
-
-## Demo
+# MightyBox RC3
 
-Watch [what it does in three minutes](https://furey.github.io/freetvbox/overview), or the [full walkthrough](https://furey.github.io/freetvbox/using).
+MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games console. It adds Bluetooth gamepad support for a second player, network game libraries and optional tuner sharing to [James Furey’s Freetvbox v1.0.15](https://github.com/furey/freetvbox/releases/tag/v1.0.15).
 
-Prefer to read? The [guide](https://furey.github.io/freetvbox/overview) is on the website, and there's a [PDF](https://furey.github.io/freetvbox/freetvbox-guide.pdf) to print or keep.
+> [!IMPORTANT]
+> **Source preview for code review. Keep your current installation in place.** RC3 has no supported installer, firmware download or online updates. The CLI accepts help and version requests only. The [desktop app](installer/README.md) runs in simulation mode. The [original Freetvbox instructions](README-upstream.md) can change a real box and do not install MightyBox.
 
-## Screenshots
+[Review checklist](docs/preview.md) · [Build notes](docs/building.md) · [Security](SECURITY.md) · [Fork and recovery notes](docs/forks.md)
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/home.png" alt="The Freetvbox menu with Live TV, Guide, Recordings, Radio, Games, Kids and Settings" width="100%"/>
-  <br/><em>Menu</em>
-</p>
+| Game library | Virtual gamepad | TV guide |
+| --- | --- | --- |
+| ![Games](docs/preview/games.png) | ![Remote](docs/preview/remote.png) | ![Guide](docs/preview/guide.png) |
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/live-tv.png" alt="The Live TV channel list with the programme on now and next" width="100%"/>
-  <br/><em>Live TV</em>
-</p>
+*The web companion with sample data. The TV uses a separate interface.*
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/guide.png" alt="The TV guide grid with channels down the side and times across the top" width="100%"/>
-  <br/><em>TV guide</em>
-</p>
+## What changed in RC3
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/guide-details.png" alt="The details of a programme with Record, Record series and Remind me" width="100%"/>
-  <br/><em>Programme details</em>
-</p>
-
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/recordings.png" alt="The Recordings tab with a recording in progress and series folders" width="100%"/>
-  <br/><em>Recordings</em>
-</p>
-
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/radio-list.png" alt="The Live radio list with a station on now and next" width="100%"/>
-  <br/><em>Radio</em>
-</p>
+- **On the TV and the web** — About identifies RC3 while the device version stays `1.0.15-mighty`. The web API descriptions, documentation and source offer use the same preview label.
+- **On the network** — The default DLNA name is `MightyBox` and the model is `MightyBox M616T`. A custom name takes precedence. Windows may also show MiniDLNA’s own manufacturer link and version.
+- **For contributors** — The desktop simulator keeps its logs and test credentials separate from Freetvbox. The installer package is marked private and excludes local payloads. The licence generator refuses unrelated files and includes the Vue and Figtree notices.
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/voice-results.png" alt="Voice search results for a programme in the guide and in recordings" width="100%"/>
-  <br/><em>Voice search</em>
-</p>
+## What we tested
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/game-strip.webp" alt="The built-in games in play: Snake, Tennis, Bricks, Runner, Mini golf and Racer" width="100%"/>
-  <br/><em>Built-in games</em>
-</p>
+On 31 December 2026 we upgraded an existing installation on one M616T running firmware `1.0.2622`. That **private test build** included local configuration and a private game catalogue. This repository excludes those additions. The source preview also includes subsequent simulator, packaging and TV wording changes.
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/settings.png" alt="The Settings groups" width="100%"/>
-  <br/><em>Settings</em>
-</p>
+| Check | Result on the test box |
+| --- | --- |
+| Reboot and discovery | The running programs matched the staged files. The new DLNA name and model appeared with the original device ID. |
+| TV and recordings | Local and relayed channels returned valid TV streams. The DVR kept its schedule. A recording completed without reported errors before the upgrade. |
+| Web and games | All 98 public web assets matched the tested build. The SMB library loaded. Pairing data and game saves retained their checksums. |
+| Recovery | Two backup copies verified. A restore on hardware remains untested. |
 
-<p align="center">
-  <img src="https://furey.github.io/freetvbox/screens/web-remote.png" alt="The Remote page of the web app on a phone" width="32%"/>
-  <img src="https://furey.github.io/freetvbox/screens/web-guide.png" alt="The Guide page of the web app on a phone" width="32%"/>
-  <img src="https://furey.github.io/freetvbox/screens/web-status.png" alt="The Status page of the web app settings on a phone" width="32%"/>
-  <br/><em>Web app on a phone: Remote, Guide and Status</em>
-</p>
+A fresh installation from this checkout, watching a recording grow over HDMI, reconnecting two physical controllers and loading a save in a game still need hardware tests. The [verification notes](docs/preview.md) separate the automated checks, skipped tests and remaining work.
 
-## Prerequisites
+## Recording and playback
 
-- A Fetch Mighty (`M616T`) that [belongs to you](https://furey.github.io/freetvbox/faq#is-my-box-mine-to-change), with its hard drive inside and at least 4&nbsp;GB free.
-- A closed Fetch account. Paused or suspended [isn't enough](https://furey.github.io/freetvbox/faq#does-my-fetch-account-have-to-be-closed).
-- The Fetch remote.
-- A TV with HDMI, and the aerial cable that the Fetch box used. You can also [install without an aerial](https://furey.github.io/freetvbox/install#no-aerial).
-- A network cable from the box to your router. If the box was on Wi-Fi, you only need the cable during the install.
-- A Mac, Windows PC or Linux PC on the same network, with an internet connection for about 160&nbsp;MB of downloads as well as the installer.
+On firmware `1.0.2622`, MightyBox uses Freetvbox’s reopen fallback when a recording grows past its previous end. It remembers the last valid position if the decoder clock resets and respects Pause and Stop while waiting. You may notice a short pause. The hardware diagnostic identified this mode and six simulated playback scenarios passed.
 
-## Quick start
+The ARM daemon handles large directory offsets and rejects symbolic links in the save directory. Startup leaves existing recovery files in place. Keep the boot files, daemon, media helper and games runner together as a matched set.
 
-- [Download the installer](#download-the-installer) or install [via the command line](#via-the-command-line)
-- [Install Freetvbox](#install-freetvbox)
-- [Set up the TV](#set-up-the-tv)
+## MightyBox features
 
-### Download the installer
+- [Two Bluetooth gamepads](docs/controllers.md) for compatible local multiplayer games. Player 1 controls the menus. On Xbox controllers, Menu maps to Start and View to Select.
+- Player 1 shortcuts for compatible user-added games with the Xbox BLE controller (`045e:0b13`) include options (R3 + Menu), rewind (L3), and two save/load pairs (R3 + A/B and R3 + X/Y).
+- Game speed, sound adjustments and manual cheat entry. Double speed mutes game audio. The catalogue starts empty. Developers can [import their own authorised data locally](scripts/import-catalog.py).
+- Experimental picture controls on M616T firmware `1.0.2622`, timed 4K trials, picture-in-picture changes and additional checks for whole-disk XFS.
+- Up to 16 shared stream slots with a second TVHeadend instance. Actual capacity depends on the available tuners and services.
 
-This is the easy way on a Mac or a Windows PC:
+## Optional local configuration
 
-| Computer                             | Download                                                                                                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.15-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.15-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Windows.exe)                     |
+These settings describe an existing development installation. Keep credentials, network configuration, saved games and backups outside the checkout.
 
-The first time you open it, your computer warns you that it has no paid signing certificate. [First open](https://furey.github.io/freetvbox/install#first-open) shows how to get past that.
+Open **Games → Network → Connection settings**. Choose **SMB 2/3** for a Windows or NAS share, or **HTTPS** for an existing compatible library service. Use **Test and save** to refresh the catalogue. The box saves the settings only after a successful listing. Back up `games/network-saves` before switching builds. [Network save migration](docs/network-saves.md) explains how to keep your existing progress.
 
-### Via the command line
+- **SMB 2/3** requires the [optional Alpine helper](alpine/mighty-smb.md). Enter a private IPv4 address, username, password, share name and optional subfolder. Use a dedicated read-only account on a trusted LAN. SMB encryption is optional. The login is stored locally in a root-only file without encryption. **Forget login** removes it. Switching to HTTPS retains it.
+- **HTTPS** remains the default. In Alpine, place the private server IPv4 address in `/var/lib/mighty-games/host` and its trusted public certificate in `/var/lib/mighty-games/server.pem`. The certificate must cover the configured IP. Port 8792 and the existing catalogue protocol are unchanged.
 
-macOS or Linux:
+Tuner sharing defaults to the original local behaviour. [Relay configuration](docs/relay.md) explains how to connect another TVHeadend instance. Existing installations must explicitly opt into 16 slots with `slots=16`, at least one secondary route and a sharing setting of 2–4.
 
-```sh
-curl -fsSL https://github.com/furey/freetvbox/releases/latest/download/install.sh | sh
-```
+## Feedback and attribution
 
-Linux without `curl`:
+Please bring MightyBox questions to this repository and include the Git commit. Several builds share the same device version. Follow [SECURITY.md](SECURITY.md) for sensitive reports. Keep backups, raw logs, tokens and private network details out of public posts.
 
-```sh
-wget -nv -O - https://github.com/furey/freetvbox/releases/latest/download/install.sh | sh
-```
-
-Windows, in PowerShell:
-
-```powershell
-irm https://github.com/furey/freetvbox/releases/latest/download/install.ps1 | iex
-```
-
-This downloads the installer, checks its signature and starts it. It also leaves a `freetvbox` command on the computer for later. The [installer guide](installer/README.md#install) has the options.
-
-### Install Freetvbox
-
-1. Plug the box into your router with a network cable.
-2. Switch the box off and on at the wall, and wait for "Welcome to Fetch" on the TV.
-3. Enter the [Service Mode](https://furey.github.io/freetvbox/service-mode) sequence on the Fetch remote. You have 14 seconds from "Welcome to Fetch", so read these steps first. If your remote has its own number keys, skip the two steps with <kbd>123</kbd>.
-   1. Press <kbd>Up</kbd> <kbd>Down</kbd> <kbd>Left</kbd> <kbd>Right</kbd> on the ring around <kbd>OK</kbd>, not on the number keys.
-   2. Cup your hand over the top end of the remote, where its signal comes out, and press <kbd>123</kbd>.
-   3. Lift your hand off, and press <kbd>6</kbd> <kbd>9</kbd> <kbd>1</kbd> <kbd>5</kbd> straight away.
-   4. Cup your hand over the top end again, and press <kbd>123</kbd> to turn the numbers off.
-   5. Lift your hand off, and press <kbd>Red</kbd>.
-
-   The box restarts within a second or two. It opens Service Mode, a factory test mode that accepts a network login.
-4. Follow the steps in the installer. If the box isn't in the list, type the IP address shown at the top right of the TV. The installer may then ask for your computer's password, to make a [temporary network change](https://furey.github.io/freetvbox/service-mode#find-the-box).
-5. Leave the remote alone until the installer finishes, because the number keys start tests in Service Mode, and some of those can erase data. The channel search takes a few minutes, and the box restarts twice.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/public/diagrams/service-mode-dark.svg"/>
-    <img src="docs/public/diagrams/service-mode-light.svg" alt="Timeline. Switch the box on, wait for the Welcome to Fetch screen, then press Up, Down, Left, Right, 6, 9, 1, 5, and Red within 14 seconds. The box restarts into Service Mode. With a 123 button, cup your hand over the top end of the remote and press 123 before 6 and again before Red." width="560"/>
-  </picture>
-</p>
-
-> [!IMPORTANT]<br>
-> The <kbd>123</kbd> button sends a signal that breaks the sequence. Your hand stops that signal from reaching the box. The numbers stay on for only about 4 seconds.
-
-> [!TIP]<br>
-> Press each key once, firmly, at a quick pace. The box restarts by itself within a few seconds of the last key. If it doesn't, switch it off and on, and start again. It can take a few tries. See [Service Mode](https://furey.github.io/freetvbox/service-mode).
-
-The installer can bring across your Fetch recordings, series recordings, favourite channels, picture settings and parental lock, even if you closed your Fetch account long ago. [Install](https://furey.github.io/freetvbox/install) has every step.
-
-### Set up the TV
-
-When the TV shows **Freetvbox is ready**, press OK for a two-minute welcome video, or Back to go straight to the menu. If you see **Set up your remote** first, follow the steps on the screen. [First-run setup](https://furey.github.io/freetvbox/first-run) covers the rest, such as Wi-Fi, your phone and your favourite channels.
-
-## Features
-
-Freetvbox does the free-to-air jobs of the old Fetch software, and a fair bit more. There are no streaming apps, movie store or multiroom.
-
-On the TV:
-
-- Watch [live TV](https://furey.github.io/freetvbox/live-tv) with pause and rewind, and keep an eye on a second channel in the corner of the screen.
-- See what's on this week in the [TV guide](https://furey.github.io/freetvbox/tv-guide), or go back to see what you missed. It comes in through the aerial, so it doesn't need the internet.
-- [Record](https://furey.github.io/freetvbox/recordings) one show or the whole series on up to four tuners, and let the box detect the ad breaks.
-- Add [internet radio and TV streams](https://furey.github.io/freetvbox/your-streams) next to the regular channels.
-- Play [videos, music and photos](https://furey.github.io/freetvbox/your-media) from a USB stick or a computer at home (DLNA).
-- Say what you want to watch with the [Fetch Bluetooth remote](https://furey.github.io/freetvbox/search-and-voice).
-- Play the [built-in games](https://furey.github.io/freetvbox/games), or add your own console games.
-- Set up a [kids menu](https://furey.github.io/freetvbox/kids) with only what you pick, and [parental controls](https://furey.github.io/freetvbox/parental-controls) with a PIN.
-
-On your phone and other screens:
-
-- Use the [web app](https://furey.github.io/freetvbox/using-web-app) as a remote, to set recordings and to change settings.
-- Take it with you with [Away from home](https://furey.github.io/freetvbox/away-from-home), which connects through [Tailscale](https://tailscale.com).
-- Watch recordings and live TV on [another TV, phone or computer](https://furey.github.io/freetvbox/other-screens).
-
-The box [updates itself](https://furey.github.io/freetvbox/updates) while nobody's using it, and goes back to the previous version if the new one doesn't start.
-
-If you like to tinker, there are [developer tools](https://furey.github.io/freetvbox/developer-tools) as well: an [MCP server](https://furey.github.io/freetvbox/mcp-server) for AI apps such as Claude, an [HTTP API](https://furey.github.io/freetvbox/http-api) and [SSH access](https://furey.github.io/freetvbox/developer-mode). The box has the full API reference at `http://<box-address>/api`, and the OpenAPI files are in [`docs/api`](docs/api/README.md).
-
-## Freetvarr
-
-[Freetvarr](https://github.com/furey/freetvarr) is my other TV project. It runs on a home server and records free-to-air TV into a media library for Plex, Jellyfin or Kodi. It can use a Freetvbox as its tuner and recorder, with or without a TV attached. See [Use with Freetvarr](https://furey.github.io/freetvbox/freetvarr).
-
-## Uninstall
-
-You can go back to the Fetch software from the TV, with the installer or via the command line. [Uninstall](https://furey.github.io/freetvbox/uninstall) has the steps for each.
-
-- In the installer, click **Freetvbox is already on my box**, then choose **Uninstall**.
-- On the TV, open Settings › System › About and press Red ●.
-- Via the command line, run this in Terminal on macOS or Linux:
-
-  ```sh
-  curl -fsSL https://github.com/furey/freetvbox/releases/latest/download/uninstall.sh | sh
-  ```
-
-  Or this in PowerShell on Windows:
-
-  ```powershell
-  irm https://github.com/furey/freetvbox/releases/latest/download/uninstall.ps1 | iex
-  ```
-
-If you might use Freetvbox again, choose to keep your recordings and settings. They stay on the box, and a reinstall can bring them back. Your Fetch recordings go back where they were either way, but the Fetch service needs a Fetch subscription.
-
-> [!TIP]<br>
-> Keep the computer that you installed from until the box shows the Fetch software again.
-
-## Developer tools
-
-An AI app, a script or a terminal can use the box too, with the [MCP server](https://furey.github.io/freetvbox/mcp-server), the [HTTP API](https://furey.github.io/freetvbox/http-api) and [SSH access](https://furey.github.io/freetvbox/developer-mode). To build Freetvbox yourself, see [Building and deploying](https://furey.github.io/freetvbox/building).
-
-## Troubleshooting
-
-If the TV turns off but not on, turn on the HDMI-CEC wake option in the TV's own settings. On a Panasonic, that's VIERA Link and "Power on Link". See [TV power](https://furey.github.io/freetvbox/tv-power).
-
-If the web app won't open, check that your phone is on the home network, then check the address in Settings › Network › Web app.
-
-For anything else, Settings › System › Status shows problems with the signal, disk and network, and [Troubleshooting](https://furey.github.io/freetvbox/troubleshooting) has the fixes.
-
-You can also ask in [Discussions](https://github.com/furey/freetvbox/discussions). For a bug, add a report from the box: open the installer, click **Freetvbox is already on my box**, then choose **Copy a report**. There are no passwords in it.
-
-## Disclaimer
-
-Freetvbox:
-
-- Is licensed under [GPL-3.0](./LICENSE), with a permission to link with the vendor libraries on the box.
-- Is not affiliated with or endorsed by Fetch TV, Telstra, Freeview or any broadcaster.
-- Receives only unencrypted free-to-air broadcasts from the aerial. It can't open pay TV or copy protected streams.
-- Comes with no console games. Add only games you have the right to play.
-- Changes the software on your box, which may breach the terms of a Fetch or Telstra service. You install it by your own choice.
-- Shows sample programme titles in its screenshots for demonstration only.
-- Is written with the help of AI and has no warranty. Use it at your own risk.
-
-Fetch and Telstra are trade marks of their owners.
-
-## Support
-
-If you hit a problem, have an idea or want to compare notes, start a thread in [Discussions](https://github.com/furey/freetvbox/discussions). This is a one-person project, so issues and pull requests are turned off: we talk it through there, and I make the fix if it needs one. You're welcome to make your own version, or try somebody else's: see [Forks](https://furey.github.io/freetvbox/forks).
-
-To report a security problem in private, see [SECURITY.md](SECURITY.md).
-
-To support the author's work on this project:
-
-[Buy Me a Coffee](https://www.buymeacoffee.com/furey) | [GitHub Sponsorship](https://github.com/sponsors/furey)
-
-## Licence
-
-GPL-3.0, with an additional permission to link the program with the proprietary Broadcom NEXUS and Fetch libraries that ship on the set-top box. See [LICENSE](LICENSE).
+MightyBox is an independent adaptation by @euphuzadan, modified 31 December 2026. James Furey maintains [Freetvbox](https://github.com/furey/freetvbox). See [GPLv3 and the additional permission in LICENSE](LICENSE) and the [third-party notices](THIRD-PARTY-NOTICES.md).

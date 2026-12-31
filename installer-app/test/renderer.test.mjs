@@ -24,10 +24,10 @@ const HEADINGS = {
   'find-only-another-device': 'Another device',
   'find-unfinished': 'Finish the uninstall',
   'no-box': 'No reply from 192.168.1.44.',
-  confirm: 'Install Freetvbox on this box?',
+  confirm: 'Install MightyBox on this box?',
   'confirm-phoenix': 'PhoenixDVR files are on the hard drive.',
   'phoenix-stick': 'Take the PhoenixDVR USB stick out',
-  'confirm-full': 'Install Freetvbox on this box?',
+  'confirm-full': 'Install MightyBox on this box?',
   ownership: 'To go back to Fetch at any time, open this installer, click',
   'ownership-ticked': 'Is this box yours to change?',
   'progress-copy': 'Copy Freetvbox to the box',
@@ -110,7 +110,7 @@ const HEADINGS = {
 }
 
 Object.assign(HEADINGS, {
-  'confirm-first': 'Have a Freetvbox backup file?',
+  'confirm-first': 'Have a backup file?',
   'confirm-two-installs': 'An earlier install',
   'confirm-earlier-install': 'An earlier install',
   'confirm-fetch': 'Where should your settings come from?',

@@ -29,6 +29,7 @@ int yhw_aout_getMute(int *muted);
 int yhw_aout_getVolume(int *level);
 void NEXUS_VideoDecoder_GetDefaultOpenMosaicSettings(void *settings);
 void *NEXUS_VideoDecoder_OpenMosaic(unsigned parent_index, unsigned index, const void *settings);
+void *NEXUS_VideoWindow_Open(void *display, unsigned index);
 void *NEXUS_VideoWindow_OpenMosaic(void *parent_window, unsigned index);
 void *NEXUS_VideoDecoder_GetConnector(void *decoder);
 int NEXUS_VideoWindow_AddInput(void *window, void *input);
@@ -36,6 +37,8 @@ int NEXUS_VideoWindow_RemoveInput(void *window, void *input);
 void NEXUS_VideoWindow_GetSettings(void *window, void *settings);
 int NEXUS_VideoWindow_SetSettings(void *window, const void *settings);
 void NEXUS_VideoWindow_Close(void *window);
+void NEXUS_VideoDecoder_GetDefaultOpenSettings(void *settings);
+void *NEXUS_VideoDecoder_Open(unsigned index, const void *settings);
 void NEXUS_VideoInput_Shutdown(void *input);
 void NEXUS_VideoDecoder_Close(void *decoder);
 void NEXUS_VideoDecoder_GetDefaultStartSettings(void *settings);
@@ -65,6 +68,9 @@ void NEXUS_AudioDecoder_Stop(void *decoder);
 #define MAIN_DECODER_INDEX 0
 #define MOSAIC_PARENT_DECODER 0
 #define OPAQUE_BYTES 1024
+#define OPEN_BUFFER_BYTES 0x0
+#define OPEN_MAKER_OPTION 0x12
+#define SEPARATE_BUFFER_BYTES 0x400000
 #define OPEN_MAX_WIDTH 0x20
 #define OPEN_MAX_HEIGHT 0x24
 #define START_PID_CHANNEL 0x0
@@ -91,6 +97,8 @@ void NEXUS_AudioDecoder_Stop(void *decoder);
 #define WINDOW_POSITION 0x0
 #define WINDOW_VISIBLE 0x28
 #define WINDOW_ZORDER 0x2c
+#define WINDOW_CONTENT_MODE 0x30
+#define SMALL_WINDOW 1
 #define DISPLAY_FORMAT 0xc
 #define FORMAT_WIDTH 0x8
 #define FORMAT_HEIGHT 0xc
@@ -126,6 +134,10 @@ struct tile {
 static struct tile tiles[PIP_PICTURES];
 static pthread_mutex_t decoders_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *parent_window;
+static _Alignas(8) uint8_t parent_settings[OPAQUE_BYTES];
+static int parent_saved;
+static int separate;
+static int separate_refused;
 static int main_closed;
 static _Alignas(8) uint8_t main_start[OPAQUE_BYTES];
 static size_t main_start_bytes;
@@ -140,7 +152,14 @@ static struct picture_facts decoder_picture(void *decoder);
 static int check_parents(void);
 static int close_main_decoder(void);
 static int open_decoder(int index);
+static void *open_separate_decoder(int index);
 static int open_window(int index, const struct mosaic_place *place);
+static void *open_separate_window(const struct mosaic_place *place);
+static int swap_windows(void);
+static int attach_window(struct tile *tile, void *window);
+static int start_swapped(int heard);
+static int needs_swap(const struct mosaic_place places[PIP_PICTURES]);
+static int refuse_separate(void);
 static int place_window(int index, const struct mosaic_place *place);
 static int start_tile(int index);
 static int open_stc(int index);
@@ -179,21 +198,29 @@ int mosaic_open(const struct mosaic_tile_spec specs[PIP_PICTURES],
   failed_at = NULL;
   if (opened) return fail("already_open");
   memset(tiles, 0, sizeof tiles);
+  int width = 0;
+  int height = 0;
+  separate = !mosaic_display_size(&width, &height) && pip_needs_separate_windows(width);
   for (int i = 0; i < PIP_PICTURES; i++) tiles[i].spec = specs[i];
   int ready = check_parents() && close_main_decoder();
+  if (ready && separate) {
+    NEXUS_VideoWindow_GetSettings(parent_window, parent_settings);
+    parent_saved = 1;
+  }
   for (int i = 0; ready && i < PIP_PICTURES; i++) ready = open_decoder(i);
   for (int i = 0; ready && i < PIP_PICTURES; i++) ready = open_window(i, &places[i]);
   for (int i = 0; ready && i < PIP_PICTURES; i++) ready = start_tile(i);
   opened = 1;
   if (!ready) {
-    say("PIP MOSAIC OPEN REFUSED_AT=%s", failed_at);
+    say("PIP MOSAIC OPEN REFUSED_AT=%s SEPARATE=%d", failed_at, separate);
+    if (separate) refuse_separate();
     mosaic_tear_down();
     mosaic_restore_main_decoder();
     return 1;
   }
   show_tiles_in_capture();
-  say("PIP MOSAIC OPEN SIZES=%dx%d,%dx%d", specs[0].size.width, specs[0].size.height,
-    specs[1].size.width, specs[1].size.height);
+  say("PIP MOSAIC OPEN SIZES=%dx%d,%dx%d SEPARATE=%d", specs[0].size.width, specs[0].size.height,
+    specs[1].size.width, specs[1].size.height, separate);
   return 0;
 }
 
@@ -218,11 +245,15 @@ int mosaic_restart_tile(int tile, const struct mosaic_tile_spec *spec) {
 int mosaic_move(const struct mosaic_place places[PIP_PICTURES]) {
   failed_at = NULL;
   if (!opened) return fail("not_open");
+  const int swapping = separate && needs_swap(places);
+  const int heard = sound_tile;
+  if (swapping && !swap_windows()) return refuse_separate();
   const int held = NEXUS_DisplayModule_SetUpdateMode(DISPLAY_UPDATE_MANUAL);
   int placed = 1;
   for (int i = 0; placed && i < PIP_PICTURES; i++) placed = place_window(i, &places[i]);
   const int applied = NEXUS_DisplayModule_SetUpdateMode(DISPLAY_UPDATE_AUTO);
   say("PIP MOVE ONE_UPDATE HOLD_RC=%d APPLY_RC=%d PLACED=%d", held, applied, placed);
+  if (swapping && placed && !applied && !start_swapped(heard)) return refuse_separate();
   show_tiles_in_capture();
   return placed && !applied ? 0 : 1;
 }
@@ -283,7 +314,17 @@ void mosaic_tear_down(void) {
   hide_tiles_from_capture();
   mosaic_silence();
   for (int i = PIP_PICTURES - 1; i >= 0; i--) close_tile(i);
+  if (parent_saved) {
+    say("PIP MAIN_WINDOW RESTORED RC=%d",
+      NEXUS_VideoWindow_SetSettings(parent_window, parent_settings));
+  }
+  parent_saved = 0;
+  separate = 0;
   opened = 0;
+}
+
+int mosaic_separate_refused(void) {
+  return __atomic_load_n(&separate_refused, __ATOMIC_ACQUIRE);
 }
 
 int mosaic_restore_main_decoder(void) {
@@ -456,6 +497,11 @@ static int close_main_decoder(void) {
 
 static int open_decoder(int index) {
   struct tile *tile = &tiles[index];
+  if (separate) {
+    tile->decoder = open_separate_decoder(index);
+    say("PIP DECODER SEPARATE=%d HANDLE=%p", index, tile->decoder);
+    return tile->decoder ? 1 : fail("open_decoder");
+  }
   _Alignas(8) uint8_t settings[OPAQUE_BYTES] = {0};
   NEXUS_VideoDecoder_GetDefaultOpenMosaicSettings(settings);
   put_word(settings, OPEN_MAX_WIDTH, (word)tile->spec.size.width);
@@ -467,10 +513,20 @@ static int open_decoder(int index) {
   return tile->decoder ? 1 : fail("open_decoder");
 }
 
+static void *open_separate_decoder(int index) {
+  _Alignas(8) uint8_t settings[OPAQUE_BYTES] = {0};
+  NEXUS_VideoDecoder_GetDefaultOpenSettings(settings);
+  put_word(settings, OPEN_BUFFER_BYTES, SEPARATE_BUFFER_BYTES);
+  settings[OPEN_MAKER_OPTION] = 1;
+  step("OPEN_SEPARATE_DECODER INDEX=%d", index);
+  return NEXUS_VideoDecoder_Open((unsigned)index, settings);
+}
+
 static int open_window(int index, const struct mosaic_place *place) {
   struct tile *tile = &tiles[index];
   step("OPEN_MOSAIC_WINDOW TILE=%d", index);
-  tile->window = NEXUS_VideoWindow_OpenMosaic(parent_window, (unsigned)index);
+  tile->window = separate ? open_separate_window(place)
+    : NEXUS_VideoWindow_OpenMosaic(parent_window, (unsigned)index);
   if (!tile->window) return fail("open_window");
   tile->connector = NEXUS_VideoDecoder_GetConnector(tile->decoder);
   if (!tile->connector) return fail("connector");
@@ -481,6 +537,55 @@ static int open_window(int index, const struct mosaic_place *place) {
   if (rc) return fail("add_input");
   tile->input_added = 1;
   return place_window(index, place);
+}
+
+static void *open_separate_window(const struct mosaic_place *place) {
+  if (!place->zorder) return parent_window;
+  return NEXUS_VideoWindow_Open(maker_handle(MAKER_DISPLAY), SMALL_WINDOW);
+}
+
+static int needs_swap(const struct mosaic_place places[PIP_PICTURES]) {
+  const int big = places[0].zorder ? 1 : 0;
+  return tiles[big].window != parent_window;
+}
+
+static int swap_windows(void) {
+  void *const windows[PIP_PICTURES] = {tiles[0].window, tiles[1].window};
+  hide_tiles_from_capture();
+  mosaic_silence();
+  for (int i = 0; i < PIP_PICTURES; i++) stop_tile(i);
+  for (int i = 0; i < PIP_PICTURES; i++) {
+    step("SWAP_REMOVE_INPUT TILE=%d", i);
+    if (tiles[i].input_added) NEXUS_VideoWindow_RemoveInput(windows[i], tiles[i].connector);
+    tiles[i].input_added = 0;
+    NEXUS_VideoInput_Shutdown(tiles[i].connector);
+  }
+  const int first = attach_window(&tiles[0], windows[1]);
+  const int second = attach_window(&tiles[1], windows[0]);
+  say("PIP SWAP_WINDOWS ATTACHED=%d,%d", first, second);
+  return first && second ? 1 : fail("swap_windows");
+}
+
+static int attach_window(struct tile *tile, void *window) {
+  tile->window = window;
+  tile->connector = NEXUS_VideoDecoder_GetConnector(tile->decoder);
+  if (!tile->connector) return 0;
+  tile->input_added = !NEXUS_VideoWindow_AddInput(window, tile->connector);
+  return tile->input_added;
+}
+
+static int start_swapped(int heard) {
+  for (int i = 0; i < PIP_PICTURES; i++) {
+    if (!start_tile(i)) return 0;
+  }
+  if (heard != NO_TILE) mosaic_sound(heard);
+  return 1;
+}
+
+static int refuse_separate(void) {
+  __atomic_store_n(&separate_refused, 1, __ATOMIC_RELEASE);
+  failed_at = "separate_windows";
+  return 1;
 }
 
 static int place_window(int index, const struct mosaic_place *place) {
@@ -494,6 +599,7 @@ static int place_window(int index, const struct mosaic_place *place) {
   put_half(settings, WINDOW_POSITION + 6, (uint16_t)place->rect.height);
   settings[WINDOW_VISIBLE] = 1;
   put_word(settings, WINDOW_ZORDER, (word)place->zorder);
+  if (separate) put_word(settings, WINDOW_CONTENT_MODE, NEXUS_CONTENT_FULL);
   step("PLACE_WINDOW TILE=%d", index);
   const int rc = NEXUS_VideoWindow_SetSettings(tile->window, settings);
   say("PIP PLACE TILE=%d RECT=%d,%d %dx%d Z=%d RC=%d", index, place->rect.x, place->rect.y,
@@ -575,7 +681,7 @@ static void close_tile(int index) {
   stop_tile(index);
   step("CLOSE_TILE TILE=%d", index);
   if (tile->input_added) NEXUS_VideoWindow_RemoveInput(tile->window, tile->connector);
-  if (tile->window) NEXUS_VideoWindow_Close(tile->window);
+  if (tile->window && tile->window != parent_window) NEXUS_VideoWindow_Close(tile->window);
   if (tile->connector) NEXUS_VideoInput_Shutdown(tile->connector);
   say("PIP TORN_DOWN TILE=%d INPUT=%d WINDOW=%d DECODER=%d", index, tile->input_added,
     tile->window != NULL, tile->decoder != NULL);

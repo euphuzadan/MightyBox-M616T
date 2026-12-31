@@ -253,11 +253,11 @@ test('box_status names the problems of the Status page', async () => {
   const sensors = {box_celsius: 95, guide_days: 1, guide_programmes: 5,
     recording_gb_per_hour: 1e6, disk: {checked: 1, passed: 0, celsius: 61}}
   const player_stopped = {restart: 'after_recording', title: "TV, radio and video can't be played",
-    detail: 'Freetvbox restarts when the recording ends, at 9:30pm.'}
+    detail: 'MightyBox restarts when the recording ends, at 9:30pm.'}
   await mcp.fixBox({path: '/status', status: 200, body: {version: '1', sensors, player_stopped}})
   await mcp.fixRecorder({path: '/api/serverinfo', status: 500})
   const {problems} = await mcp.call('box_status')
-  for (const wanted of [/can't be played\. Freetvbox restarts .* at 9:30pm\.$/,
+  for (const wanted of [/can't be played\. MightyBox restarts .* at 9:30pm\.$/,
     /recorder does not answer/, /room for only about 0 hours/, /failing/,
     /disk is hot \(61 °C\)/, /box is hot \(95 °C\)/, /next 24 hours/]) {
     assert.ok(problems.some((text) => wanted.test(text)), String(wanted))

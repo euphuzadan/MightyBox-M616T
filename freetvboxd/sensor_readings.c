@@ -23,6 +23,8 @@
 #define HD_SYSTEM_720P_60HZ 6
 #define HD_SYSTEM_1080I_50HZ 7
 #define HD_SYSTEM_1080P_50HZ 13
+#define HD_SYSTEM_2160P_50HZ 17
+#define HD_SYSTEM_2160P_60HZ 18
 #define HEALTH_LINE "self-assessment test result:"
 
 struct maker {
@@ -143,7 +145,9 @@ int picture_hertz_of(int hd_system) {
   if (hd_system == HD_SYSTEM_720P_50HZ) return 50;
   if (hd_system == HD_SYSTEM_1080I_50HZ) return 50;
   if (hd_system == HD_SYSTEM_1080P_50HZ) return 50;
+  if (hd_system == HD_SYSTEM_2160P_50HZ) return 50;
   if (hd_system == HD_SYSTEM_720P_60HZ) return 60;
+  if (hd_system == HD_SYSTEM_2160P_60HZ) return 60;
   return 0;
 }
 

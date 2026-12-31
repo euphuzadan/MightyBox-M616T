@@ -180,7 +180,7 @@ test('the terminal shows the reason, asks, and has no backticks', async () => {
   const {ask, tell, ...network} = pretendNetwork()
   assert.equal(await reachFromTerminal({host: BOX, ui, ...network}), HOME)
   assert.ok(said.slice(0, 6).every((line) => line.length <= 74))
-  assert.match(said.join('\n'), /password[^]*Continue\? \(Y\/n\)[^]*now at 192\.168\.1\.57/)
+  assert.match(said.join('\n'), /(?:password|Windows PowerShell)[^]*Continue\? \(Y\/n\)[^]*now at 192\.168\.1\.57/)
   const {ask: _no, tell: _quiet, ...refused} = pretendNetwork()
   await assert.rejects(reachFromTerminal({host: BOX, ui, ...refused}), failsWith('cancelled'))
   const byOption = {...ui, interactive: () => false, confirm: async () => true}
@@ -406,7 +406,7 @@ test('the question stays calm, and only a real leftover names a restart', () => 
 test('only a Mac gets the Local Network step when the box is not seen', () => {
   const adviceOn = (reason, platform) => reachFailure({reason, platform}).advice
   for (const reason of ['not-here', 'hidden-not-here']) {
-    assert.match(adviceOn(reason, 'darwin'), /Local Network, turn on Freetvbox Installer/)
+    assert.match(adviceOn(reason, 'darwin'), /Local Network, turn on MightyBox Installer/)
     assert.doesNotMatch(adviceOn(reason, 'win32'), /Local Network|undefined/)
     assert.doesNotMatch(adviceOn(reason, 'linux'), /Local Network|undefined/)
   }

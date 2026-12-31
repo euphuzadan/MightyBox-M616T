@@ -1,9 +1,11 @@
 ---
 title: Web app
-description: Use your phone, tablet or computer as a remote for Freetvbox, set recordings, download them and change settings.
+description: Review the MightyBox web companion, how pairing works and what a paired device can change.
 ---
 
 # Web app
+
+> **MightyBox RC3 is a [source preview](preview.md).** You can review the [HTTP API](http-api.md) without pairing. The steps below describe a running box. Screenshots show the original Freetvbox interface.
 
 The box has its own web app, so you can control it from your phone, tablet or computer. Change the channel when the remote's gone missing, set a recording from bed, or type a long search with a proper keyboard.
 

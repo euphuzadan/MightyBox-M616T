@@ -1,14 +1,16 @@
 ---
 title: Building and deploying
-description: "Build, test, and deploy Freetvbox from source: the main program, the TV app preview, the web app and the installer."
+description: "Build and test the MightyBox RC3 source preview locally. The installer options describe upstream Freetvbox."
 ---
 
 # Building and deploying
 
-The box is a 32-bit ARM Linux machine (`armv7`, hard float, glibc `2.18`), so everything for it is cross-compiled in Docker. You can work on most of the TV app and the web app without a box: both also build and run on a Mac.
+> **Source review only.** Start with the [MightyBox RC3 checks](preview.md). The toolchain and component list come from Freetvbox v1.0.15. Keep this checkout separate from live boxes and saved maintenance credentials.
+
+The Fetch Mighty runs 32-bit ARM Linux (`armv7`, hard float, glibc `2.18`). Device builds use a Docker cross-compiler. You can also build and run the TV and web apps on a Mac without a box.
 
 > [!IMPORTANT]<br>
-> The programs for the box link against libraries that are already on it, and those aren't in the repository because they aren't mine to give away. Copy the folders `/lib` and `/home/hybroad` from your own box to `vendor-harvest/lib` and `vendor-harvest/home/hybroad` first. Git ignores `vendor-harvest/`.
+> Device builds need proprietary libraries from your own box. Use private local copies of `/lib` and `/home/hybroad` in `vendor-harvest/lib` and `vendor-harvest/home/hybroad`. Git ignores `vendor-harvest/`. Keep it out of shared archives and remote builds.
 
 ## Prerequisites
 
@@ -29,25 +31,14 @@ Build the games and media programs before `freetvboxd`, because it stores their 
 | `./freetvboxd/build.sh`                      | `freetvboxd`, the main program, with the TV app inside                        |
 | `./web-app/build.sh`                         | `freetvbox-web`, the web app server                                           |
 | `./boot-hook/build.sh`                       | `hook.so`, the start-up part                                                  |
-| `cd installer && ./scripts/build-payload.sh` | The files that the installer copies to a box                                  |
 | `./ui/host/build-host.sh`                    | A Mac build of the TV app that saves its screens as pictures in `build/host/` |
 | `./web-app/build-host.sh`                    | A Mac build of the web app server, for local tests                            |
 
-Finished parts are kept in `~/.cache/freetvbox` and shared between git worktrees, so only the first build is slow. Delete the folder to start fresh.
-
-An installer that you build has no automatic updates. The box keeps your version, and Settings › System › Updates says that it has none. Only an installer with a signed release inside, or one built with the signing key, turns them on.
+Finished parts are kept in `~/.cache/freetvbox` and shared between git worktrees, so only the first build is slow. Use an isolated home directory for clean builds.
 
 ### Your own releases
 
-To send updates to boxes with your [fork](/forks#make-your-own):
-
-1. Set `FREETVBOX_SIGNING_KEY` to a file outside the repository, then run `node tools/release.mjs keygen`. It makes your private key and replaces `boot-hook/update-key.pub`.
-2. Put the address of your release page in `DEFAULT_SOURCE` in `freetvboxd/updates.c` and in `DEFAULT_UPDATE_SOURCE` in `installer/src/kit-source.js`.
-3. Change the address in `install.sh` and `install.ps1`, and [make a key for the installer](https://github.com/furey/freetvbox/blob/main/installer/README.md) too.
-4. Set the version with `node tools/set-version.mjs`. Releases need three plain numbers, such as `1.2.0`, because the updater refuses anything else.
-5. Build and sign with `tools/release.sh`.
-
-The game pictures and the voice search files come from the same release page, so sign and publish those with your key as well.
+MightyBox RC3 disables signing, publication and stock software updates. Keep the `-mighty` version suffix. Review the [source checklist](preview.md) before testing and the [fork guide](forks.md) before planning an independent distribution.
 
 ## Test
 
@@ -60,7 +51,9 @@ The game pictures and the voice search files come from the same release page, so
 | `sh freetvbox-media/tests/run.sh`      | Media files, damaged files, streams and home servers  |
 | `cd installer && npm test`             | The installer                                         |
 | `sh tools/check-files.sh`              | No video, and no large file outside its list          |
-| `sh tools/health/preflight.sh`         | All of the main ones, plus checks for memory leaks    |
+| `sh tools/health/preflight.sh`         | Local Mac builds, tests and checks for memory leaks   |
+
+Both full and `--quick` preflight run in this checkout. RC3 ignores `FTB_REMOTE` and skips the legacy `ftb-remote` helper. Use a local Docker engine and builder. The builds can still download dependencies. Run the checks in an isolated account with no saved box logins.
 
 If you add a file to `/tmp/sda1/freetvbox` on the box, say in `freetvboxd/reset_settings.c` whether [Reset settings](/reset-settings) clears it. A test fails until you do.
 
@@ -85,16 +78,15 @@ If you add a file to `/tmp/sda1/freetvbox` on the box, say in `freetvboxd/reset_
 
 ```sh
 cd docs
-npm install
-bash ../scripts/fetch-docs-media.sh
-npm run dev
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
-The screenshots aren't in git, so the third line downloads them. Only pages in the sidebar of `docs/.vitepress/config.mjs` are published.
+The local site runs at `/MightyBox/`. Missing reference screenshots and videos have text descriptions. To include the original Freetvbox media, optionally run `bash ../scripts/fetch-docs-media.sh` from `docs/` before starting the server. It downloads files from the `docs-media` release of `furey/freetvbox` by default. The preview disables media uploads.
 
 ## Installer
 
-These are extra options for the commands in the [Install](/install) guide. To build the installer yourself, see the [installer README](https://github.com/furey/freetvbox/blob/main/installer/README.md).
+These options document the upstream installer. The MightyBox RC3 desktop app runs in simulator mode only. The [preview command line](command-line.md) accepts only help and version requests. A separately installed Freetvbox command can reuse saved credentials and modify an existing box. Keep it out of the review environment.
 
 The installer keeps the details and logins of your box on the computer, in `~/.config/freetvbox`, or in the folder that `FREETVBOX_HOME` names.
 
@@ -133,13 +125,7 @@ The installer keeps the details and logins of your box on the computer, in `~/.c
 | `--finish`            | Finishes an uninstall that stopped, without asking. You don't need it: a second run offers to finish. Either way, it can't change "Delete them" to "Keep them" |
 | `--cancel`            | Cancels a request that has not started. A request also expires after 10 minutes without a restart                                                              |
 
-To use an option without the `freetvbox` command on macOS or Linux, add it like this:
-
-```sh
-curl -fsSL https://github.com/furey/freetvbox/releases/latest/download/uninstall.sh | sh -s -- --dry-run
-```
-
-On Windows, [get the `freetvbox` command](/command-line#get-the-command) first, then run `freetvbox uninstall --dry-run`.
+On an upstream installation, `freetvbox uninstall --dry-run` previews changes.
 
 `--dry-run` shows what "Delete them" would do. Add `--keep-recordings` to see the other one.
 
@@ -149,27 +135,15 @@ In a script, or anywhere without a terminal, add the box address, `--yes` and ei
 
 ### Set version
 
-The install script installs the latest release, unless `FREETVBOX_VERSION` is set:
-
-```sh
-curl -fsSL https://github.com/furey/freetvbox/releases/latest/download/install.sh | FREETVBOX_VERSION=1.0.0 sh
-```
-
-```powershell
-$env:FREETVBOX_VERSION = '1.0.0'; irm https://github.com/furey/freetvbox/releases/latest/download/install.ps1 | iex
-```
+The upstream version selector cannot install this source preview.
 
 On macOS and Linux the program goes to `~/.local/share/freetvbox`, with a launcher in `~/.local/bin`. On Windows both go to `%LOCALAPPDATA%\freetvbox`, and the script adds that folder to the user PATH. Linux needs glibc 2.25 or later. A Windows PC with an ARM processor needs Windows 11.
 
 ## Deploying to a box
 
-For a full install or upgrade from your checkout, run `node installer/bin/freetvbox.js install <box-ip>`. To replace only the main program, set the two addresses at the top of `freetvboxd/deploy.py` and run it. `tools/screen-walk.sh -o <dir> <key>...` presses remote keys on the box and saves a screenshot after each one.
+RC3 has no supported deployment procedure. The legacy deployment script and Telnet helper have been removed. Any future device tests need a clean build and a verified rollback path. See [the device checklist](preview.md#before-distributing-a-device-build).
 
 > [!IMPORTANT]<br>
 > Never run `poweroff` or `halt` on the box. It then ignores the remote and the network until somebody switches it off and on at the wall.
 
-Before you restart a box, check that nothing is recording, and stop TVHeadend first so it can save the guide. After an unclean stop, the box can record episodes that it already has. From an SSH session, this does it in the right order:
-
-```sh
-host-shell -c "killall -TERM tvheadend; sleep 10; sync; setsid sh -c 'sleep 2; reboot' > /dev/null 2>&1 &"
-```
+Before any planned restart, check for active recordings and allow TVHeadend to save its guide. An unclean shutdown can lead to duplicate recordings.

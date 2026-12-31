@@ -240,7 +240,7 @@ static void discard_body(int client, const struct http_request *request) {
 static int restore_backup(int client, const cJSON *backup) {
   const int busy = recording_now();
   if (busy < 0) return fail(client, 502, "No response from the TV service");
-  if (busy) return fail(client, 409, "Freetvbox can't restart during a recording");
+  if (busy) return fail(client, 409, "MightyBox can't restart during a recording");
   if (!booking_turn_take()) return fail(client, 502, "The restore did not finish. Try again");
   struct box_state box;
   if (read_box(&box)) {

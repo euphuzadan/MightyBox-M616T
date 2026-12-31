@@ -440,7 +440,7 @@ static const struct help_line games_lines[] = {
   PAGE_LINE,
   {{KEY("Left"), KEY("Right")}, "Switch to Your games and back"},
   {{KEY("OK")}, "Play"},
-  {{KEY("Right")}, "Open a Freetvbox game"},
+  {{KEY("Right")}, "Open a built-in game"},
   {{COLOUR_KEY(COLOUR_KEY_GREEN)}, "Change the sort order"},
   {{COLOUR_KEY(COLOUR_KEY_YELLOW)}, "Add games"},
   {{KEY("Left"), KEY("Back")}, "Back to the menu"},
@@ -456,7 +456,7 @@ static const struct help_line playing_game_lines[] = {
   {{KEY("Left"), KEY("Right")}, "Steer in Racer"},
   {{KEY("Up"), KEY("OK"), KEY("Down")}, "Shift up or down in Racer"},
   {{KEY("Back"), KEY("Menu")}, "Pause, then Resume, Restart or Quit"},
-  {{KEY("Text")}, "Music on or off, in Freetvbox games"},
+  {{KEY("Text")}, "Music on or off in built-in games"},
   {{KEY("Exit")}, "Quit now, keeping your place"},
   POWER_LINE,
 };

@@ -5,9 +5,9 @@ export const INTRO_STAGGER_MS = 40
 export const FIGTREE_INK_EM = {cap: 0.7, fontAscent: 0.95, fontHeight: 1.2}
 
 const SEGMENTS = [
-  {text: 'Free', tone: 'free'},
-  {text: 'tv', tone: 'tv'},
-  {text: 'box', tone: 'box'},
+  {text: 'Migh', tone: 'sky'},
+  {text: 'ty', tone: 'cyan'},
+  {text: 'Box', tone: 'amber'},
 ]
 const FONT_WAIT_MS = 600
 const FADE_MS = 200
@@ -41,7 +41,8 @@ export const introGeometry = ({fontSize, ink, wordWidth, segments}) => {
   const unit = fontSize / INTRO_DESIGN_FONT_PX
   const chip = {width: 48 * unit, height: 36 * unit, gap: 16 * unit}
   const baseline = (fontSize - ink.fontHeight) / 2 + ink.fontAscent
-  const clipHeight = baseline + 3 * unit
+  // Allow the full font descent for the g and y before the underline begins.
+  const clipHeight = baseline + (ink.fontHeight - ink.fontAscent) + 2 * unit
   const barHeight = 6 * unit
   const barCenterY = clipHeight + 2 * unit + barHeight / 2
   const markCenterY = baseline - ink.cap / 2
@@ -106,9 +107,11 @@ const buildOverlay = () => {
   const overlay = document.createElement('div')
   overlay.className = 'intro'
   overlay.setAttribute('aria-hidden', 'true')
-  overlay.innerHTML = `<div class="intro-word">${SEGMENTS.map(segmentMarkup).join('')}</div>`
+  overlay.innerHTML = introMarkup()
   return overlay
 }
+
+export const introMarkup = () => `<div class="intro-word">${SEGMENTS.map(segmentMarkup).join('')}</div>`
 
 const segmentMarkup = ({text, tone}) => [
   `<span class="intro-segment is-${tone}">`,

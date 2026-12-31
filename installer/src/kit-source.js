@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import {withoutBody} from './http-reply.js'
 
-export const DEFAULT_UPDATE_SOURCE = 'https://github.com/furey/freetvbox/releases'
+export const DEFAULT_UPDATE_SOURCE = 'https://github.com/euphuzadan/MightyBox-M616T/releases'
 
 const DATA_DIR = '/tmp/sda1/freetvbox'
 export const UPDATE_SOURCE_FILE = `${DATA_DIR}/update.source`
@@ -56,7 +56,9 @@ export const requireOk = async ({url, response}) => {
 
 const boxSource = async (shell) => {
   const {output} = await shell.run(`cat ${UPDATE_SOURCE_FILE} 2>/dev/null`)
-  return output.trim().split('\n')[0]
+  const saved = output.trim().split('\n')[0]
+  // Older installations can still point to the original project.
+  return /^https?:\/\/github\.com\/furey\/freetvbox(?:\/|$)/i.test(saved) ? '' : saved
 }
 
 const safeUrl = (text) => /^https?:\/\/[A-Za-z0-9:/._~-]+$/.test(text || '')

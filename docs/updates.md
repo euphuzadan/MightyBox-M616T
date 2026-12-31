@@ -1,33 +1,26 @@
 ---
 title: Updates
-description: How Freetvbox updates itself, and how to update it yourself or go back to the previous version.
+description: MightyBox preview update guards, inherited rollback behaviour and the historical Freetvbox update screen.
 ---
 
 # Updates
 
-Freetvbox keeps itself up to date. It looks for a new version twice a day and installs it when nobody's using the box, either in standby or between 3am and 5am. It never interrupts a recording, and your recordings and settings stay as they are.
+> **MightyBox RC3 is for [source review](preview.md) only.** There is no supported installer, over-the-air update or verified recovery procedure. Do not flash this checkout, replace boot files or use an upstream installer on a MightyBox device.
 
-The box restarts to finish an update, so the TV goes dark for a short while.
+The daemon recognises preview builds by `-mighty` in the running version. For `1.0.15-mighty`, it skips automatic software checks and ignores previously staged releases. **Check now** returns `no-key` before contacting a release server, even if an old signing key is present. **Install now** cannot start a stock update.
 
-> [!WARNING]<br>
-> Don't switch off or unplug the box while the TV says "Updating Freetvbox".
-
-If the box is in use every time, you'll see "Update ready" in the menu after a few days. Choose Install now, or Tomorrow if it's a bad time.
+The preview also skips the delayed boot script refresh and automatic repair of the media helper. Other functions can still use the network, including optional kit downloads. The SSH server can still accept an existing installer's maintenance key. Keep that key private.
 
 ## Update it yourself
 
-Open Settings › System › Updates and choose Check now. If there's a new version, you can choose Install now.
+For source review, compare Git commits. RC3 keeps the device version `1.0.15-mighty`, so the version alone cannot identify the checkout. The preview [command line](/command-line) refuses installation and repair.
 
-![The Updates page with Automatic on, Check now, and version 1.0.0 up to date.](/screens/updates.png)
+**Historical Freetvbox reference only.** The original release checked twice daily and scheduled installation for standby or the overnight window. Its Settings › System › Updates screen offered manual checks and installation.
 
-If you'd rather decide each time, turn off Automatic. The box won't look for updates after that, so check now and then.
+![Original Freetvbox Updates page with Automatic on, Check now, and version 1.0.0 up to date.](/screens/updates.png)
 
 ## If an update goes wrong {#checks-and-rollback}
 
-If the new version doesn't start properly, the box goes back to the previous one by itself.
+**Rollback can still change the device.** The software update guard leaves the inherited rollback path active. If a previous version is recorded, a restore request from the TV or [web app](/using-web-app) can still invoke the installed rollback script and reboot the box. The boot scripts may also attempt recovery after a failed trial or repeated short boots.
 
-If it starts but something's broken, or you just don't like it, open Settings › System › Updates and choose Restore previous version. It's in the list once the box has had an update. You can do this from your phone too, in the [web app](/using-web-app) under Settings › System › Status. Your recordings and settings stay.
-
-If the box has [somebody's own version](/forks), such as `1.0.15-custom`, no release installs over it by itself. Settings › System › Updates shows when one is ready, and you choose Install now if you want it.
-
-The installer on your computer can also [repair or update the box](/install#reinstall).
+Recovery depends on the boot scripts and previous files already on that device. **Restore previous version** cannot guarantee a compatible build or preservation of your data. Do not trigger it to test RC3. Keep independent backups of recordings, settings and [network game saves](network-saves.md) outside the checkout.

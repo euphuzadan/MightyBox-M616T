@@ -1,4 +1,4 @@
-$FreetvboxReleases = if ($env:FREETVBOX_RELEASES) { $env:FREETVBOX_RELEASES } else { 'https://github.com/furey/freetvbox/releases' }
+$FreetvboxReleases = if ($env:FREETVBOX_RELEASES) { $env:FREETVBOX_RELEASES } else { 'https://github.com/euphuzadan/MightyBox-M616T/releases' }
 
 $FreetvboxDefaultCommand = 'install'
 
@@ -23,11 +23,14 @@ function Install-Freetvbox {
   $SumsAsset = 'freetvbox-installer-SHA256SUMS.txt'
   $SignatureAsset = "$SumsAsset.sig"
   $ScriptAsset = 'install.ps1'
-  $InstallerKeyModulus = '33ddQFfnmnc5wwTq46+1NNT1Z1+GaE7vSws3nSWUxTR6st2Z3u8TzJRPxo+yV3DCU8+sRxOvHo3aGrG2zTEuPcioSu+4cM+BSji0VpQX5tJYlsn9IDQpMXPkgIDatElYnR4x5+LEmotVHsqYtCOOjJ9q2EoTK+xVx/k4o6GKG9rnEE5leezqaIt6n0ifXIS94ssPSfZ719RCFaIi+hfylgtvGXZk40Tfa8b1/MAKbETSCAD89mzmc2KEguKZ8jkpVwpzObipkE533pwr0vF7Q7yAjgzErLdrfSkWyjpQTyAobyIoixrFQNh4IAFSzJ2cD7db5xx1F1msl7toaXu9kImPCxoCV8rBOSZ+Hd3wbuBtVeAlkcviXivAKiDnCLWZjA8BAQj/OQzMErOe3MevtEyw7Iydy95Z4ncODS2fmvnRba0LvlnQ3QHLKxBXWYORhoq0DkeohoZLWPJ7dvWVr48cxo+xHk41aJgEJnqQ4NAdFxYOuEcYG8T81loNtQqJ'
-  $InstallerKeyExponent = 'AQAB'
+  $InstallerKeyModulus = ''
+  $InstallerKeyExponent = ''
   $Version = "$env:FREETVBOX_VERSION".TrimStart('v')
   $ProgramFolder = Join-Path $env:LOCALAPPDATA 'freetvbox'
   $ProgramName = 'freetvbox-installer.exe'
+  if (-not $InstallerKeyModulus -or -not $InstallerKeyExponent) {
+    throw 'This MightyBox source preview has no signing key. No signed installer is available.'
+  }
   $FirstWindows11Build = 22000
 
   function Stop-Install([string]$Message, [string]$Advice) {
@@ -258,9 +261,6 @@ function Install-Freetvbox {
   Write-Host ''
 
   $Asset = Get-Asset
-  if (-not $InstallerKeyModulus -or -not $InstallerKeyExponent) {
-    Stop-Install "This copy of the $RunName has no signing key, so it cannot check downloads." "Use the $PageCommand command from the Freetvbox page on GitHub."
-  }
   $ReleaseVersion = Resolve-ReleaseVersion
   $Folder = Join-Path ([IO.Path]::GetTempPath()) ("freetvbox-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $Folder | Out-Null

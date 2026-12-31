@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
+#include "network_library.h"
 #include <fcntl.h>
+#include <errno.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -8,6 +10,9 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#if defined(__linux__) && defined(__arm__)
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -17,6 +22,7 @@
 #include "game_session.h"
 #include "games_runner.h"
 #include "monotonic.h"
+#include "sha256.h"
 #include "sound_output.h"
 
 #define RUNNER_NICE 10
@@ -73,14 +79,43 @@ static void allow_board_load(void);
 static void make_saves_folder(void);
 static const uint32_t *shown_pixels(int width, int height);
 
+static int ensure_private_directory(const char *path) {
+  if (mkdir(path, 0700) && errno != EEXIST) return 1;
+#if defined(__arm__) && defined(__GLIBC__) && defined(SYS_lstat64) && !defined(__USE_TIME_BITS64)
+  /* The Mighty vendor libc lacks the cross-toolchain's lstat wrapper. */
+  struct stat64 st;
+  if (syscall(SYS_lstat64, path, &st)) return 1;
+#else
+  struct stat st;
+  if (lstat(path, &st)) return 1;
+#endif
+  return !S_ISDIR(st.st_mode) || access(path, W_OK | X_OK);
+}
+
+/* A catalogue name alone cannot identify a revision, or distinguish two servers.
+   Only import old flat saves offline, with the original ROM supplied by the owner. */
+int game_network_save_directory(const char *root, const char *path, char *out, size_t size) {
+  char digest[2 * SHA256_BYTES + 1];
+  long bytes;
+  if (sha256_file_hex(path, digest, &bytes) || bytes <= 0) return 1;
+  int n = snprintf(out, size, "%s/%s", root, digest);
+  return n < 0 || (size_t)n >= size || ensure_private_directory(root) ||
+    ensure_private_directory(out);
+}
+
 int game_session_start(const char *path, enum game_system system) {
   game_session_stop();
   const struct game_system_info *info = game_system_info(system);
   char program[PATH_MAX];
-  if (!info || runner_path(program, sizeof program) || open_shared()) return 1;
+  if (!info || runner_path(program, sizeof program)) return 1;
   make_saves_folder();
+  char save_dir[GAME_PATH_LIMIT] = GAME_SAVES_DIRECTORY;
+  if (!strncmp(path, MT_CACHE, strlen(MT_CACHE)) &&
+    game_network_save_directory(GAME_NETWORK_SAVES_DIRECTORY, path, save_dir, sizeof save_dir))
+    return 1;
+  if (open_shared()) return 1;
   char *const arguments[] = {GAMES_RUNNER_NAME, "--play-game", (char *)path, "--system",
-    (char *)info->flag, "--saves", GAME_SAVES_DIRECTORY, "--shared", GAME_SHARED_PATH, NULL};
+    (char *)info->flag, "--saves", save_dir, "--shared", GAME_SHARED_PATH, NULL};
   const pid_t child = spawn(program, arguments);
   if (child < 0) return 2;
   blends_frames = info->blends_frames;
@@ -305,6 +340,28 @@ void game_session_lift(uint32_t button) {
   lifted_button = button;
   lifted_ms = monotonic_ms();
   shared->buttons &= ~button;
+}
+
+void game_session_cheats(unsigned mask,const char *code) {
+  if (!shared) return;
+  shared->cheat_seq++;
+  __sync_synchronize();
+  shared->cheat_mask=mask;
+  for(unsigned i=0;i<sizeof shared->cheat_code;i++) shared->cheat_code[i]=code[i];
+  __sync_synchronize();
+  shared->cheat_seq++;
+}
+void game_session_menu(unsigned action,unsigned flags) {
+  if (!shared) return;
+  shared->menu_flags=flags;
+  __sync_synchronize();
+  if (action) shared->menu_action=action;
+}
+uint32_t game_quick_notice(void) {
+  return shared ? shared->quick_notice : 0;
+}
+void game_session_second(uint32_t buttons) {
+  if (shared) shared->second_buttons = buttons;
 }
 
 void game_session_hold(uint32_t buttons) {

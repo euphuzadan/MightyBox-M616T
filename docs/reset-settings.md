@@ -5,6 +5,8 @@ description: What Reset settings clears, what it keeps, and how to set up the bo
 
 # Reset settings
 
+> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+
 If you've changed so much that you'd rather start over, reset the settings. You keep your recordings, channels and Wi-Fi, but you'll have to choose your settings and favourites and pair your phones again.
 
 ## Start a reset
@@ -30,7 +32,8 @@ If the box is recording, scanning for channels or updating, wait until that's fi
 | Reminders                                                  | Where you left off in each recording             |
 | The Settings PIN, parental controls and the kids menu      | Wi-Fi                                            |
 | Paired phones, tablets and computers                       | The remote set-up and the Remote buttons choices |
-| The Away from home sign-in                                 | The paired Bluetooth remote and game pad         |
+| The Away from home sign-in                                 | The paired Bluetooth remote and game pads        |
+| The SMB game library login and custom tuner relay routes   | The HTTPS game library certificate               |
 | Fixed IP addresses                                         |                                                  |
 | Game saves, best scores and play times                     | The games that you added                         |
 | The keys of AI apps, SSH keys and the login for other apps |                                                  |

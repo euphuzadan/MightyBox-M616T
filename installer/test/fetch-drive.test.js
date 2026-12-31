@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {DRIVE_FUNCTIONS, wholeDiskCommand} from '../src/fetch-drive.js'
+import {CHECKED_MOUNT, DRIVE_FUNCTIONS, wholeDiskCommand} from '../src/fetch-drive.js'
 import * as box from '../src/box.js'
 import {BOOT_SCRIPT} from './uninstall-fixtures.js'
 
@@ -20,19 +20,27 @@ const sector = ({name = '', table = false} = {}) => {
 
 const isWholeDisk = ({first, bus = SATA, ports = ['ata1', 'ata2']}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fetch-drive-'))
-  for (const folder of ['dev', 'sys/block', `sys/${path.dirname(bus)}`]) {
+  const windows = process.platform === 'win32'
+  for (const folder of ['dev', 'sys/block', ...(windows ? [] : [`sys/${path.dirname(bus)}`])]) {
     fs.mkdirSync(path.join(root, folder), {recursive: true})
   }
   for (const port of ports) {
     fs.mkdirSync(path.join(root, 'sys/devices/platform/strict-ahci.0', port), {recursive: true})
   }
-  fs.symlinkSync(`../${bus}`, path.join(root, 'sys/block/sda'))
+  if (!windows) fs.symlinkSync(`../${bus}`, path.join(root, 'sys/block/sda'))
   if (first) fs.writeFileSync(path.join(root, 'dev/sda'), first)
-  const command = wholeDiskCommand().replaceAll('/dev/sda', `${root}/dev/sda`)
-    .replaceAll('/sys/block', `${root}/sys/block`)
-  const {stdout} = spawnSync('sh', ['-c', command], {encoding: 'utf8'})
-  fs.rmSync(root, {recursive: true})
-  return stdout.trim() === 'WHOLE_DISK'
+  // Windows cannot represent Linux SCSI addresses in symlink targets.
+  const fixture = windows ? 'readlink() { printf "%s\\n" "$TEST_LINK"; }\n' : ''
+  const command = fixture + wholeDiskCommand().replaceAll('/dev/sda', './dev/sda')
+    .replaceAll('/sys/block', './sys/block')
+  try {
+    const result = spawnSync('sh', ['-c', command], {encoding: 'utf8', cwd: root,
+      env: {...process.env, TEST_LINK: `../${bus}`}})
+    assert.equal(result.status, 0, String(result.error || result.stderr))
+    return result.stdout.trim() === 'WHOLE_DISK'
+  } finally {
+    fs.rmSync(root, {recursive: true})
+  }
 }
 
 test('only XFS from the first sector of the internal drive counts as a whole drive', () => {
@@ -55,6 +63,7 @@ test('only XFS from the first sector of the internal drive counts as a whole dri
 
 test('the start of the box and the installer have the same rule', () => {
   const script = fs.readFileSync(BOOT_SCRIPT, 'utf8')
+  assert.ok(script.includes(CHECKED_MOUNT))
   for (const name of ['whole_disk', 'internal_disk']) {
     const code = new RegExp(`^${name}\\(\\) \\{\\n[^]*?\\n\\}\\n`, 'm')
     assert.equal(script.match(code)[0], DRIVE_FUNCTIONS.match(code)[0], name)
@@ -78,10 +87,10 @@ test('the storage check mounts a whole drive and says which device it used', asy
   const shell = shellOf({whole: true})
   const storage = await box.checkStorage(shell)
   assert.deepEqual([storage.ok, storage.device, storage.oldRecordings], [true, '/dev/sda', 7])
-  assert.ok(shell.commands.includes('mkdir -p /tmp/sda1 && mount -t xfs /dev/sda /tmp/sda1'))
+  assert.ok(shell.commands.some((command) => command.endsWith('checked_mount /dev/sda')))
   const again = shellOf({whole: true, mounted: 'xfs'})
   assert.equal((await box.checkStorage(again)).device, '/dev/sda')
-  assert.ok(!again.commands.some((command) => command.includes('mount -t')))
+  assert.ok(again.commands.some((command) => command.endsWith('checked_mount /dev/sda existing')))
   assert.deepEqual(await box.checkStorage(shellOf({whole: true, mountCode: 32})),
     {ok: false, reason: 'mount-failed', device: '/dev/sda'})
 })
@@ -99,4 +108,46 @@ test('no other installer code names the device to mount', () => {
     if (['box.js', 'drive-script.js', 'fetch-drive.js'].includes(name)) continue
     assert.doesNotMatch(fs.readFileSync(new URL(name, folder), 'utf8'), /\/dev\/sda1/, name)
   }
+})
+
+test('a rejected disk stops installation before counting recordings or checking free space', async () => {
+  for (const mounted of ['', 'xfs']) {
+    const shell = shellOf({whole: true, mounted, mountCode: 1})
+    assert.deepEqual(await box.checkStorage(shell), {ok: false, reason: 'mount-failed', device: '/dev/sda'})
+    assert.ok(!shell.commands.some((command) => /^(df |ls )/.test(command)))
+  }
+})
+
+test('disk validation rejects wrong mounts and missing or linked PVR before writable access', () => {
+  const run = (mounts, setup = '') => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'checked-drive-'))
+    try {
+      return spawnSync('sh', ['-c', `
+    set -e
+    mkdir data
+    printf '%s\\n' '${mounts}' > mounts
+    mount() { echo "mount $*"; }
+    umount() { echo "umount $*"; }
+    ${setup}
+    ${CHECKED_MOUNT.replaceAll('/tmp/sda1', 'data').replaceAll('/proc/mounts', 'mounts')}
+    checked_mount /dev/sda
+  `], {cwd, encoding: 'utf8'})
+    } finally {
+      fs.rmSync(cwd, {recursive: true})
+    }
+  }
+  for (const setup of process.platform === 'win32' ? [''] : ['', 'mkdir other && ln -s other data/PVR']) {
+    const result = run('', setup)
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stdout, 'mount -t xfs -o ro,norecovery /dev/sda data\numount data\n')
+  }
+  for (const mounts of ['/dev/sdb data xfs rw,relatime', '/dev/sda data xfs ro,relatime',
+    '/dev/sda data ext4 rw,relatime', '/dev/sda other xfs rw,relatime']) {
+    const result = run(mounts, 'mkdir data/PVR')
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stdout, '')
+  }
+  const good = run('', 'mkdir data/PVR')
+  assert.equal(good.status, 0, good.stderr)
+  assert.match(good.stdout, /umount data\nmount -t xfs \/dev\/sda data\n$/)
 })

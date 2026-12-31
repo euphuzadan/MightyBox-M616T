@@ -79,3 +79,8 @@ test('a source that was asked for stays, whoever signs its releases', async () =
   assert.equal(chosen, 'http://lan.example/releases')
   assert.deepEqual(said, [])
 })
+
+test('a saved upstream URL cannot redirect MightyBox updates', async () => {
+  const {chosen} = await savedBy({onBox: 'https://github.com/furey/freetvbox/releases/'})
+  assert.equal(chosen, 'https://github.com/euphuzadan/MightyBox-M616T/releases')
+})

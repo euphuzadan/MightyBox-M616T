@@ -13,7 +13,8 @@ const boxWithSystemFiles = () => {
   const box = makeBox()
   write(box.root, 'sys/class/net/eth0/address', `${MAC}\n`)
   write(box.root, 'proc/1/cmdline', 'init\0')
-  write(box.root, 'proc/mounts', `/dev/sda1 ${at(box, 'tmp/sda1')} xfs rw 0 0\n`)
+  write(box.root, 'dev/sda1', 'partition')
+  write(box.root, 'proc/mounts', `${at(box, 'dev/sda1')} ${at(box, 'tmp/sda1')} xfs rw,relatime 0 0\n`)
   return box
 }
 
@@ -27,8 +28,11 @@ const stateOf = (box) =>
   parseUninstallState(sh({box, command: stateCommand({root: box.root})}).output)
 
 const onBox = ({box, text}) => text
+  // Model the block node with a regular file while running the real mount validation.
+  .replaceAll('[ -b /dev/sda1 ]', '[ -f /dev/sda1 ]')
+  .replace(/(?<![\w.$])\/(root\/freetvbox|root\/mighty|tmp\/|proc\/|sys\/|dev\/sda)/g, `${box.root}/$1`)
+  // Expand boot copies last so a fixture under /tmp is never prefixed twice.
   .replace(/\/dev\/mmcblk0p([12])/g, (_, copy) => box[`p${copy}`])
-  .replace(/(?<![\w.$])\/(root\/freetvbox|root\/mighty|tmp\/|proc\/|sys\/)/g, `${box.root}/$1`)
 
 const shellOf = (box) => ({
   run: async (command) => sh({box, command: onBox({box, text: command})}),
@@ -82,9 +86,19 @@ test('a second run finishes an uninstall that stopped after any step', async () 
     requestOk(box, 'b')
     boot(box, {UNINSTALL_STOP_AFTER: step})
     assert.equal((await run({box})).finished, true, step)
-    for (const folder of ['proc', 'sys']) fs.rmSync(at(box, folder), {recursive: true})
+    assert.equal(read(box, 'dev/sda1'), 'partition')
+    for (const folder of ['proc', 'sys', 'dev']) fs.rmSync(at(box, folder), {recursive: true})
     assert.deepEqual(finalTree(box), reference, step)
   }
+})
+
+test('a second run refuses a read-only mount before resuming deletion', async () => {
+  const box = boxWithSystemFiles()
+  requestOk(box, 'b')
+  boot(box, {UNINSTALL_STOP_AFTER: 'fetch'})
+  write(box.root, 'proc/mounts', read(box, 'proc/mounts').replace('rw,', 'ro,'))
+  await assert.rejects(run({box}), /Hard disk validation failed/)
+  assert.equal(read(box, 'tmp/sda1/freetvbox/alpine/recordings/Mine.ts'), 'freetvbox video')
 })
 
 test('a lost boot setting comes back from this computer, and the real script accepts it', async () => {

@@ -1,12 +1,13 @@
 {
-  "name": "freetvbox-installer",
-  "productName": "Freetvbox Installer",
+  "name": "mightybox-installer",
+  "productName": "MightyBox Installer",
   "version": "0.0.0",
   "private": true,
-  "description": "Install Freetvbox on a Fetch Mighty from a Mac or Windows PC.",
+  "description": "MightyBox desktop simulator for reviewing the installer interface.",
+  "contributors": ["euphuzadan (https://github.com/euphuzadan)"],
   "author": "James Furey (https://about.me/jamesfurey)",
   "license": "GPL-3.0-or-later",
-  "homepage": "https://github.com/furey/freetvbox",
+  "homepage": "https://github.com/euphuzadan/MightyBox-M616T",
   "type": "module",
   "main": "dist/main.mjs",
   "scripts": {

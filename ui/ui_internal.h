@@ -65,7 +65,7 @@
 #define ALL_CHANNELS_HINT "To see every channel, go to Settings › Channels"
 #define ALL_HIDDEN_HINT "To show them, go to Settings › Channels"
 #define NO_TV_CHANNELS_HINT "For TV, connect an aerial, then scan for channels. Games, your own videos and streams work without one."
-#define UI_RECORDINGS_WAIT "To bring in your recordings, open the installer on your computer."
+#define UI_RECORDINGS_WAIT "Importing recordings is unavailable in this preview."
 #define ALL_STATIONS_HIDDEN_HINT "To show them, go to Settings › Channels › Hide channels"
 
 #define COLOUR_BG 0x0b1117
@@ -630,6 +630,7 @@ int ui_intro_hold_left_ms(void);
 int ui_intro_duration_ms(void);
 
 #define BRAND_CHIP_COUNT 3
+#define UI_WORDMARK_PARTS "Migh", "ty", "Box"
 #define BRAND_CHIP_STAGGER_MS 40
 #define BRAND_CHIP_POP_MS 404
 #define BRAND_CHIP_GROW_MS 160
@@ -862,6 +863,8 @@ void ui_set_pip_list_offer(const char *text);
 
 #define UI_PIP_WIDTH 384
 #define UI_PIP_HEIGHT 216
+#define UI_PIP_SMALL_WIDTH 320
+#define UI_PIP_SMALL_HEIGHT 180
 #define UI_PIP_SPAN_WIDTH 750
 
 enum ui_pip_corner { UI_PIP_TOP_LEFT, UI_PIP_TOP_RIGHT, UI_PIP_BOTTOM_RIGHT, UI_PIP_BOTTOM_LEFT };

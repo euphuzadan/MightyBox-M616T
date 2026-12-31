@@ -269,8 +269,8 @@ static void fill_qr(void) {
     if (confirm_on_screen) {
       snprintf(lead, sizeof lead, "The computer at `%s` gets full control of the box.", shown_who);
     } else {
-      snprintf(lead, sizeof lead, "Type this code in the Freetvbox installer on the computer at "
-        "`%s`.\nThat computer gets full control of the box.", shown_who);
+      snprintf(lead, sizeof lead, "Only enter this code on the computer at "
+        "`%s` if you trust it.\nThat computer gets full control of the box.", shown_who);
     }
     ui_web_text_set(lead_label, lead);
     return;
@@ -280,8 +280,8 @@ static void fill_qr(void) {
   if (with_code) lv_obj_remove_flag(qr_tile, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(qr_tile, LV_OBJ_FLAG_HIDDEN);
   ui_web_text_set(lead_label, with_code
-    ? "Scan the code with a phone camera, or type the six digits in the Freetvbox web app"
-    : "Type this code in the Freetvbox web app on your phone or computer");
+    ? "Scan the code with a phone camera, or type the six digits in the MightyBox web app"
+    : "Type this code in the MightyBox web app on your phone or computer");
   if (!with_code) return;
   char link[LINK_TEXT];
   snprintf(link, sizeof link, "http://%s/#pair=%s", address, shown_pin);

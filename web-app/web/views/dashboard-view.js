@@ -105,7 +105,7 @@ const Dashboard = {
       </section>
       <section class="card tile software">
         <h2>Software</h2>
-        <p class="tile-figure small">{{ ('Freetvbox ' + (box?.version || '')).trim() }}</p>
+        <p class="tile-figure small">{{ ('MightyBox ' + (box?.version || '')).trim() }}</p>
         <div class="tile-facts">
           <fact label="Recorder" :value="recorder" />
           <fact v-if="sensors?.uptime_seconds > 0" label="Running for"

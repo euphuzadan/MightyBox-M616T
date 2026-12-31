@@ -45,7 +45,7 @@ test('one run is one file, from its first lines to its result', async (t) => {
   }})
   assert.equal(result, 7)
   assert.deepEqual(files(), ['2026-12-28-091533-app.log'])
-  assert.equal(text().replace(/\(\d\.\d s\)/, '(N s)'), ['Freetvbox Installer 1.0.10',
+  assert.equal(text().replace(/\(\d\.\d s\)/, '(N s)'), ['MightyBox Installer 1.0.10',
     `Computer: ${COMPUTER}`, `Started: 2026-12-28 09:15:33, process ${process.pid}`,
     '09:15:33 screen confirm', '09:15:33 install started',
     '09:15:33 ✓ Connect to the box at <address> (N s)', '09:15:33 question import-recordings: no',
@@ -137,7 +137,7 @@ test('the copied text names the file, and a long file loses its middle', (t) => 
   for (let count = 0; count < 3000; count++) runLog.write(`line ${count}`)
   const copied = runLog.copyText()
   assert.ok(copied.length <= 18000)
-  assert.match(copied, /^Log file: .*\nFreetvbox Installer 1\.0\.10\n[^]*\n… The middle was cut here\. The file has every line\. …\n\d\d:\d\d:\d\d line [^]*line 2999\n$/)
+  assert.match(copied, /^Log file: .*\nMightyBox Installer 1\.0\.10\n[^]*\n… The middle was cut here\. The file has every line\. …\n\d\d:\d\d:\d\d line [^]*line 2999\n$/)
 })
 
 test('the GitHub address has a short summary with nothing private', async (t) => {

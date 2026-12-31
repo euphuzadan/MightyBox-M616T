@@ -79,20 +79,20 @@ static int seconds_left(struct player_stopped_state *state, int64_t now_ms) {
 static void describe_restart(const struct player_stopped_words *words, char *out, size_t size) {
   const enum player_rescue_plan plan = words->view.plan;
   const int seconds = words->seconds_left;
-  if (words->restarting) snprintf(out, size, "Restarting Freetvbox.");
+  if (words->restarting) snprintf(out, size, "Restarting MightyBox.");
   else if (plan == PLAYER_RESCUE_AFTER_RECORDING) describe_recordings(words, out, size);
   else if (plan == PLAYER_RESCUE_AFTER_UPDATE) {
-    snprintf(out, size, "Freetvbox restarts when the update is finished.");
+    snprintf(out, size, "MightyBox restarts when the update is finished.");
   } else if (plan == PLAYER_RESCUE_AFTER_CHECK) {
-    snprintf(out, size, "Freetvbox restarts after a check for recordings.");
+    snprintf(out, size, "MightyBox restarts after a check for recordings.");
   } else if (plan == PLAYER_RESCUE_AFTER_SCAN) {
-    snprintf(out, size, "Freetvbox restarts when the channel scan ends.");
+    snprintf(out, size, "MightyBox restarts when the channel scan ends.");
   } else if (plan == PLAYER_RESCUE_BY_HAND) {
-    snprintf(out, size, "Restart Freetvbox to play them again.");
-  } else if (seconds == PLAYER_STOPPED_SOON) snprintf(out, size, "Freetvbox restarts soon.");
-  else if (!seconds) snprintf(out, size, "Restarting Freetvbox.");
+    snprintf(out, size, "Restart MightyBox to play them again.");
+  } else if (seconds == PLAYER_STOPPED_SOON) snprintf(out, size, "MightyBox restarts soon.");
+  else if (!seconds) snprintf(out, size, "Restarting MightyBox.");
   else {
-    snprintf(out, size, "Freetvbox restarts in %d second%s.", seconds, seconds == 1 ? "" : "s");
+    snprintf(out, size, "MightyBox restarts in %d second%s.", seconds, seconds == 1 ? "" : "s");
   }
 }
 
@@ -107,12 +107,12 @@ static void describe_recordings(const struct player_stopped_words *words, char *
     : late && words->view.clock_known ? "when the late recording ends"
     : "when the recording ends";
   if (late || !words->view.clock_known || recordings->ends_at <= 0) {
-    snprintf(out, size, "Freetvbox restarts %s.", moment);
+    snprintf(out, size, "MightyBox restarts %s.", moment);
     return;
   }
   char ends[16];
   clock_text(recordings->ends_at, words->clock_24_hour, ends, sizeof ends);
-  snprintf(out, size, "Freetvbox restarts %s, at %s.", moment, ends);
+  snprintf(out, size, "MightyBox restarts %s, at %s.", moment, ends);
 }
 
 static const char *note_below(const struct player_stopped_words *words) {

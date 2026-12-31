@@ -32,6 +32,13 @@ int vendor_status(int *mode);
 int vendor_place(uint32_t *milliseconds);
 int vendor_total(uint32_t *milliseconds);
 int vendor_file_length(uint64_t *bytes);
+enum vendor_growth_mode {
+  VENDOR_GROWTH_UNKNOWN,
+  VENDOR_GROWTH_DIRECT,
+  VENDOR_GROWTH_REOPEN_2622
+};
+enum vendor_growth_mode vendor_library_growth(void);
+int vendor_requires_reopen(void);
 int vendor_reads_now(void);
 int vendor_length_code_known(const unsigned char *code);
 int vendor_grow(uint64_t bytes, uint32_t total_ms);

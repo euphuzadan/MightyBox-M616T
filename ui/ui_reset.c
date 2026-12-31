@@ -32,7 +32,7 @@ static const struct question questions[] = {
     "Wi-Fi, your games, the learnt remote keys, Remote buttons and the paired Bluetooth remote.",
     {"Cancel", "Reset settings"}},
   [STAGE_SECOND] = {"Reset settings now?",
-    "This can't be undone. Freetvbox restarts after the reset.",
+    "This can't be undone. MightyBox restarts after the reset.",
     {"Cancel", "Reset and restart"}},
 };
 static const struct question blocked = {
@@ -225,7 +225,7 @@ static void build_resetting(void) {
   ui_set_wrapped_text(build_wrapped(column, ui_fonts.display, COLOUR_TEXT_1, RESETTING_WIDTH),
     "Resetting settings");
   ui_set_wrapped_text(build_wrapped(column, ui_fonts.body, COLOUR_TEXT_2, RESETTING_WIDTH),
-    "Freetvbox restarts in a moment. Don't unplug the box.");
+    "MightyBox restarts in a moment. Don't unplug the box.");
   lv_obj_align(column, LV_ALIGN_LEFT_MID, RESETTING_X, 0);
 }
 

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+int game_check_players(void);
+void game_second_buttons(uint32_t buttons);
 struct game_frame_shape {
   uint32_t width;
   uint32_t height;

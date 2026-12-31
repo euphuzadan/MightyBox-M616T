@@ -128,7 +128,9 @@ after(() => {
 
 test('media links refuse a missing or wrong key and the key opens no API route', async () => {
   const id = (await recordings())[0].uuid
-  assert.equal((await fetch(`${base}/media/recordings/${id}.ts`)).status, 401)
+  const missingKey = await fetch(`${base}/media/recordings/${id}.ts`)
+  assert.equal(missingKey.status, 401)
+  assert.equal((await missingKey.json()).error, 'Open this link from the MightyBox web app')
   assert.equal((await fetch(`${base}/media/recordings/${id}.ts?key=${'0'.repeat(32)}`)).status, 401)
   assert.equal((await fetch(`${base}/api/v1/recordings?key=${key}`)).status, 401)
   const byKey = await fetch(`${base}/media/recordings/${id}.ts?key=${key}`, {method: 'HEAD'})
@@ -193,7 +195,9 @@ test('download names use the local date, the episode, or the imported file name'
 })
 
 test('the playlist lists live channels and recordings with keyed absolute links', async () => {
-  const text = await (await media('/media/playlist.m3u')).text()
+  const playlist = await media('/media/playlist.m3u')
+  assert.equal(playlist.headers.get('content-disposition'), 'attachment; filename="Freetvbox.m3u"')
+  const text = await playlist.text()
   const links = text.split('\n').filter((line) => line.startsWith('http'))
   assert.match(text, /^#EXTM3U\n/)
   assert.match(text, /#EXTINF:-1 group-title="Live TV",9 9HD Sydney/)

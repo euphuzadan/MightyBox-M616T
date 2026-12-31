@@ -15,6 +15,7 @@
 #include "ui_mcp.h"
 #include "ui_reset.h"
 #include "ui_settings_rows.h"
+#include "adjust.h"
 
 #define ROW_HEIGHT LIST_ROW_HEIGHT
 #define ROW_GAP LIST_ROW_GAP
@@ -149,7 +150,7 @@ enum level {
   LEVEL_PLAYBACK, LEVEL_SKIP_LENGTH, LEVEL_LIVE_PAUSE, LEVEL_ADD_CHANNELS, LEVEL_OWN_STREAMS,
   LEVEL_DEVELOPER, LEVEL_MCP_SERVER, LEVEL_MCP_KEYS, LEVEL_MCP_REMOVE, LEVEL_MCP_DELETE,
   LEVEL_HTTP_API, LEVEL_IP_ADDRESS, LEVEL_IP_ADDRESS_EDIT,
-  LEVEL_COUNT
+  LEVEL_ADJUST, LEVEL_COUNT
 };
 enum pad_view {
   PAD_VIEW_UNAVAILABLE, PAD_VIEW_SEARCHING, PAD_VIEW_FOUND, PAD_VIEW_PAIRING, PAD_VIEW_PAIRED,
@@ -315,7 +316,7 @@ static const char restart_group_note[] = "Reset settings clears settings, favour
   "phones and tablets. It keeps recordings, channels, Wi-Fi, your games, the learnt remote keys, "
   "Remote buttons and the paired Bluetooth remote.";
 static const char *const menu_title_titles[UI_MENU_TITLE_COUNT] = {
-  "Freetvbox", "Greeting", "Custom title",
+  "MightyBox", "Greeting", "Custom title",
 };
 static const char menu_title_note[] = "Shows at the top left of the menu.";
 static const char menu_title_fade_title[] = "Fade to grey";
@@ -327,9 +328,13 @@ static const char surround_sound_note[] = "Automatic sends Dolby surround sound 
   "bar that supports it. Stereo only sends stereo sound on HDMI and the optical output. Choose it "
   "if some channels have no sound.";
 static const char *const resolution_titles[UI_RESOLUTION_COUNT] = {
-  "Automatic", "1080p", "1080i", "720p",
+  "Automatic", "1080p", "1080i", "720p", "4K",
 };
-static const char *const tv_titles[2] = {"Turn the TV on and off with Freetvbox", "Don't turn the TV on or off"};
+static const enum ui_resolution resolution_order[UI_RESOLUTION_COUNT] = {
+  UI_RESOLUTION_AUTOMATIC, UI_RESOLUTION_2160P, UI_RESOLUTION_1080P, UI_RESOLUTION_1080I,
+  UI_RESOLUTION_720P,
+};
+static const char *const tv_titles[2] = {"Turn the TV on and off with MightyBox", "Don't turn the TV on or off"};
 static const char *const tv_summaries[2] = {"Off", "On"};
 static const char *const tv_remote_titles[2] = {"Use the TV remote", "Don't use the TV remote"};
 static const char *const follow_tv_titles[2] = {
@@ -338,7 +343,7 @@ static const char *const follow_tv_titles[2] = {
 static const char *const make_room_titles[2] = {
   "Delete the oldest watched recordings", "Don't delete anything",
 };
-static const char make_room_note[] = "When space runs low, Freetvbox deletes the oldest watched "
+static const char make_room_note[] = "When space runs low, MightyBox deletes the oldest watched "
   "recordings so new recordings fit. A recording stays for 7 days after you watch it, and "
   "protected recordings always stay. When nothing can go, a message shows that recording space "
   "is full.";
@@ -359,8 +364,8 @@ static const char tv_power_note[] = "Uses HDMI-CEC. Some TVs need it turned on i
 static const char tv_remote_note[] = "Use the arrows, OK, Back, numbers and colour buttons on the "
   "TV's remote. Some TVs need this turned on in the TV's settings, for example Panasonic VIERA "
   "Link.";
-static const char follow_tv_note[] = "Recordings continue in standby. Freetvbox turns back on "
-  "when the TV turns on with the Freetvbox input chosen. Changing the TV's input does not count.";
+static const char follow_tv_note[] = "Recordings continue in standby. MightyBox turns back on "
+  "when the TV turns on with the MightyBox input chosen. Changing the TV's input does not count.";
 static const int standby_after_choices[STANDBY_AFTER_CHOICE_COUNT] = {0, 60, 120, 240};
 static const char *const standby_after_titles[STANDBY_AFTER_CHOICE_COUNT] = {
   "Off", "1 hour", "2 hours", "4 hours",
@@ -615,6 +620,7 @@ static lv_obj_t *guide_schedule_text;
 static lv_obj_t *guide_spinner;
 static struct ui_bluetooth bluetooth;
 static struct ui_game_pad game_pad;
+static int pad_slot;
 static char game_pad_choice[UI_TEXT];
 static lv_obj_t *game_pad_intro;
 static lv_obj_t *game_pad_start_button;
@@ -892,7 +898,7 @@ static const struct setting_group groups[GROUP_COUNT] = {
     {"Lock Settings with a PIN", LEVEL_SETTINGS_LOCK, settings_lock_summary},
   }},
   {"Restart and reset", LEVEL_RESTART_GROUP, NULL, restart_group_note_text, {
-    {"Restart Freetvbox", LEVEL_RESTART, NULL},
+    {"Restart MightyBox", LEVEL_RESTART, NULL},
     {"Reset settings", LEVEL_RESET, NULL},
   }},
   {"Developer", LEVEL_DEVELOPER, NULL, NULL, {
@@ -910,6 +916,7 @@ static const struct setting_group groups[GROUP_COUNT] = {
     {"Resolution", LEVEL_RESOLUTION, resolution_summary},
     {"4:3 programmes", LEVEL_FOUR_THREE, ui_four_three_summary},
     {"Picture rate", LEVEL_PICTURE_RATE, ui_picture_rate_summary},
+    {"Picture adjustments", LEVEL_ADJUST, NULL},
     {"Show picture in picture focus border", LEVEL_PIP_FOCUS_BORDER, pip_focus_border_summary},
   }},
   {"Add channels", LEVEL_ADD_CHANNELS, NULL, NULL, {
@@ -1268,6 +1275,7 @@ static void refresh(void);
 static void refresh_wayfinding(void);
 static const char *back_title(void);
 static void refresh_groups(void);
+static int resolution_row(void);
 static void show_automatic_format(void);
 static void show_resolution_note(void);
 static void show_summary(lv_obj_t *row, summary_fn summary);
@@ -1294,6 +1302,55 @@ static int wifi_choice_count(void);
 static int scan_row_enabled(void);
 static int find_network(const struct ui_wifi_network *list, int count, const char *ssid);
 static int network_rank(const struct ui_wifi_network *network);
+
+static int (*adjust_handler)(int,int,int,int *);
+static lv_obj_t *adjust_rows[6], *adjust_note;
+static lv_timer_t *adjust_timer;
+static int adjusting;
+void ui_set_adjust_handler(int (*handler)(int,int,int,int *)) { adjust_handler=handler; }
+static void adjust_action(int action, int delta) {
+  int vals[6]={0};
+  int state=adjust_handler?adjust_handler(action,rows[LEVEL_ADJUST],delta,vals):-1;
+  if(state==-3) {ui_set_wrapped_text(adjust_note,"Limit reached. OK keeps the preview. Back cancels.");return;}
+  adjusting=state==1;
+  lv_timer_pause(adjust_timer);
+  if(adjusting) {lv_timer_reset(adjust_timer);lv_timer_resume(adjust_timer);}
+  for(int i=0;i<6;i++){
+    char text[24];
+    snprintf(text,sizeof text,"%+d",vals[i]);
+    ui_settings_row_set_value(adjust_rows[i], state<0?"Unavailable":vals[i]?text:"Original");
+  }
+  const char *msg="Left/right adjusts. OK keeps for this window. Red resets.";
+  if(adjusting) msg="Preview for 12 seconds. OK keeps. Back cancels.";
+  if(state<0) msg="Open live TV and reopen this page to try again.";
+  if(!adjust_handler) msg="Picture adjustments require M616T factory firmware 1.0.2622.";
+  if(state==-4) msg="Restore failed. Restart the box before adjusting again.";
+  if(state==-5) msg="Setting rejected. Previous values restored.";
+  if(state==-2) msg="Video changed. Reopen this page.";
+  ui_set_wrapped_text(adjust_note,msg);
+}
+static void adjust_timeout(lv_timer_t *timer) {
+  (void)timer;
+  if(adjusting) adjust_action(ADJ_UNDO,0);
+}
+static void build_adjust_page(lv_obj_t *panel) {
+  static const char *names[]={"Brightness","Contrast","Saturation","Hue","Sharpness","Colour temperature"};
+  lv_obj_t *page=build_page(panel,LEVEL_ADJUST,"Picture adjustments");
+  lv_obj_t *list=build_rows(page,HEADED_ROWS_Y);
+  for(int i=0;i<6;i++){adjust_rows[i]=build_row(list,names[i]);lv_obj_set_height(adjust_rows[i],ui_px(52));}
+  adjust_note=build_message(page,ui_fonts.body,COLOUR_TEXT_2,NOTE_BELOW_ROWS_Y(6)-ui_px(48));
+  adjust_timer=lv_timer_create(adjust_timeout,12000,NULL);
+  lv_timer_pause(adjust_timer);
+}
+static int adjust_key(enum ui_key key) {
+  if(key==UI_KEY_BACK) return go_back();
+  if(key==UI_KEY_LEFT || key==UI_KEY_RIGHT) adjust_action(ADJ_STEP,key==UI_KEY_LEFT?-1:1);
+  if(key==UI_KEY_OK) adjust_action(ADJ_KEEP,0);
+  if(key==UI_KEY_RED) adjust_action(ADJ_RESET,0);
+  if(key==UI_KEY_UP || key==UI_KEY_DOWN)
+    rows[level]=ui_step_row(rows[level],6,key==UI_KEY_UP?-1:1);
+  return 1;
+}
 
 lv_obj_t *ui_settings_panel(void) {
   return lv_obj_get_parent(pages[LEVEL_TOP]);
@@ -1323,6 +1380,7 @@ lv_obj_t *ui_settings_create(lv_obj_t *screen) {
   build_clock_page(panel);
   build_menu_title_pages(panel);
   build_resolution_page(panel);
+  build_adjust_page(panel);
   ui_four_three_create(build_page(panel, LEVEL_FOUR_THREE, "4:3 programmes"));
   ui_picture_rate_create(build_page(panel, LEVEL_PICTURE_RATE, "Picture rate"));
   build_surround_sound_page(panel);
@@ -1419,6 +1477,7 @@ int ui_settings_handle_key(enum ui_key key) {
   else if (level == LEVEL_MENU_TITLE_FADE) handled = handle_list_key(key, 2);
   else if (level == LEVEL_RESOLUTION) handled = handle_list_key(key, UI_RESOLUTION_COUNT);
   else if (level == LEVEL_FOUR_THREE) handled = handle_list_key(key, UI_FOUR_THREE_COUNT);
+  else if (level == LEVEL_ADJUST) handled = adjust_key(key);
   else if (level == LEVEL_PICTURE_RATE) handled = handle_list_key(key, UI_PICTURE_RATE_COUNT);
   else if (level == LEVEL_SURROUND_SOUND) handled = handle_list_key(key, UI_SURROUND_COUNT);
   else if (level == LEVEL_TV) handled = handle_list_key(key, 2);
@@ -1850,7 +1909,7 @@ void ui_settings_refresh_games(void) {
 void ui_set_updates(const struct ui_updates *state) {
   updates = *state;
   const int count = update_row_count();
-  if (rows[LEVEL_UPDATES] >= count) rows[LEVEL_UPDATES] = count - 1;
+  if (rows[LEVEL_UPDATES] >= count) rows[LEVEL_UPDATES] = count ? count - 1 : 0;
   refresh();
 }
 
@@ -1868,7 +1927,7 @@ void ui_settings_go_back(void) {
 }
 
 void ui_settings_check_updates(void) {
-  if (handlers.check_updates) handlers.check_updates();
+  if (!updates.preview && handlers.check_updates) handlers.check_updates();
 }
 
 void ui_set_computers(const struct ui_computer *list, int count) {
@@ -2201,6 +2260,7 @@ static const char *version_summary(void) {
 
 static const char *updates_summary(void) {
   if (updates.state == UI_UPDATE_INSTALLING) return updates.reverting ? "Restoring" : "Installing";
+  if (updates.preview) return "Online updates off";
   if (updates.state == UI_UPDATE_CHECKING) return "Checking";
   if (updates.state == UI_UPDATE_DOWNLOADING) return "Downloading";
   if (updates.state == UI_UPDATE_READY) return "Update ready";
@@ -2230,7 +2290,7 @@ static int checked_within_a_day(void) {
 }
 
 static const char *system_state_text(void) {
-  if (updates.state == UI_UPDATE_READY) return "Update ready";
+  if (!updates.preview && updates.state == UI_UPDATE_READY) return "Update ready";
   return ui_status_warning();
 }
 
@@ -3690,7 +3750,7 @@ static void build_resolution_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_RESOLUTION, "Resolution");
   lv_obj_t *list = build_rows(page, HEADED_ROWS_Y);
   for (int i = 0; i < UI_RESOLUTION_COUNT; i++) {
-    resolution_rows[i] = build_row(list, resolution_titles[i]);
+    resolution_rows[i] = build_row(list, resolution_titles[resolution_order[i]]);
     build_dot(resolution_rows[i]);
   }
   lv_obj_t *format = lv_obj_get_child(resolution_rows[UI_RESOLUTION_AUTOMATIC], 1);
@@ -4121,6 +4181,12 @@ static const char *game_pad_summary(void) {
 }
 
 static int handle_game_pad_key(enum ui_key key) {
+  if (key == UI_KEY_GREEN && handlers.select_game_pad && !game_pad.pairing && !game_pad.searching) {
+    pad_slot ^= 1;
+    handlers.select_game_pad(pad_slot, &game_pad);
+    refresh_game_pad();
+    return 1;
+  }
   if (key == UI_KEY_RED && game_pad.saved) {
     open_level(LEVEL_GAME_PAD_FORGET);
     return 1;
@@ -4228,8 +4294,8 @@ static void refresh_game_pad(void) {
   set_shown(game_pad_row, saved);
   set_shown(game_pad_note, saved);
   ui_set_wrapped_text(game_pad_intro, usable
-    ? "Pair a Bluetooth game pad to play games and move around the menus. "
-      "The remote keeps working too."
+    ? (pad_slot ? "Player 2. Pair a game pad for multiplayer games. Green switches to Player 1."
+      : "Player 1. Pair a game pad for games and menus. Green switches to Player 2.")
     : "Bluetooth isn't available on this box.");
   lv_obj_set_y(game_pad_start_button, row_y_below(game_pad_intro));
   style_row(game_pad_start_button, focused && level == LEVEL_GAME_PAD);
@@ -4237,10 +4303,9 @@ static void refresh_game_pad(void) {
     : "Game pad");
   lv_label_set_text(lv_obj_get_child(game_pad_row, 1), game_pad_summary());
   style_row(game_pad_row, focused && level == LEVEL_GAME_PAD);
-  ui_set_wrapped_text(game_pad_note, game_pad.connected
-    ? "The remote keeps working too. To use a different game pad, forget this one first."
-    : "Press Home on the game pad to connect it. To use a different game pad, forget this "
-      "one first.");
+  ui_set_wrapped_text(game_pad_note, pad_slot
+    ? "Player 2 (games only). Green switches to Player 1. Red forgets Player 2."
+    : "Player 1 (games and menus). Green switches to Player 2. Red forgets Player 1.");
   lv_label_set_text_fmt(pad_forget_question, "Forget %s?", game_pad.name[0] ? game_pad.name
     : "the game pad");
   style_rows(pad_forget_rows, 2,
@@ -4764,7 +4829,7 @@ static void build_away_pages(lv_obj_t *panel) {
   ui_away_create(page, TV_NOTE_Y, sign_in, HEADED_ROWS_Y);
   lv_obj_t *sign_out = build_page(panel, LEVEL_AWAY_SIGN_OUT, "Sign out of Tailscale?");
   lv_obj_t *detail = ui_settings_question_create(sign_out);
-  ui_set_wrapped_text(detail, "Phones can no longer open Freetvbox away from home. "
+  ui_set_wrapped_text(detail, "Phones can no longer open MightyBox away from home. "
     "To use it again, choose On and sign in.");
   lv_obj_t *rows_list = ui_settings_question_list(sign_out, detail);
   for (int i = 0; i < 2; i++) sign_out_rows[i] = build_row(rows_list, sign_out_titles[i]);
@@ -4919,9 +4984,8 @@ static void build_computer_pages(lv_obj_t *panel) {
   }
   computers_note = build_message(computer_list, ui_fonts.body, COLOUR_TEXT_2, 0);
   lv_obj_set_style_margin_top(computers_note, GROUP_NOTE_GAP - ROW_GAP, 0);
-  ui_set_wrapped_text(computers_note, "Paired computers can update, repair and uninstall "
-    "Freetvbox. To add one, open the Freetvbox installer on it, choose this box, then Update or "
-    "Repair. Type the code from the TV, then press OK on the remote.");
+  ui_set_wrapped_text(computers_note, "Paired computers have full control of MightyBox. "
+    "Only pair a computer you trust. Use the maintenance tools for this build.");
   lv_obj_t *remove = build_page(panel, LEVEL_COMPUTER_REMOVE, "Remove this computer?");
   computer_remove_detail = ui_settings_question_create(remove);
   computer_remove_list = ui_settings_question_list(remove, computer_remove_detail);
@@ -4999,7 +5063,7 @@ static void build_developer_confirm_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_SSH_CONFIRM, "Remove all developer keys?");
   lv_obj_t *detail = ui_settings_question_create(page);
   ui_set_wrapped_text(detail, "Computers using these keys can no longer sign in. "
-    "The key Freetvbox was installed with keeps working.");
+    "The key MightyBox was installed with keeps working.");
   lv_obj_t *list = ui_settings_question_list(page, detail);
   for (int i = 0; i < 2; i++) confirm_rows[i] = build_row(list, confirm_titles[i]);
 }
@@ -5322,6 +5386,8 @@ static void enter(enum level next) {
 }
 
 static void open_level(enum level next) {
+  if(level==LEVEL_ADJUST && adjusting) adjust_action(ADJ_UNDO,0);
+  if(next==LEVEL_ADJUST) adjust_action(ADJ_OPEN,0);
   stop_game_pad_search_on_leave(next);
   if (next != LEVEL_IP_ADDRESS_EDIT) ui_ip_address_leave_edit();
   stop_pairing_on_leave(next);
@@ -5351,7 +5417,8 @@ static void open_level(enum level next) {
   if (level == LEVEL_CLOCK) rows[LEVEL_CLOCK] = clock_24_hour;
   if (level == LEVEL_MENU_TITLE_FADE) rows[LEVEL_MENU_TITLE_FADE] = tv_row(ui_menu_title_fades());
   if (level == LEVEL_RESOLUTION) {
-    rows[LEVEL_RESOLUTION] = resolution < UI_RESOLUTION_COUNT ? resolution : 0;
+    const int row = resolution_row();
+    rows[LEVEL_RESOLUTION] = row < UI_RESOLUTION_COUNT ? row : 0;
   }
   if (level == LEVEL_FOUR_THREE) rows[LEVEL_FOUR_THREE] = ui_four_three_row();
   if (level == LEVEL_PICTURE_RATE) rows[LEVEL_PICTURE_RATE] = ui_picture_rate_row();
@@ -5684,8 +5751,8 @@ static void activate(void) {
     if (handlers.set_clock_24_hour) handlers.set_clock_24_hour(clock_24_hour);
     close_page();
   } else if (level == LEVEL_RESOLUTION) {
-    if (row != (int)resolution && handlers.set_resolution) {
-      handlers.set_resolution((enum ui_resolution)row);
+    if (row != resolution_row() && handlers.set_resolution) {
+      handlers.set_resolution(resolution_order[row]);
     }
   } else if (level == LEVEL_FOUR_THREE) {
     ui_four_three_choose(row);
@@ -5796,7 +5863,7 @@ static void choose_update_row(int row) {
     updates.automatic = !updates.automatic;
     if (handlers.set_auto_update) handlers.set_auto_update(updates.automatic);
   }
-  else if (chosen == UPDATE_ROW_CHECK && handlers.check_updates) handlers.check_updates();
+  else if (chosen == UPDATE_ROW_CHECK) ui_settings_check_updates();
   else if (chosen == UPDATE_ROW_INSTALL && handlers.install_update) handlers.install_update();
   else if (chosen == UPDATE_ROW_GO_BACK) ui_update_confirm_go_back(updates.previous);
 }
@@ -5887,7 +5954,7 @@ static void show_join(enum join_view view) {
   if (view == JOIN_FAILED) lv_label_set_text(join_status, "Couldn't join this network");
   if (view == JOIN_SAVE_FAILED) lv_label_set_text(join_status, "Couldn't save the Wi-Fi settings");
   if (view == JOIN_OPEN_NETWORK) {
-    lv_label_set_text(join_status, "Freetvbox can't join open networks yet");
+    lv_label_set_text(join_status, "MightyBox can't join open networks yet");
   }
   const char *detail = "";
   if (working) detail = "This can take up to a minute";
@@ -5987,7 +6054,8 @@ static void refresh(void) {
   refresh_tv_control_notes();
   style_rows(clock_rows, 2, level == LEVEL_CLOCK ? rows[LEVEL_CLOCK] : -1);
   refresh_menu_title_rows();
-  refresh_choice_dots(resolution_rows, UI_RESOLUTION_COUNT, resolution);
+  if(level==LEVEL_ADJUST) style_rows(adjust_rows,6,focused?rows[level]:-1);
+  refresh_choice_dots(resolution_rows, UI_RESOLUTION_COUNT, resolution_row());
   show_automatic_format();
   style_rows(resolution_rows, UI_RESOLUTION_COUNT,
     level == LEVEL_RESOLUTION ? rows[LEVEL_RESOLUTION] : -1);
@@ -6103,11 +6171,14 @@ static void refresh_updates(void) {
   }
   const int text_y = HEADED_ROWS_Y + update_row_count() * (ROW_HEIGHT + ROW_GAP) + UPDATES_TEXT_TOP;
   lv_obj_set_y(update_version_text, text_y);
-  char checked[UI_TEXT];
-  describe_last_check(checked, sizeof checked);
   char version[UI_LONG_TEXT];
-  snprintf(version, sizeof version, updates.source[0] ? "Version %s · %s · Updates from %s"
-    : "Version %s · %s", updates.current, checked, updates.source);
+  if (updates.preview) snprintf(version, sizeof version, "Version %s", updates.current);
+  else {
+    char checked[UI_TEXT];
+    describe_last_check(checked, sizeof checked);
+    snprintf(version, sizeof version, updates.source[0] ? "Version %s · %s · Updates from %s"
+      : "Version %s · %s", updates.current, checked, updates.source);
+  }
   ui_set_wrapped_text(update_version_text, version);
   lv_obj_update_layout(update_version_text);
   lv_obj_set_y(update_note_text, text_y + lv_obj_get_height(update_version_text) + UPDATES_TEXT_GAP);
@@ -6117,7 +6188,7 @@ static void refresh_updates(void) {
 
 static void refresh_restart(void) {
   const struct restart_block *block = restart_block();
-  lv_label_set_text(headings[LEVEL_RESTART], block ? block->title : "Restart Freetvbox?");
+  lv_label_set_text(headings[LEVEL_RESTART], block ? block->title : "Restart MightyBox?");
   ui_settings_question_ask(restart_detail, restart_list,
     block ? block->detail : "Recordings in progress stop.");
   lv_label_set_text(lv_obj_get_child(restart_rows[0], 0), block ? "Back" : restart_titles[0]);
@@ -6381,6 +6452,7 @@ static const char *update_note(char *out, size_t size) {
       updates.available);
     return out;
   }
+  if (updates.preview) return "Online updates are disabled for this MightyBox preview.";
   if (updates.state == UI_UPDATE_CHECKING) return "Checking for updates";
   if (updates.state == UI_UPDATE_DOWNLOADING) {
     snprintf(out, size, "Downloading %s", updates.available);
@@ -6392,7 +6464,7 @@ static const char *update_note(char *out, size_t size) {
     return out;
   }
   if (updates.state == UI_UPDATE_READY && updates.own_version) {
-    snprintf(out, size, "Freetvbox %s is ready. Install now replaces this version, %s. "
+    snprintf(out, size, "MightyBox %s is ready. Install now replaces this version, %s. "
       "Recordings and settings stay.", updates.available, updates.current);
     return out;
   }
@@ -6402,7 +6474,7 @@ static const char *update_note(char *out, size_t size) {
     return out;
   }
   if (updates.rolled_back) {
-    snprintf(out, size, "Update failed. Freetvbox restored to version %s.", updates.current);
+    snprintf(out, size, "Update failed. MightyBox restored to version %s.", updates.current);
     return out;
   }
   return update_problem();
@@ -6460,7 +6532,7 @@ static void refresh_developer(void) {
       "› Developer › SSH access.", keys, box_address);
   }
   else {
-    snprintf(detail, sizeof detail, "%s To add keys, open the Freetvbox web app, then go to Settings › "
+    snprintf(detail, sizeof detail, "%s To add keys, open the MightyBox web app, then go to Settings › "
       "System › Developer › SSH access.", keys);
   }
   if (developer.ready && !developer.applied) {
@@ -6473,10 +6545,10 @@ static void refresh_developer(void) {
   }
   else if (!developer.ready) {
     show_developer_text("This box has no maintenance key, so developer keys can't be turned on.",
-      NULL, "Run the Freetvbox installer again with an SSH key.");
+      NULL, "Ask the person who set up MightyBox about the maintenance key.");
   }
   else if (!box_address[0]) {
-    show_developer_text("Connect Freetvbox to your home network to see its address", NULL,
+    show_developer_text("Connect MightyBox to your home network to see its address", NULL,
       detail);
   }
   else show_developer_text("Sign in from a computer on your home network:", command, detail);
@@ -6494,6 +6566,12 @@ static void show_developer_text(const char *intro, const char *command, const ch
   }
 }
 
+static int resolution_row(void) {
+  int row = 0;
+  while (row < UI_RESOLUTION_COUNT && resolution_order[row] != resolution) row++;
+  return row;
+}
+
 static void show_automatic_format(void) {
   lv_obj_t *format = lv_obj_get_child(resolution_rows[UI_RESOLUTION_AUTOMATIC], 1);
   lv_label_set_text(format, format_of_automatic);
@@ -6508,7 +6586,7 @@ static void show_resolution_note(void) {
       "Automatic.", format_now, format_of_automatic);
   }
   else {
-    snprintf(text, sizeof text, "%s%s%sAutomatic uses the sharpest picture that your TV lists.",
+    snprintf(text, sizeof text, "%s%s%sAutomatic uses the sharpest picture your TV supports up to 1080p. For a 4K TV, you can choose 4K.",
       format_now[0] ? "The picture is " : "", format_now, format_now[0] ? " now. " : "");
   }
   ui_set_wrapped_text(resolution_note, text);
@@ -6612,7 +6690,7 @@ static void refresh_tv_control_notes(void) {
   if (!strcmp(down, shown)) return;
   snprintf(shown, sizeof shown, "%s", down);
   char text[UI_LONG_TEXT];
-  snprintf(text, sizeof text, "HDMI control has not worked for %s. Freetvbox connects again on "
+  snprintf(text, sizeof text, "HDMI control has not worked for %s. MightyBox connects again on "
     "its own. If this stays, restart the box.", down);
   for (int i = 0; i < 3; i++) ui_set_wrapped_text(tv_control_notes[i], down[0] ? text : usual[i]);
 }
@@ -6689,7 +6767,7 @@ void ui_set_welcome_video_available(int available) {
 static void add_about_hints(void) {
   if (level != LEVEL_ABOUT) return;
   if (welcome_video_available) ui_colour_hint(wayfinding_bar, COLOUR_KEY_GREEN, "Welcome video");
-  ui_colour_hint(wayfinding_bar, COLOUR_RECORD, "Uninstall Freetvbox");
+  ui_colour_hint(wayfinding_bar, COLOUR_RECORD, "Uninstall MightyBox");
 }
 
 static int handle_about_key(enum ui_key key) {
@@ -6770,6 +6848,7 @@ static int update_row_count(void) {
 }
 
 static int update_row_shown(enum update_row row) {
+  if (updates.preview && row != UPDATE_ROW_GO_BACK) return 0;
   if (row == UPDATE_ROW_INSTALL) return updates.state == UI_UPDATE_READY;
   if (row == UPDATE_ROW_GO_BACK) return updates.previous[0] && updates.state != UI_UPDATE_INSTALLING;
   return 1;
@@ -6780,7 +6859,7 @@ static enum update_row update_row_at(int index) {
     if (!update_row_shown((enum update_row)i)) continue;
     if (index-- == 0) return (enum update_row)i;
   }
-  return UPDATE_ROW_AUTOMATIC;
+  return UPDATE_ROW_COUNT;
 }
 
 static int developer_row_count(void) {

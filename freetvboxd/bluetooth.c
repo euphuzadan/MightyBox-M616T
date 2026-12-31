@@ -15,7 +15,27 @@ static struct ui_bluetooth state;
 static unsigned generation;
 static struct ui_game_pad game_pad;
 static unsigned game_pad_generation;
-static uint32_t pad_buttons;
+static uint32_t pad_buttons, second_buttons;
+static struct ui_game_pad other;
+static int player_two;
+void bluetooth_select_pad(int second, struct ui_game_pad *out) {
+  pthread_mutex_lock(&lock);
+  if (player_two != second) {
+    struct ui_game_pad old = game_pad;
+    game_pad = other;
+    other = old;
+    player_two = second;
+    game_pad_generation++;
+  }
+  *out = game_pad;
+  pthread_mutex_unlock(&lock);
+}
+uint32_t bluetooth_second_buttons(void) {
+  pthread_mutex_lock(&lock);
+  uint32_t held = second_buttons;
+  pthread_mutex_unlock(&lock);
+  return held;
+}
 static int sender = -1;
 static bluetooth_message_fn message_handler;
 
@@ -51,6 +71,15 @@ int bluetooth_queue_key(const char *message) {
 }
 
 int bluetooth_note_pad_buttons(const char *message) {
+  if (!strncmp(message,"two buttons=",12)) {
+    unsigned held;
+    if (sscanf(message+12,"%x",&held)==1) {
+      pthread_mutex_lock(&lock);
+      second_buttons = held;
+      pthread_mutex_unlock(&lock);
+    }
+    return 1;
+  }
   const size_t prefix = strlen(BT_PAD_BUTTONS_MESSAGE);
   if (strncmp(message, BT_PAD_BUTTONS_MESSAGE, prefix)) return 0;
   unsigned buttons = 0;
@@ -109,7 +138,7 @@ void bluetooth_search_game_pads(void) {
   game_pad.found_count = 0;
   game_pad_generation++;
   pthread_mutex_unlock(&lock);
-  send_command("pad-search");
+  send_command(player_two ? "two pad-search" : "pad-search");
 }
 
 void bluetooth_pair_game_pad(const char *address) {
@@ -120,16 +149,16 @@ void bluetooth_pair_game_pad(const char *address) {
   game_pad_generation++;
   pthread_mutex_unlock(&lock);
   char command[BT_MESSAGE_BYTES];
-  snprintf(command, sizeof command, "pad-pair %s", address);
+  snprintf(command, sizeof command, player_two ? "two pad-pair %s" : "pad-pair %s", address);
   send_command(command);
 }
 
 void bluetooth_cancel_game_pad_search(void) {
-  send_command("pad-cancel");
+  send_command(player_two ? "two pad-cancel" : "pad-cancel");
 }
 
 void bluetooth_forget_game_pad(void) {
-  send_command("pad-forget");
+  send_command(player_two ? "two pad-forget" : "pad-forget");
 }
 
 unsigned bluetooth_game_pad_copy(struct ui_game_pad *out) {
@@ -217,7 +246,9 @@ static void handle_message(const char *message) {
   if (bluetooth_queue_key(message)) return;
   if (bluetooth_note_pad_buttons(message)) return;
   pthread_mutex_lock(&lock);
-  const int game_pad_message = bluetooth_parse_game_pad(message, &game_pad) == 0;
+  const int second = !strncmp(message,"two pad ",8);
+  const int game_pad_message = bluetooth_parse_game_pad(second ? message+4 : message,
+    second == player_two ? &game_pad : &other) == 0;
   if (game_pad_message) game_pad_generation++;
   pthread_mutex_unlock(&lock);
   if (game_pad_message) return;

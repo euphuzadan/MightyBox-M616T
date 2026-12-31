@@ -26,7 +26,7 @@
 #include "bt_gatt_cache.h"
 #include "bt_hid_device.h"
 #include "bt_keymap.h"
-#include "bt_pad.h"
+#include "bt_second.h"
 #include "bt_service.h"
 #include "disk_flush.h"
 #include "monotonic.h"
@@ -237,6 +237,14 @@ static int send_ui(const char *message);
 static void change_key(enum ui_key key, int pressed, int from_pad);
 static void send_pad_key(const char *name, int pressed);
 static int send_pad_buttons(uint32_t buttons);
+static int send_second_buttons(uint32_t buttons) {
+  char message[32];
+  snprintf(message, sizeof message, "two buttons=%x", buttons);
+  return send_ui(message);
+}
+static void game_only(const char *name,int pressed) { (void)name; (void)pressed; }
+static int reserved_first(const uint8_t *a) { return remote_owns_link(a) || bt_second_owns(a); }
+static int reserved_second(const uint8_t *a) { return remote_owns_link(a) || bt_pad_owns(a); }
 static struct pressed_keys take_pressed_keys(void);
 static void release_keys(const struct pressed_keys *pressed);
 static void send_key(enum ui_key key, int pressed, int from_pad);
@@ -268,7 +276,9 @@ int bt_service_main(int argc, char **argv) {
   read_directories();
   bt_audio_init(run_directory, data_directory);
   const struct bt_pad_sinks pad_sinks = {send_pad_key, send_pad_buttons, send_ui};
-  bt_pad_init(run_directory, data_directory, remote_owns_link, &pad_sinks);
+  bt_pad_init(run_directory, data_directory, reserved_first, &pad_sinks);
+  const struct bt_pad_sinks second = {game_only, send_second_buttons, send_ui};
+  bt_second_init(run_directory, data_directory, reserved_second, &second);
   if (argc > 1 && !strcmp(argv[1], "seed")) return seed(argc, argv);
   if (argc > 1 && !strcmp(argv[1], "watch")) return watch();
   if (argc > 2 && !strcmp(argv[1], "send")) return send_command(argv[2]);
@@ -290,7 +300,7 @@ int bt_service_main(int argc, char **argv) {
   if (after_restart && !pair_again) bt.result = after_restart;
   pthread_mutex_unlock(&bt.lock);
   load_gatt_cache();
-  send_pad_buttons(0);
+  send_pad_buttons(0); send_second_buttons(0);
   if (!bsa_sizes_fit(BSA_PART_CORE) || start_bluetooth()) {
     say("UNAVAILABLE");
     if (after_restart) return 3;
@@ -299,12 +309,13 @@ int bt_service_main(int argc, char **argv) {
     bt.available = 1;
     pthread_mutex_unlock(&bt.lock);
     restore_bond();
-    bt_pad_restore();
+    bt_pad_restore(); bt_second_restore();
     say("READY paired=%d", bt.paired);
     if (pair_again) start_pairing();
   }
   send_state();
   bt_pad_publish();
+  bt_second_publish();
   serve();
   return 0;
 }
@@ -738,7 +749,7 @@ static void serve(void) {
     run_cache_trust(now);
     run_repeat(now);
     run_voice(now);
-    bt_pad_tick(now);
+    bt_pad_tick(now); bt_second_tick(now);
     pthread_mutex_lock(&bt.lock);
     const int changed = bt.changed;
     bt.changed = 0;
@@ -756,15 +767,17 @@ static void handle_command(const char *command) {
     bt_audio_command(command, ready);
     return;
   }
-  if (bt_pad_is_command(command)) {
+  const int second_pad = !strncmp(command, "two pad-", 8);
+  if (second_pad || bt_pad_is_command(command)) {
     pthread_mutex_lock(&bt.lock);
     const int available = bt.available;
     const int remote_pairing = bt.phase != PAIR_IDLE;
     pthread_mutex_unlock(&bt.lock);
-    bt_pad_command(command, available, remote_pairing);
+    if (second_pad) bt_second_command(command+4, available, remote_pairing || bt_pad_pairing_busy());
+    else bt_pad_command(command, available, remote_pairing || bt_second_pairing_busy());
     return;
   }
-  if (!strcmp(command, "hello")) bt_pad_publish();
+  if (!strcmp(command, "hello")) { bt_pad_publish(); bt_second_publish(); }
   if (!strcmp(command, "pair")) pair_by_command();
   else if (!strcmp(command, "cancel")) cancel_pairing("none");
   else if (!strcmp(command, "forget")) forget_remote();
@@ -795,7 +808,7 @@ static void start_pairing(void) {
   }
   pthread_mutex_unlock(&bt.lock);
   if (!ready) return;
-  bt_pad_stop_scan("remote_pairing");
+  bt_pad_stop_scan("remote_pairing"); bt_second_stop_scan("remote_pairing");
   start_scan();
 }
 
@@ -884,7 +897,7 @@ static void run_cure(long long now) {
     !bt.voice.decoding;
   const char *result = bt.result;
   pthread_mutex_unlock(&bt.lock);
-  if (!due || bt_pad_is_busy()) return;
+  if (!due || bt_pad_is_busy() || bt_second_is_busy()) return;
   pthread_mutex_lock(&bt.lock);
   bt.cure_at = 0;
   pthread_mutex_unlock(&bt.lock);
@@ -1033,7 +1046,7 @@ static int may_restart_stack(void) {
   pthread_mutex_lock(&bt.lock);
   const int restarted = bt.stack_restarted;
   pthread_mutex_unlock(&bt.lock);
-  const int pad_open = bt_pad_is_open();
+  const int pad_open = (bt_pad_is_open() || bt_second_is_open());
   if (restarted || pad_open) say("STACK_KEPT restarted=%d pad_open=%d", restarted, pad_open);
   return !restarted && !pad_open;
 }
@@ -1286,7 +1299,7 @@ static void security_event(int event, void *message) {
     note_link_down(&security->link_down);
     return;
   }
-  bt_pad_security_event(event, message);
+  bt_pad_security_event(event, message); bt_second_security_event(event, message);
   pthread_mutex_lock(&bt.lock);
   const long long link_up_at = bt.hid_open_at ? 0 : bt.link_up_at;
   pthread_mutex_unlock(&bt.lock);
@@ -1340,7 +1353,7 @@ static void discovery_event(int event, void *message) {
 }
 
 static void hid_event(int event, void *message) {
-  if (bt_pad_hid_event(event, message)) return;
+  if (bt_pad_hid_event(event, message) || bt_second_hid_event(event, message)) return;
   union bsa_hh_msg *hid = message;
   char address[18] = "";
   if (event == BSA_HH_OPEN_EVT) {
@@ -1482,12 +1495,17 @@ static void hid_report(void *buffer) {
   const uint8_t *report = bytes + BSA_BT_HDR_BYTES + BSA_HH_REPORT_DATA;
   const uint8_t handle = bytes[BSA_BT_HDR_BYTES + BSA_HH_REPORT_HANDLE];
   const uint8_t *address = bytes + BSA_BT_HDR_BYTES + BSA_HH_REPORT_ADDRESS;
+  if (bt_second_claims_report(handle, address)) {
+    bt_second_report(bytes, report, length);
+    GKI_freebuf(buffer);
+    return;
+  }
   if (bt_pad_claims_report(handle, address)) {
     bt_pad_report(bytes, report, length);
     GKI_freebuf(buffer);
     return;
   }
-  if (bt_pad_is_open() && !remote_sent_report(handle, address)) {
+  if ((bt_pad_is_open() || bt_second_is_open()) && !remote_sent_report(handle, address)) {
     note_dropped_report(handle, address, length);
     GKI_freebuf(buffer);
     return;

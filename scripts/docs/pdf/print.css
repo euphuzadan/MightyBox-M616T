@@ -5,9 +5,9 @@
 @page {
   size: A4;
   margin: 22mm 20mm 20mm;
-  @top-left { content: "Freetvbox guide"; font: 8pt Figtree; color: #5a6672; }
+  @top-left { content: "MightyBox RC3"; font: 8pt Figtree; color: #5a6672; }
   @top-right { content: string(chapter); font: 8pt Figtree; color: #5a6672; }
-  @bottom-left { content: "furey.github.io/freetvbox"; font: 8pt Figtree; color: #5a6672; }
+  @bottom-left { content: "Source preview only · Do not install"; font: 8pt Figtree; color: #5a6672; }
   @bottom-right { content: counter(page) " of " counter(pages); font: 8pt Figtree; color: #5a6672; }
   @footnote { border-top: 0.4pt solid #b8c1ca; margin-top: 5mm; padding-top: 2mm; }
 }
@@ -39,7 +39,6 @@ a.inside::after { content: " (p.\a0" target-counter(attr(href), page) ")"; font-
 .footnote { float: footnote; font-size: 7.5pt; line-height: 1.35; color: #3c4854; overflow-wrap: anywhere; }
 .footnote::footnote-call { font-size: 6.5pt; color: #0b5cad; }
 .footnote::footnote-marker { font-size: 7.5pt; color: #3c4854; }
-.address { overflow-wrap: anywhere; }
 
 img { max-width: 100%; }
 p > img, .film img, .diagram img { display: block; max-height: 78mm; max-width: 122mm; margin: 3mm auto; border-radius: 1.5mm; }
@@ -94,8 +93,11 @@ div[class*="language-"] { margin: 2.5mm 0 4mm; }
 .cover .mark { width: 22mm; margin-top: 8mm; }
 .cover h1 { font-size: 34pt; margin: 6mm 0 3mm; bookmark-level: none; string-set: none; }
 .cover .lead { font-size: 13pt; text-wrap: balance; margin: 0 auto 10mm; max-width: 120mm; }
-.cover .picture { display: block; width: 150mm; margin: 0 auto 10mm; border-radius: 2mm; }
-.cover .facts { font-size: 11pt; }
+.cover .screens { display: flex; justify-content: center; gap: 4mm; margin-bottom: 2mm; }
+.cover .screens img { width: 46mm; border-radius: 2mm; }
+.cover .notice { margin: 10mm auto; max-width: 135mm; text-wrap: balance; }
+.cover .notice strong { font-size: 12pt; }
+.cover .facts { font-size: 10pt; }
 .cover .small { font-size: 8pt; color: #5a6672; max-width: 130mm; margin: 10mm auto 0; text-wrap: balance; }
 
 .contents { font-size: 8.6pt; line-height: 1.27; columns: 2; column-gap: 9mm; }

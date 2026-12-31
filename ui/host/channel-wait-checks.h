@@ -509,7 +509,7 @@ static void check_first_scan_page(lv_display_t *display, const char *directory) 
   ui_update(&status);
   capture(display, directory, "channel-wait-page-found");
   expect(text_starts_shown(lv_screen_active(), "50 channels"), "scan page: the count");
-  expect(text_starts_shown(lv_screen_active(), "To bring in your recordings"),
+  expect(text_starts_shown(lv_screen_active(), "Importing recordings is unavailable"),
     "scan page: it names the recordings on the drive");
   status.recordings_wait = 0;
   status.channel_scan.weak_count = 2;
@@ -530,7 +530,7 @@ static void check_scan_end_message(lv_display_t *display, const char *directory)
   status.recordings_wait = 1;
   ui_update(&status);
   capture(display, directory, "channel-wait-live-end-message");
-  expect(text_starts_shown(lv_screen_active(), "50 channels found. To bring in your recordings"),
+  expect(text_starts_shown(lv_screen_active(), "50 channels found. Importing recordings is unavailable"),
     "channel scan: the end names the recordings on the drive");
   run_for(11000);
   ui_update(&status);

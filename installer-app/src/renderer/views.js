@@ -38,7 +38,7 @@ export const renderParts = (state) => {
     view: screen.view(state),
     actions: actionsHtml(screen.actions(state)),
     overlay: overlayHtml(state),
-    about: `Freetvbox Installer ${state.version ?? ''}`.trim()
+    about: `MightyBox Installer ${state.version ?? ''}`.trim()
   }
 }
 
@@ -50,13 +50,13 @@ const overlayHtml = ({prompt, ownershipOpen, ownershipTicked}) => {
 
 const start = () => `
   <section class="start">
-    <h1 class="wordmark" aria-label="Freetvbox"><span class="is-blue">Free</span><span
-      class="is-orange">tv</span><span class="is-yellow">box</span></h1>
-    <p class="wordmark-sub">Installer</p>
+    <h1 class="wordmark" aria-label="MightyBox"><span class="is-blue">Migh</span><span
+      class="is-orange">ty</span><span class="is-yellow">Box</span></h1>
+    <p class="wordmark-sub">Installer · Source preview</p>
     <p class="lead">Free-to-air TV on your old Fetch box,<br>rebuilt to be quick, simple and
       free.</p>
     <div class="paths">
-      ${pathButton({title: 'Install Freetvbox', action: 'begin', main: true,
+      ${pathButton({title: 'Install MightyBox', action: 'begin', main: true,
     detail: 'On a Fetch Mighty that doesn’t have it yet.'})}
       ${pathButton({title: REPAIR_LABEL, action: 'manage',
     detail: 'Update, repair, bring in recordings, free up space, copy a report or uninstall.'})}
@@ -199,7 +199,7 @@ const hiddenBoxPanel = ({checking, reaching, isFinding, hiddenNotice}) => `
 const noBoxHelp = ({platform, checking}) => {
   const [title, text] = ['Still can’t connect?', 'Check that the network cable goes from ' +
     'the box to your router, and that this computer is on the same home network.' +
-    `${platform === 'darwin' ? ' On a Mac, also check that Freetvbox Installer is on in System ' +
+    `${platform === 'darwin' ? ' On a Mac, also check that MightyBox Installer is on in System ' +
       'Settings › Privacy & Security › Local Network.' : ''}`]
   return `<div class="no-box-help${checking ? ' placeholder" aria-hidden="true' : ''}">${
     noticeHtml({kind: 'plain', title, text})}</div>`
@@ -337,7 +337,7 @@ export const isDriveRun = (action) => ['drive', 'erase-drive'].includes(action)
 
 const confirm = ({box, facts, sources, source, answers = {}, notice, goingBack}) => `
   <section class="confirm">
-    <h1>Install Freetvbox on this box?</h1>
+    <h1>Install MightyBox on this box?</h1>
     ${notice?.kind === 'good' ? noticeHtml(notice) : ''}
     <div class="facts">
       <p class="facts-box">${escapeHtml(facts.model)} at
@@ -617,7 +617,7 @@ const canBringIn = ({box, facts}) => Boolean(facts) && box.action !== 'newer' &&
 const canClearFetch = ({box, facts}) => box.action !== 'newer' && facts?.fetchFiles?.recordings > 0
 
 const keepTitle = ({box, version}) => {
-  if (box.isAnotherVersion) return `Install Freetvbox ${version}`
+  if (box.isAnotherVersion) return `Install MightyBox ${version}`
   return box.action === 'repair' ? 'Repair' : `Update to ${version}`
 }
 
@@ -783,8 +783,8 @@ const uninstalled = ({result, folder, platform}) => `
     ${factRows([{title: 'On the box', html: boxLine(result)},
     {title: 'On this computer', html: computerLine({result, folder})}])}
     <p class="hint">${platform === 'win32'
-    ? 'To delete this installer too, quit it, open Settings, then Apps, and uninstall Freetvbox Installer.'
-    : 'To delete this installer too, quit it and drag Freetvbox Installer to the Trash.'}</p>
+    ? 'To delete this installer too, quit it, open Settings, then Apps, and uninstall MightyBox Installer.'
+    : 'To delete this installer too, quit it and drag MightyBox Installer to the Trash.'}</p>
   </section>`
 
 const boxLine = ({level, filesStay, outcome}) => {

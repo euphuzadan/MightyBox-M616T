@@ -39,6 +39,7 @@ void mosaic_maker_places(uint32_t places[2]);
 int mosaic_main_decoder_status(void *status);
 struct picture_facts mosaic_main_decoder_picture(void);
 int mosaic_is_open(void);
+int mosaic_separate_refused(void);
 struct pip_size mosaic_tile_size(int tile);
 uint32_t mosaic_tile_pts(int tile);
 struct pip_look mosaic_tile_look(int tile);

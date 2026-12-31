@@ -13,6 +13,7 @@ static void test_trial_countdown(void);
 static void test_trial_wraps(void);
 static void test_json(void);
 static void test_sixty_hertz(void);
+static void test_4k_is_a_choice(void);
 static void test_rate_choice(void);
 static void test_rate_without_a_resolution(void);
 static void test_revert_retries(void);
@@ -36,6 +37,7 @@ int main(void) {
   test_trial_wraps();
   test_json();
   test_sixty_hertz();
+  test_4k_is_a_choice();
   test_rate_choice();
   test_rate_without_a_resolution();
   test_revert_retries();
@@ -139,15 +141,16 @@ static void test_json(void) {
   const char *test = "json";
   const struct output_state state = {
     {UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_COUNT}, TV_SYSTEM_1080P_50, 1920, 1080,
-    {{TV_LISTING_UNKNOWN, TV_LISTING_YES, TV_LISTING_YES, TV_LISTING_NO},
-      {TV_LISTING_UNKNOWN, TV_LISTING_YES, TV_LISTING_NO, TV_LISTING_UNKNOWN}}, 0, 1,
+    {{TV_LISTING_UNKNOWN, TV_LISTING_YES, TV_LISTING_YES, TV_LISTING_NO, TV_LISTING_NO},
+      {TV_LISTING_UNKNOWN, TV_LISTING_YES, TV_LISTING_NO, TV_LISTING_UNKNOWN, TV_LISTING_YES}},
+    0, 1,
   };
   char json[480];
   output_format_json(&state, json, sizeof json);
   const char *wanted = "{\"format\":\"1080p50\",\"tv_system\":13,\"width\":1920,\"height\":1080,"
     "\"setting\":\"automatic\",\"picture_rate\":50,"
-    "\"tv_lists\":{\"1080p50\":true,\"1080i50\":true,\"720p50\":false,"
-    "\"1080p60\":true,\"1080i60\":false,\"720p60\":null},"
+    "\"tv_lists\":{\"1080p50\":true,\"1080i50\":true,\"720p50\":false,\"2160p50\":false,"
+    "\"1080p60\":true,\"1080i60\":false,\"720p60\":null,\"2160p60\":true},"
     "\"confirming\":0,\"reverting\":1}";
   expect(!strcmp(json, wanted), test, "display object for /status");
   if (strcmp(json, wanted)) fprintf(stderr, "  got %s\n", json);
@@ -173,8 +176,30 @@ static void test_sixty_hertz(void) {
   expect(output_format_sixty_hertz_of(TV_SYSTEM_1080P_50) == TV_SYSTEM_1080P_60, test, "1080p");
   expect(output_format_sixty_hertz_of(TV_SYSTEM_1080I_50) == TV_SYSTEM_1080I_60, test, "1080i");
   expect(output_format_sixty_hertz_of(TV_SYSTEM_720P_50) == TV_SYSTEM_720P_60, test, "720p");
-  expect(output_format_sixty_hertz_of(14) == -1, test, "2160p has no game rate");
+  expect(output_format_sixty_hertz_of(TV_SYSTEM_2160P_50) == TV_SYSTEM_2160P_60, test, "2160p");
+  expect(output_format_sixty_hertz_of(14) == -1, test, "2160p24 has no game rate");
   expect(!strcmp(output_format_name(TV_SYSTEM_720P_60), "720p60"), test, "720p60 name");
+}
+
+static void test_4k_is_a_choice(void) {
+  const char *test = "4K";
+  const struct output_choice sixty = {UI_RESOLUTION_2160P, UI_PICTURE_RATE_60};
+  struct tv_formats tv = tv_listing(TV_LISTING_YES, TV_LISTING_YES, TV_LISTING_YES);
+  tv.lists[UI_RESOLUTION_2160P] = TV_LISTING_YES;
+  tv.sixty_lists[UI_RESOLUTION_1080P] = TV_LISTING_YES;
+  tv.sixty_lists[UI_RESOLUTION_2160P] = TV_LISTING_YES;
+  expect(output_format_choose(at_fifty(UI_RESOLUTION_AUTOMATIC), &tv, TV_SYSTEM_720P_50) ==
+    TV_SYSTEM_1080P_50, test, "Automatic stays at 1080p on a 4K TV");
+  expect(output_format_choose(at_fifty(UI_RESOLUTION_2160P), &tv, TV_SYSTEM_1080P_50) ==
+    TV_SYSTEM_2160P_50, test, "4K at 50 Hz");
+  expect(output_format_choose(sixty, &tv, TV_SYSTEM_1080P_50) == TV_SYSTEM_2160P_60, test,
+    "4K at 60 Hz");
+  tv.sixty_lists[UI_RESOLUTION_2160P] = TV_LISTING_NO;
+  expect(output_format_choose(sixty, &tv, TV_SYSTEM_1080P_50) == TV_SYSTEM_1080P_60, test,
+    "a saved 4K falls back to 1080p on a TV that does not list it");
+  expect(output_setting_valid(4) == UI_RESOLUTION_2160P, test, "the saved number of 4K");
+  expect(!strcmp(output_setting_key(UI_RESOLUTION_2160P), "2160p"), test, "key name");
+  expect(!strcmp(output_format_short_name(TV_SYSTEM_2160P_60), "4K"), test, "name on the TV");
 }
 
 static void test_rate_choice(void) {

@@ -48,6 +48,43 @@
 #include "racer_board.h"
 #include "runner_board.h"
 #include "tennis_board.h"
+#include "network_library.h"
+
+/* Both preview builds run without the box's network worker or storage. */
+struct mt_entry *mt_list;
+int mt_count, mt_busy, mt_ready = -1;
+const char *mt_status = "Connect to Network";
+static struct mt_config preview_config;
+static int preview_config_saved;
+
+int mt_config_load(struct mt_config *out) {
+  *out = preview_config;
+  return preview_config_saved;
+}
+
+int mt_config_save(const struct mt_config *cfg) {
+  if (mt_busy || !cfg) return 0;
+  preview_config = *cfg;
+  memset(preview_config.password, 0, sizeof preview_config.password);
+  preview_config_saved = 1;
+  return 1;
+}
+
+int mt_config_forget(void) {
+  if (mt_busy) return 0;
+  memset(&preview_config, 0, sizeof preview_config);
+  preview_config_saved = 0;
+  return 1;
+}
+
+void mt_request(int index) {
+  if (index < -1 || index >= mt_count) return;
+  mt_status = "Network unavailable in preview";
+}
+
+int mt_collect(void) {
+  return 0;
+}
 
 #define WIDTH ui_px(UI_DESIGN_WIDTH)
 #define HEIGHT ui_px(UI_DESIGN_HEIGHT)
@@ -290,13 +327,16 @@ static void expect_inside_old_tv_picture(const char *name) {
 }
 
 static void check_centred_qr(const char *name);
+static int text_shown(lv_obj_t *object, const char *text);
+static void expect(int passed, const char *check);
 
 static int capture_disk_screen(lv_display_t *display, const char *directory) {
   lv_obj_t *screen = lv_obj_create(NULL);
   ui_disk_screen_create(screen, lv_display_get_vertical_resolution(display));
   lv_screen_load(screen);
   capture(display, directory, "disk-screen");
-  check_centred_qr("disk-screen");
+  expect(text_shown(screen, "If this message comes back, leave the drive as it is."),
+    "disk screen warns against changing the drive");
   expect_inside_old_tv_picture("disk-screen");
   return failures != 0;
 }
@@ -334,7 +374,7 @@ static void expect_text_box(lv_obj_t *root, const char *text);
 static void capture_uninstall(lv_display_t *display, const char *directory) {
   show_uninstall(UI_UNINSTALL_NEEDS_COMPUTER, "");
   capture(display, directory, "u01-uninstall-needs-computer");
-  expect_text_box(lv_layer_top(), "furey.github.io/freetvbox/uninstall");
+  expect_text_box(lv_layer_top(), "MightyBox");
   ui_handle_key(UI_KEY_OK);
   expect_uninstall(0, "OK must close the computer page");
   show_uninstall(UI_UNINSTALL_BLOCKED, "A recording is in progress. Try again when it finishes.");
@@ -391,7 +431,7 @@ static void capture_uninstall(lv_display_t *display, const char *directory) {
   lv_obj_t *screen = lv_obj_create(NULL);
   lv_obj_t *before = lv_screen_active();
   ui_disk_screen_create(screen, lv_display_get_vertical_resolution(display));
-  ui_disk_screen_set_text("Uninstalling Freetvbox", "Stage 2 of 9: putting Fetch recordings back. "
+  ui_disk_screen_set_text("Uninstalling MightyBox", "Stage 2 of 9: putting Fetch recordings back. "
     "Don't unplug the box. The Fetch software starts when this is done.");
   lv_screen_load(screen);
   capture(display, directory, "u13-uninstall-boot-screen");
@@ -480,8 +520,6 @@ static void fill_weak_signal(struct ui_signal *signal) {
   signal->groups[signal->count++] = c44;
 }
 
-static void expect(int passed, const char *check);
-static int text_shown(lv_obj_t *object, const char *text);
 static int words_shown(const char *text);
 
 static int status_checks;
@@ -1120,7 +1158,9 @@ enum system_row {
 enum developer_row { ROW_SSH_ACCESS, ROW_MCP_SERVER, ROW_HTTP_API };
 enum restart_row { ROW_RESTART, ROW_RESET };
 enum radio_row { ROW_RADIO_MENU, ROW_FAVOURITE_STATIONS, ROW_SHOWN_STATIONS, ROW_RADIO_SCREEN };
-enum picture_row { ROW_RESOLUTION, ROW_FOUR_THREE, ROW_PICTURE_RATE, ROW_PIP_FOCUS_BORDER };
+enum picture_row {
+  ROW_RESOLUTION, ROW_FOUR_THREE, ROW_PICTURE_RATE, ROW_PICTURE_ADJUSTMENTS, ROW_PIP_FOCUS_BORDER
+};
 enum sound_row { ROW_SURROUND_SOUND };
 enum disk_space_row { ROW_MAKE_ROOM, ROW_AUTO_DELETE, ROW_KEEP_DELETED };
 enum parental_row { ROW_RATING_LIMIT, ROW_BLOCKED_CHANNELS, ROW_UNRATED, ROW_PIN_WHEN,
@@ -1339,12 +1379,12 @@ static void capture_settings_restart(lv_display_t *display, const char *director
   expect_page_title("Restart and reset");
   capture(display, directory, "11ed-settings-restart-and-reset");
   press(UI_KEY_OK, 1);
-  expect_page_title("Restart Freetvbox?");
+  expect_page_title("Restart MightyBox?");
   capture(display, directory, "11eb-settings-restart-confirm");
   press(UI_KEY_OK, 1);
   expect_page_title("Restart and reset");
   expect(restart_presses == before, "Cancel does not restart");
-  open_settings_row(ROW_RESTART, "Restart Freetvbox?");
+  open_settings_row(ROW_RESTART, "Restart MightyBox?");
   press(UI_KEY_DOWN, 1);
   press(UI_KEY_OK, 1);
   expect_page_title("Restart and reset");
@@ -4209,6 +4249,10 @@ static void capture_resolution(lv_display_t *display, const char *directory) {
   check_resolution_words(display, directory);
   press(UI_KEY_DOWN, 1);
   press(UI_KEY_OK, 1);
+  expect(tried_resolution == UI_RESOLUTION_2160P, "OK on 4K tries 4K");
+  ui_resolution_confirm_hide();
+  press(UI_KEY_DOWN, 1);
+  press(UI_KEY_OK, 1);
   expect(tried_resolution == UI_RESOLUTION_1080P, "OK on 1080p tries 1080p");
   expect(ui_message_holds_key(UI_KEY_OK), "a second press of OK does not answer at once");
   expect(text_starts_shown(lv_screen_active(), "Showing 1080p now."),
@@ -4252,11 +4296,11 @@ static void note_computer_removed(const char *id) {
 }
 
 static void expect_computers_note_whole(int count, int at_end) {
-  lv_obj_t *note = label_starting(lv_screen_active(), "Paired computers can");
+  lv_obj_t *note = label_starting(lv_screen_active(), "Paired computers have full control");
   lv_area_t area;
   lv_area_t view;
   if (!note) {
-    expect(0, "computers: the page says how to add a computer");
+    expect(0, "computers: the page explains access and pairing");
     return;
   }
   lv_obj_get_coords(note, &area);
@@ -4297,7 +4341,7 @@ static void capture_many_computers(lv_display_t *display, const char *directory)
 
 static void capture_computers(lv_display_t *display, const char *directory) {
   const struct ui_computer listed[] = {
-    {"a1b2c3d4e5f6a7b8", "freetvbox-00-11-22-33-44-55", "Paired when Freetvbox was installed"},
+    {"a1b2c3d4e5f6a7b8", "freetvbox-00-11-22-33-44-55", "Paired when MightyBox was installed"},
     {"0f1e2d3c4b5a6978", "James's MacBook Air", "192.168.1.31 \xc2\xb7 Paired 17 Dec 2026"},
   };
   ui_set_computers(listed, 2);
@@ -4660,9 +4704,9 @@ static void capture_updates(lv_display_t *display, const char *directory) {
 
 static void capture_update_notices(lv_display_t *display, const char *directory) {
   ui_show_home();
-  ui_show_message("Freetvbox updated to 0.31.0");
+  ui_show_message("MightyBox updated to 0.31.0");
   capture(display, directory, "40a-update-installed-note");
-  ui_show_message("Update failed. Freetvbox restored to version 0.30.1.");
+  ui_show_message("Update failed. MightyBox restored to version 0.30.1.");
   capture(display, directory, "40aa-update-rolled-back-note");
   ui_offer_update();
   pass_key_guard();
@@ -4972,20 +5016,61 @@ static void host_set_channel_blocked(const char *uuid, int blocked) {
 
 static void capture_settings(lv_display_t *display, const char *directory) {
   struct ui_settings_handlers handlers = {
-    ignore_scan, ignore_join, ignore_clock, ignore_remote, ignore_tv_control, ignore_channel_filter,
-    ignore_clock, ignore_remote, ignore_online_info, ignore_online_info, ignore_clock,
-    ignore_remote, ignore_remote, ignore_remote, ignore_remote, count_pairing_cancel, ignore_remote,
-    try_resolution, answer_resolution, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, note_favourites_only, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, note_corner_goals, note_menu_title, note_menu_title_fade, note_away,
-    note_sign_out, note_app_login, note_app_login_reset, note_computer_removed, ignore_tv_control,
-    ignore_tv_control, ignore_tv_control, NULL, NULL, host_set_rating_limit,
-    host_set_unrated_needs_pin, host_set_channel_blocked, NULL, ignore_tv_control, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    host_set_pin_hours, host_set_unlock_minutes, NULL, NULL, NULL, NULL,
-    NULL, NULL};
+    .scan_wifi = ignore_scan,
+    .join_wifi = ignore_join,
+    .set_clock_24_hour = ignore_clock,
+    .set_up_remote = ignore_remote,
+    .set_tv_control = ignore_tv_control,
+    .set_channel_filter = ignore_channel_filter,
+    .set_developer_mode = ignore_clock,
+    .remove_developer_keys = ignore_remote,
+    .set_channel_logos = ignore_online_info,
+    .set_programme_pictures = ignore_online_info,
+    .set_auto_update = ignore_clock,
+    .check_updates = ignore_remote,
+    .install_update = ignore_remote,
+    .revert_update = ignore_remote,
+    .pair_remote = ignore_remote,
+    .cancel_pairing = count_pairing_cancel,
+    .forget_remote = ignore_remote,
+    .set_resolution = try_resolution,
+    .answer_resolution = answer_resolution,
+    .set_tv_remote = ignore_tv_control,
+    .set_voice_search = ignore_tv_control,
+    .set_screensaver = ignore_tv_control,
+    .set_screensaver_minutes = ignore_tv_control,
+    .set_favourites_only = note_favourites_only,
+    .set_recording_sharing = ignore_tv_control,
+    .set_games_menu = ignore_tv_control,
+    .set_ad_break_detection = ignore_tv_control,
+    .set_skip_ad_breaks = ignore_tv_control,
+    .set_follow_tv = ignore_tv_control,
+    .set_standby_after = ignore_tv_control,
+    .set_menu_sounds = ignore_tv_control,
+    .set_start_early = ignore_tv_control,
+    .set_finish_late = ignore_tv_control,
+    .set_keep_episodes = ignore_tv_control,
+    .set_watch_channels = ignore_tv_control,
+    .set_game_fill = ignore_tv_control,
+    .set_game_backdrop = ignore_tv_control,
+    .set_corner_goals = note_corner_goals,
+    .set_menu_title = note_menu_title,
+    .set_menu_title_fade = note_menu_title_fade,
+    .set_away_from_home = note_away,
+    .sign_out_of_tailscale = note_sign_out,
+    .set_app_login = note_app_login,
+    .reset_app_login = note_app_login_reset,
+    .remove_computer = note_computer_removed,
+    .set_hide_scroll_bars = ignore_tv_control,
+    .set_scroll_bar_inset = ignore_tv_control,
+    .set_make_room = ignore_tv_control,
+    .set_rating_limit = host_set_rating_limit,
+    .set_unrated_needs_pin = host_set_unrated_needs_pin,
+    .set_channel_blocked = host_set_channel_blocked,
+    .set_play_next_episode = ignore_tv_control,
+    .set_pin_hours = host_set_pin_hours,
+    .set_unlock_minutes = host_set_unlock_minutes,
+  };
   handlers.search_game_pads = note_game_pad_search;
   handlers.pair_game_pad = note_game_pad_pair;
   handlers.cancel_game_pad_search = note_game_pad_cancel;
@@ -5605,16 +5690,43 @@ static void use_imagery_programme(void) {
 
 static void capture_imagery_settings(lv_display_t *display, const char *directory) {
   const struct ui_settings_handlers handlers = {
-    ignore_scan, ignore_join, ignore_clock, ignore_remote, ignore_tv_control, ignore_channel_filter,
-    ignore_clock, ignore_remote, ignore_online_info, ignore_online_info, ignore_clock,
-    ignore_remote, ignore_remote, ignore_remote, ignore_remote, count_pairing_cancel, ignore_remote,
-    NULL, NULL, ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    note_favourites_only, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control, ignore_tv_control,
-    ignore_tv_control, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    .scan_wifi = ignore_scan,
+    .join_wifi = ignore_join,
+    .set_clock_24_hour = ignore_clock,
+    .set_up_remote = ignore_remote,
+    .set_tv_control = ignore_tv_control,
+    .set_channel_filter = ignore_channel_filter,
+    .set_developer_mode = ignore_clock,
+    .remove_developer_keys = ignore_remote,
+    .set_channel_logos = ignore_online_info,
+    .set_programme_pictures = ignore_online_info,
+    .set_auto_update = ignore_clock,
+    .check_updates = ignore_remote,
+    .install_update = ignore_remote,
+    .revert_update = ignore_remote,
+    .pair_remote = ignore_remote,
+    .cancel_pairing = count_pairing_cancel,
+    .forget_remote = ignore_remote,
+    .set_tv_remote = ignore_tv_control,
+    .set_voice_search = ignore_tv_control,
+    .set_screensaver = ignore_tv_control,
+    .set_screensaver_minutes = ignore_tv_control,
+    .set_favourites_only = note_favourites_only,
+    .set_recording_sharing = ignore_tv_control,
+    .set_games_menu = ignore_tv_control,
+    .set_ad_break_detection = ignore_tv_control,
+    .set_skip_ad_breaks = ignore_tv_control,
+    .set_follow_tv = ignore_tv_control,
+    .set_standby_after = ignore_tv_control,
+    .set_menu_sounds = ignore_tv_control,
+    .set_start_early = ignore_tv_control,
+    .set_finish_late = ignore_tv_control,
+    .set_keep_episodes = ignore_tv_control,
+    .set_watch_channels = ignore_tv_control,
+    .set_game_fill = ignore_tv_control,
+    .set_game_backdrop = ignore_tv_control,
+    .set_corner_goals = ignore_tv_control,
+  };
   ui_set_settings_handlers(&handlers);
   press(UI_KEY_BACK, 2);
   go_to_rail(RAIL_SETTINGS);
@@ -8750,7 +8862,7 @@ static int check_status_no_actions(lv_display_t *display, const char *directory)
     failed += expect_wayfinding(!text_shown(lv_screen_active(), "Update now") &&
       !text_shown(lv_screen_active(), "Restart") &&
       !text_shown(lv_screen_active(), "Power settings") &&
-      !text_shown(lv_screen_active(), "About Freetvbox"), "Status detail has no action buttons");
+      !text_shown(lv_screen_active(), "About MightyBox"), "Status detail has no action buttons");
     failed += expect_wayfinding(hint_shown(lv_screen_active(), "Back", "Status"),
       "OK on a Status detail stays on the detail");
     if (row == STATUS_ROW_BOX) capture(display, directory, "w05-status-box-no-actions");
@@ -8766,7 +8878,7 @@ static int check_settings_restart_back(void) {
   const int before = restart_presses;
   open_settings_group(SETTINGS_SYSTEM);
   open_settings_row(ROW_RESTART_AND_RESET, "Restart and reset");
-  open_settings_row(ROW_RESTART, "Restart Freetvbox?");
+  open_settings_row(ROW_RESTART, "Restart MightyBox?");
   expect_hint("Back", "Restart and reset");
   press(UI_KEY_BACK, 1);
   expect_page_title("Restart and reset");
@@ -12796,13 +12908,42 @@ static void fill_library(struct ui_game_file *library, int count) {
 
 static void open_your_games(void) {
   ui_show_home();
-  go_to_rail(RAIL_RECORDINGS);
-  press(UI_KEY_DOWN, 1);
-  press(UI_KEY_RIGHT, 1);
+  // The rail remembers the last tab. Opening Games directly starts on Built-in.
+  ui_open_place(UI_PLACE_GAMES);
   games_to_first_row();
   press(UI_KEY_UP, 1);
   press(UI_KEY_RIGHT, 1);
   press(UI_KEY_DOWN, 1);
+  games_to_first_row();
+}
+
+static void check_network_game_tab(void) {
+  // Re-enter through the rail with a searchable local library already selected.
+  press(UI_KEY_LEFT, 1);
+  press(UI_KEY_RIGHT, 1);
+  expect(ui_games_search_offered(), "games tabs: the rail remembers Your games");
+  press(UI_KEY_UP, 1);
+  press(UI_KEY_RIGHT, 1);
+  lv_obj_t *screen = lv_screen_active();
+  expect(text_shown(screen, "Network unavailable in preview") &&
+    text_shown(screen, "Connection settings"), "games tabs: Right opens the offline Network list");
+  press(UI_KEY_DOWN, 1);
+  press(UI_KEY_TEXT, 1);
+  expect(!ui_search_showing() && !text_shown(screen, "Search") && !text_shown(screen, "Sort"),
+    "games tabs: Network does not offer local search or sorting");
+  games_to_first_row();
+  press(UI_KEY_DOWN, 1);
+  press(UI_KEY_OK, 1);
+  expect(text_shown(screen, "Library source") && text_shown(screen, "Test and save"),
+    "games tabs: Network opens connection settings");
+  press(UI_KEY_BACK, 1);
+  expect(text_shown(screen, "Connection settings") && !text_shown(screen, "Library source"),
+    "games tabs: Back returns to Network without saving");
+  press(UI_KEY_BACK, 1);
+  press(UI_KEY_LEFT, 1);
+  press(UI_KEY_DOWN, 1);
+  expect(ui_games_search_offered() && text_shown(screen, "Sort") &&
+    !text_shown(screen, "Connection settings"), "games tabs: Left returns to Your games");
 }
 
 static int games_search_offered_for(const struct ui_game_file *library, int count) {
@@ -12836,6 +12977,7 @@ static void check_your_games_search(lv_display_t *display, const char *directory
   capture(display, directory, "u01-your-games-two-pages-or-fewer");
   ui_set_game_files(library, two_pages + 1);
   open_your_games();
+  check_network_game_tab();
   capture(display, directory, "u02-your-games-search-offered");
   press(UI_KEY_TEXT, 1);
   expect(ui_search_showing(), "your games search: Text opens Search");
@@ -13764,7 +13906,7 @@ static void check_right_in_games(void) {
   press(UI_KEY_RIGHT, 1);
   games_to_first_row();
   press(UI_KEY_RIGHT, 1);
-  expect(ui_game_playing(), "Right: a Freetvbox game row starts the game");
+  expect(ui_game_playing(), "Right: a MightyBox game row starts the game");
   press(UI_KEY_EXIT, 1);
   ui_set_games_menu(0);
   ui_show_home();
@@ -13925,12 +14067,7 @@ static void open_games_rail(void) {
 static void open_paging_games(void) {
   reset_paging_view();
   load_paging_games();
-  open_games_rail();
-  press(UI_KEY_RIGHT, 1);
-  games_to_first_row();
-  press(UI_KEY_UP, 1);
-  press(UI_KEY_RIGHT, 1);
-  press(UI_KEY_DOWN, 1);
+  open_your_games();
 }
 
 static void open_paging_wifi(void) {
@@ -14493,7 +14630,7 @@ static void report_title_width(const char *text) {
 
 static void report_title_widths(void) {
   static const char *const samples[] = {
-    "Freetvbox", "Good morning", "Good afternoon", "Good evening", "Late night",
+    "MightyBox", "Good morning", "Good afternoon", "Good evening", "Late night",
     "Family telly", "James's box", "Mum and Dad's big TV", "The Henderson family",
     "MUM AND DAD'S BIG TV", "WWWWWWWWWWWWWWWWWWWW", "iiiiiiiiiiiiiiiiiiii",
   };
@@ -15054,7 +15191,7 @@ static void check_choose_settings_pin(lv_display_t *display, const char *directo
   capture(display, directory, "60a-settings-system-lock-row");
   open_lock_page();
   capture(display, directory, "60b-settings-lock-off");
-  expect_text_box(lv_screen_active(), "freetvbox reset-pin");
+  expect_text_box(lv_screen_active(), "MightyBox");
   press(UI_KEY_UP, 1);
   press(UI_KEY_OK, 1);
   expect(ui_pin_showing(), "settings lock: On asks for a new PIN");

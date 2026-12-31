@@ -177,6 +177,9 @@ static lv_obj_t *volume_bar;
 static lv_timer_t *volume_timer;
 static lv_obj_t *banner;
 static lv_obj_t *banner_number;
+static lv_obj_t *banner_format;
+static char live_format[80];
+static char short_format[40];
 static lv_obj_t *banner_name;
 static lv_obj_t *banner_detail;
 static lv_obj_t *banner_glyph;
@@ -896,7 +899,7 @@ void ui_show_restarting(void) {
 
 void ui_restart_failed(void) {
   ui_updating_hide();
-  ui_show_message("Freetvbox could not restart");
+  ui_show_message("MightyBox could not restart");
 }
 
 static void clear_for_full_page(void) {
@@ -2408,6 +2411,7 @@ static void build_banner(lv_obj_t *screen) {
   banner = ui_card(screen, BANNER_WIDTH, BANNER_HEIGHT);
   lv_obj_set_style_pad_hor(banner, BANNER_PAD_X, 0);
   lv_obj_align(banner, LV_ALIGN_BOTTOM_MID, 0, -SCREEN_PAD);
+  banner_format = ui_text(banner, ui_fonts.meta, COLOUR_PRIMARY, "");
   banner_number = ui_text(banner, ui_fonts.title, COLOUR_PRIMARY, "");
   lv_obj_align(banner_number, LV_ALIGN_LEFT_MID, 0, 0);
   banner_name = ui_text(banner, ui_fonts.section, COLOUR_TEXT_1, "");
@@ -2943,6 +2947,18 @@ static void hide_banner_later(void) {
   lv_timer_set_repeat_count(banner_timer, 1);
 }
 
+int ui_live_format_visible(void) {
+  return banner && watching && watched_media == UI_MEDIA_CHANNEL && banner_showing() &&
+    !playback_locked && !watching_radio();
+}
+
+void ui_live_format(const char *text, const char *brief) {
+  if (!strcmp(text, live_format) && !strcmp(brief, short_format)) return;
+  snprintf(live_format, sizeof live_format, "%s", text);
+  snprintf(short_format, sizeof short_format, "%s", brief);
+  if (ui_live_format_visible()) layout_banner();
+}
+
 static void layout_banner(void) {
   const int text_x = banner_text_x();
   const int inner_width = banner_inner_width();
@@ -2979,7 +2995,25 @@ static void layout_banner(void) {
     spinner_centre - spinner_size / 2);
   lv_obj_align(banner_number, LV_ALIGN_TOP_LEFT, 0,
     centre - lv_font_get_line_height(ui_fonts.title) / 2);
-  const int name_room = inner_width - name_x - (spinner_on && !timed ? spinner_cut : hint_cut);
+  int name_room = inner_width - name_x - (spinner_on && !timed ? spinner_cut : hint_cut);
+  lv_obj_add_flag(banner_format, LV_OBJ_FLAG_HIDDEN);
+  if (watched_media == UI_MEDIA_CHANNEL && !playback_locked && live_format[0] &&
+      !watching_radio() && !is_stream(watched_channel)) {
+    lv_point_t size;
+    lv_text_get_size(&size, live_format, ui_fonts.meta, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const char *label = live_format;
+    if (name_room <= size.x + ui_px(180)) {
+      label = short_format;
+      lv_text_get_size(&size, label, ui_fonts.meta, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    }
+    if (name_room > size.x + ui_px(110)) {
+      lv_label_set_text(banner_format, label);
+      lv_obj_align(banner_format, LV_ALIGN_TOP_LEFT, name_x + name_room - size.x,
+        name_y + (name_line - size.y) / 2);
+      lv_obj_remove_flag(banner_format, LV_OBJ_FLAG_HIDDEN);
+      name_room -= size.x + ui_px(16);
+    }
+  }
   lv_obj_set_size(banner_name, place_banner_globe(name_x, name_y, name_room), name_line);
   fit_banner_label(banner_name, banner_name_full);
   place_banner_recording(recording, text_x, name_y);
@@ -3080,7 +3114,7 @@ static void shift_banner_header(const struct ui_banner_pose *pose) {
   const struct ui_banner_pose *goal = ui_banner_motion_goal();
   const int down = pose->height - pose->text_place - goal->height + goal->text_place;
   const int across = live_info_open ? eased(BANNER_TEXT_X - open_text_x(), 0, pose->details) : 0;
-  lv_obj_t *const header[] = {banner_name, banner_detail, banner_chip, banner_glyph,
+  lv_obj_t *const header[] = {banner_format, banner_name, banner_detail, banner_chip, banner_glyph,
     banner_recording, banner_globe};
   lv_obj_t *const sides[] = {banner_number, banner_spinner, banner_time};
   for (size_t i = 0; i < sizeof header / sizeof header[0]; i++) {
@@ -4435,14 +4469,14 @@ uint32_t ui_wordmark_first_colour(void) {
 }
 
 static lv_obj_t *build_wordmark(lv_obj_t *parent) {
-  static const char *const parts[] = {"Free", "tv", "box"};
+  static const char *const parts[BRAND_CHIP_COUNT] = {UI_WORDMARK_PARTS};
   const uint32_t *colours = wordmark_colours;
   lv_obj_t *row = lv_obj_create(parent);
   lv_obj_remove_style_all(row);
   lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < BRAND_CHIP_COUNT; i++) {
     lv_obj_t *part = ui_text(row, ui_fonts.display, colours[i], parts[i]);
     lv_obj_set_style_text_letter_space(part, ui_px(-1), 0);
   }

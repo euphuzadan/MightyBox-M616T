@@ -17,6 +17,7 @@
 #include "disk_flush.h"
 #include "durable_file.h"
 #include "large_file.h"
+#include "directory_names.h"
 #include "open_files.h"
 #include "recorded_length.h"
 #include "recording_state.h"
@@ -175,18 +176,18 @@ static void find_changed_entries(void) {
   DIR *entries = opendir(folder);
   if (!entries) return;
   int64_t newest = looked_until;
-  const struct dirent *entry;
-  while ((entry = readdir(entries))) {
-    if (entry->d_name[0] == '.') continue;
+  const char *name;
+  while ((name = next_directory_name(entries))) {
+    if (name[0] == '.') continue;
     char path[PATH_MAX];
-    join_path(path, folder, entry->d_name);
+    join_path(path, folder, name);
     const int64_t changed = large_file_modified(path);
     if (changed < looked_until) continue;
     if (changed > newest) newest = changed;
-    add_pending(entry->d_name);
+    add_pending(name);
   }
+  if (!errno) looked_until = newest;
   closedir(entries);
-  looked_until = newest;
 }
 
 static void add_pending(const char *name) {

@@ -104,6 +104,7 @@ int output_rate_chosen(enum ui_picture_rate rate);
 const char *output_format_name(int tv_system);
 int output_format_4k_of_rate(int hertz);
 int output_format_sixty_hertz_of(int tv_system);
+int output_format_for_pip(int tv_system);
 const char *output_format_short_name(int tv_system);
 int output_format_offer(struct output_choice choice, const struct tv_formats *tv,
   int current_tv_system);

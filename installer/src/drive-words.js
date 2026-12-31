@@ -1,4 +1,4 @@
-export const DRIVE_GUIDE = 'https://furey.github.io/freetvbox/hard-drive'
+export const DRIVE_GUIDE = 'https://github.com/euphuzadan/MightyBox-M616T/blob/main/docs/hard-drive.md'
 export const ERASE_WORD = 'erase'
 export const ERASE_ANYWAY_WORD = 'erase anyway'
 

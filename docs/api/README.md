@@ -1,11 +1,11 @@
-# api
+# MightyBox HTTP APIs
 
-Two HTTP APIs control a Freetvbox. Each has an OpenAPI 3.1 file in this folder.
+**MightyBox RC3 is a [source preview](../preview.md).** Review the OpenAPI 3.1 files locally. The examples below describe the inherited protocol. They can change a running box, even though the preview installer CLI refuses device commands. No pairing or network access is needed to review the files.
 
 | File                                                 | Server          | Port   | Reach                                                      |
 | ---------------------------------------------------- | --------------- | ------ | ---------------------------------------------------------- |
-| [`web-app.openapi.yaml`](web-app.openapi.yaml)       | `freetvbox-web` | `80`   | Any device on the LAN with a pairing token.                |
-| [`freetvboxd.openapi.yaml`](freetvboxd.openapi.yaml) | `freetvboxd`    | `9990` | LAN routes from any machine; box-only routes from the box. |
+| [`web-app.openapi.yaml`](web-app.openapi.yaml)       | `freetvbox-web` | `80`   | Pairing token for most calls. Some sharing routes allow guests. |
+| [`freetvboxd.openapi.yaml`](freetvboxd.openapi.yaml) | `freetvboxd`    | `9990` | Access depends on the route and the requesting device.          |
 
 ## Contents
 
@@ -18,9 +18,11 @@ Two HTTP APIs control a Freetvbox. Each has an OpenAPI 3.1 file in this folder.
 
 ## Choose an API
 
-Use the web app API first. It needs a token and covers status, remote keys, screenshots, the guide, scheduled recordings, finished recordings, developer keys, power, settings, restart, the guide update, the sleep timer, reminders, favourite channels, audio tracks, and playing a channel or a recording on the TV. The published page is [HTTP API](https://furey.github.io/freetvbox/http-api).
+The [MightyBox HTTP API guide](../http-api.md) covers pairing, remote control, the guide, recordings and settings. A running box serves its own reference at `http://<box-ip>/api`. The API uses plain HTTP. Keep it on a trusted network and keep tokens out of reports and source control.
 
-Use freetvboxd for what the web app API lacks: the video screenshot, tuner lock tests, the timeshift stream, and the overlay mode. The routes `/key/`, `/overlay/`, `/screenshot.bmp`, `/screenshot-video.bmp`, `/mux/`, `/pair/`, `/timeshift/`, `/developer`, `/refresh/`, and `/audio` answer only from the box itself. `/status`, `/signal`, `/network`, `/wifi/scan`, and `/lock/` answer on the LAN with no token.
+The daemon adds video screenshots, tuner lock tests, timeshift and overlay controls. Routes including `/key/`, `/screenshot-video.bmp` and `/developer` accept only requests from the box itself. `/status`, `/signal`, `/network`, `/wifi/scan` and `/lock/` answer on the LAN without a token.
+
+For compatibility, MightyBox retains the `X-Freetvbox` header, the `freetvboxd` product identifier, the `Freetvbox` TVHeadend network and the `freetvbox` menu title setting. The default display name is MightyBox. The [relay](../relay.md) can advertise 16 streams while `share_tuner_count` remains 1–4. The [update guard](../updates.md) keeps automatic software updates off regardless of the saved `auto_update` preference. Rollback can still change the device.
 
 ## Pairing
 
@@ -35,18 +37,13 @@ A code works once. After five wrong codes in five minutes, pairing stops for eve
 
 ## SSH access
 
-SSH access lets an agent sign in to the box with SSH. It is off by default, and only the TV turns it on (Settings › System › Developer › SSH access).
+The SSH server runs at startup. **Developer keys are off by default.** The TV setting controls those keys. Existing installer maintenance keys remain active when developer keys are off. Either kind of authorised SSH key gives root access. See the [security notes](../../SECURITY.md).
 
-1. Turn on SSH access on the TV.
-2. Add the agent's public key with `POST /api/v1/developer/keys`.
-3. Sign in with `ssh root@<box-ip>`.
-4. Run `curl http://127.0.0.1:9990/...` on the box to reach the box-only routes.
-
-The LAN reaches a box-only route only over SSH, with SSH access on. A direct request from the LAN gets `403` with `Only from the box itself`.
+The inherited developer workflow enables keys at Settings › System › Developer › SSH access on the TV, then registers a public key through `POST /api/v1/developer/keys`. A direct LAN request to a box-only route gets `403` with `Only from the box itself`.
 
 ## Examples
 
-Set the address and token once.
+These examples use placeholder values. Keep real credentials out of shell history. Requests that schedule or delete recordings change the device.
 
 ```sh
 BOX=http://<box-ip>
@@ -77,7 +74,7 @@ List finished recordings. Each entry has a `uuid`.
 curl -H "Authorization: Bearer $TOKEN" $BOX/api/v1/recordings
 ```
 
-Find a programme in the guide. Each event has an `id`; read the window with `from` and `to` in Unix seconds, up to 26 hours.
+Find a programme in the guide. Each event has an `id`. The `from` and `to` values are Unix timestamps up to 26 hours apart.
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" "$BOX/api/v1/guide?from=$(date +%s)&to=$(( $(date +%s) + 7200 ))"

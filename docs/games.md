@@ -1,11 +1,13 @@
 ---
 title: Games
-description: How to play the built-in games with the remote, and how to add your own games for classic consoles.
+description: Built-in games, local and network libraries, controllers and save options in the MightyBox RC3 source preview.
 ---
 
 # Games
 
-Freetvbox has retro-inspired games built in, and you play them all with the remote: [Snake](#snake), [Tennis](#tennis), [Bricks](#bricks), [Runner](#runner), [Mini golf](#mini-golf) and [Racer](#racer). You can also add [your own games](#your-games) for classic consoles, and play with a [game pad](#game-pads) or your [phone](#phone-game-pad).
+> **MightyBox RC3 is a [source preview](preview.md).** These controls describe the code and existing development installations. Keep your current box unchanged during review. Screenshots and game examples come from the upstream Freetvbox guide.
+
+MightyBox includes six games you can play with the remote. Choose [Snake](#snake), [Tennis](#tennis), [Bricks](#bricks), [Runner](#runner), [Mini golf](#mini-golf) or [Racer](#racer). For classic console games, the TV has separate tabs for [Your games](#your-games) and [Network](#network-library).
 
 ![The Games list with the built-in games.](/screens/games.png)
 
@@ -22,7 +24,7 @@ These keys work in every built-in game:
 > [!TIP]<br>
 > If the game reacts late to your buttons, choose Game in the picture mode settings of your TV. It takes away most of the delay.
 
-If you walk away and leave a game running, it closes by itself after a while. With one of [your own games](#your-games), your place is saved.
+Idle games close automatically. For [your own games](#your-games), MightyBox tries to save your place when the game closes. Check for a save warning before relying on a resume point.
 
 ## Snake
 
@@ -99,7 +101,7 @@ Free play is for little kids. It plays like Easy, and crashes don't end the game
 If you have game files for an old console, you can play them on the TV too.
 
 > [!IMPORTANT]<br>
-> Add only games you have the right to play, for example homebrew games that their authors give away. Freetvbox comes with no console games.
+> Add only games you have the right to play, such as homebrew games their authors give away. The MightyBox source includes no console games.
 
 ![The Your games tab on the TV, with three homebrew games: Thwaite, Libbet and the Magic Floor, and uCity.](/screens/your-games.png)
 
@@ -117,7 +119,7 @@ If you have game files for an old console, you can play them on the TV too.
 | PlayStation      | `.chd`, `.pbp`, or `.cue` with its `.bin` files |
 | Atari 2600       | `.a26`                                          |
 
-If a game comes in a `.zip` file, unzip it first. An Atari 2600 game must end in `.a26`, so rename it if it ends in `.bin`. PlayStation games can be up to 1 GB each, and there's room in the list for 64 games. Not every game works.
+If a game comes in a `.zip` file, unzip it first. An Atari 2600 game must end in `.a26`, so rename it if it ends in `.bin`. The PlayStation file limit is 1 GiB. **Your games** lists up to 64 games across local storage and USB combined. Compatibility varies by game.
 
 ### Add games with the web app
 
@@ -135,7 +137,7 @@ If a game comes in a `.zip` file, unzip it first. An Atari 2600 game must end in
 
 1. Open Games, press Up to reach the tabs, then Right to Your games.
 2. Choose a game and press OK.
-3. Press Back to pause or quit. Your place is saved, so you can carry on next time.
+3. Press Back to pause. Choose **Options** for game controls or **Quit** to leave the game.
 
 The arrows steer. This is what the other buttons on the remote do:
 
@@ -152,7 +154,27 @@ The arrows steer. This is what the other buttons on the remote do:
 
 Nearly every game you add plays better with a Bluetooth [game pad](#game-pads). Many need two buttons at once, such as a direction and jump, and the Fetch remote sends only one at a time. Your [phone](#phone-game-pad) works as a game pad too.
 
-To delete a game or start it over, go to Settings › Games › Your games. Starting over also wipes any saves made inside the game.
+To delete a local game or start it over, go to Settings › Games › Your games. Starting over removes the resume point, in-game saves and both save slots. Local and USB games use the same save folder, `games/saves`, so games with identical filenames can share progress.
+
+### Save slots and game options
+
+While playing a console game, press Back and choose **Options**. Select **Slot 1** or **Slot 2**, then **Save state** or **Load state**. Confirming a save replaces the previous state in that slot. Loading replaces your current progress. Saving, loading and rewind depend on emulator support.
+
+**More settings** controls rewind, speed, volume and A/B swapping for both players. Double speed mutes game audio. At normal speed, volume can be off, 50% or 100%. See [Player 1 Xbox shortcuts](controllers.md#player-1-xbox-shortcuts) for quick saves, loads and rewind.
+
+### Cheat codes
+
+The **Cheats** menu supports manual entry for NES, Mega Drive, Game Boy Advance and PlayStation games. Choose **Enter code** and follow the format shown for that console. Up and Down change a character. OK advances and enables the code at the last character. Up to 16 codes can be active at once. **All off** clears them.
+
+The source preview includes an empty cheat catalogue. **Browse** appears only when a developer has built in an authorised local catalogue and a title matches the game file. The optional importer is documented in `scripts/import-catalog.py`.
+
+### Network library
+
+**Games › Network › Connection settings** offers HTTPS for a compatible library service or SMB 2/3 for a Windows or NAS share. HTTPS is the default. SMB requires the optional Alpine helper. Use a dedicated read-only account on a trusted LAN. The box stores the SMB login locally without encryption. Switching to HTTPS keeps it. **Forget login** removes it.
+
+**Test and save** contacts the server and saves settings only after a successful listing. The network list supports up to 10,000 games. SMB lists one folder and skips subfolders and `.bin` files. Both protocols skip `.cue` files. For PlayStation over the network, use a single `.chd` or `.pbp` file.
+
+Network saves are separate from local and USB saves. Back up `games/network-saves` before changing builds. See [moving network game saves](network-saves.md) for older saves and how filenames affect progress.
 
 ### Picture settings
 
@@ -273,18 +295,11 @@ The pictures are drawings, not screenshots of the games.
 
 ## Game pads
 
-A Bluetooth game pad works in the menus, the built-in games and your own games. The 8BitDo Micro is the only one tested with Freetvbox so far. It's relatively cheap and fits small hands.
-
-<GameController href="https://www.amazon.com.au/dp/B0CDG5HCCH?tag=freetvarr-22" alt="A pocket game controller with a cross pad on the left, four round buttons on the right, and a heart-shaped Home button in the middle." />
-
-[8BitDo Micro Bluetooth Gamepad on Amazon AU](https://www.amazon.com.au/dp/B0CDG5HCCH?tag=freetvarr-22)
-
-> [!NOTE]<br>
-> The Amazon link is an affiliate link: as an Amazon Associate I earn from qualifying purchases, at no extra cost to you.
+MightyBox can remember two Bluetooth pads. Only Player 1 navigates the TV menus. Player 2 uses the second controller port when both the game and emulator support local multiplayer. The Game Boy Advance emulator has no second port or link cable support. See [controller support and Xbox shortcuts](controllers.md).
 
 ### Pair a game pad
 
-1. On the TV, open Settings › Games › Game pad and choose Pair a game pad.
+1. On the TV, open Settings › Games › Game pad. Press Green to select Player 1 or Player 2, then choose Pair a game pad.
 2. Put the pad in pairing mode (see the table below).
 3. Choose the pad on the TV and press OK.
 
@@ -299,7 +314,7 @@ A Bluetooth game pad works in the menus, the built-in games and your own games. 
 
 If yours isn't listed, check its manual. Next time you play, press Home on the pad to connect it again.
 
-The box remembers one pad. To change to a different one, press Red ● on the Game pad page to forget the first.
+Pair one pad at a time. To replace a pad, select its player with Green, then press Red to forget the selected pad.
 
 ## Phone game pad
 

@@ -29,7 +29,12 @@ int ymm_stream_getLength(void *stream, int64_t *bytes);
 #define STREAM_LENGTH 48
 #define STREAM_TOTAL_MS 47972
 #define STREAM_LAST_PICTURE 48040
+/* Only the ARM vendor ABI uses this offset. Align the host test mutex. */
+#ifdef __arm__
 #define STREAM_LOCK 48244
+#else
+#define STREAM_LOCK 48248
+#endif
 #define THUMB_BIT ((uintptr_t)1)
 #define STUCK_POLL_US 100000
 #define STREAM_SLOT_MAIN 0
@@ -44,17 +49,19 @@ int ymm_stream_getLength(void *stream, int64_t *bytes);
 
 static const char length_code_sha256[] =
   "3056f1b8c796f76920c69e0f1b63e8bd6bed368e9cf454465ea95ea4a1d4a8cb";
+/* Public stream API only. This fingerprint never authorises private field access. */
+static const char reopen_2622_sha256[] =
+  "71ecaa9e9fa04fce38ed29d37ee5799575a75c52430811a750abd5a661f7aa6d";
 static int64_t stop_asked_ms;
 static int reads_under_way;
 static int64_t read_ended_ms;
 static int from_http;
 static int slot_in_use;
 static int waits_at_the_end;
-static int layout_known;
+static char *direct_stream;
 static void (*close_our_side)(void);
 
 static int layout_is_known(const char *stream, int64_t length);
-static int library_is_known(void);
 static int grow_locked(char *stream, int64_t bytes, uint32_t total_ms);
 static int plays_at_normal_speed(void);
 static void stop_forgotten_stream(void);
@@ -67,7 +74,7 @@ int vendor_start(const char *url) {
   if (slot_in_use) stop_forgotten_stream();
   const struct vendor_call call = vendor_call_begin(VENDOR_START);
   vendor_wait_at_the_end(0);
-  layout_known = 0;
+  direct_stream = NULL;
   from_http = !strncmp(url, HTTP_ADDRESS, strlen(HTTP_ADDRESS));
   const int rc = ymm_stream_playerStart(STREAM_SLOT_MAIN, url, STREAM_START_MODE);
   slot_in_use = !rc;
@@ -75,6 +82,7 @@ int vendor_start(const char *url) {
 }
 
 int vendor_stop(void) {
+  direct_stream = NULL;
   const struct vendor_call call = vendor_call_begin(VENDOR_STOP);
   __atomic_store_n(&stop_asked_ms, monotonic_ms() | 1, __ATOMIC_RELEASE);
   if (from_http && close_our_side) close_our_side();
@@ -149,15 +157,22 @@ int vendor_total(uint32_t *milliseconds) {
 }
 
 int vendor_file_length(uint64_t *bytes) {
+  direct_stream = NULL;
   char *stream = ymm_stream_handle_get(STREAM_SLOT_MAIN);
   int64_t length = 0;
   if (!stream || from_http || ymm_stream_getLength(stream, &length) || length < 0) return 1;
-  layout_known = library_is_known() && layout_is_known(stream, length);
+  if (vendor_library_growth() == VENDOR_GROWTH_DIRECT && layout_is_known(stream, length))
+    direct_stream = stream;
   *bytes = (uint64_t)length;
   return 0;
 }
 
-int vendor_length_code_known(const unsigned char *code) {
+int vendor_requires_reopen(void) {
+  return direct_stream == NULL;
+}
+
+static enum vendor_growth_mode length_mode(const unsigned char *code) {
+  if (!code) return VENDOR_GROWTH_UNKNOWN;
   struct sha256 hash;
   uint8_t digest[SHA256_BYTES];
   char hex[2 * SHA256_BYTES + 1];
@@ -165,7 +180,13 @@ int vendor_length_code_known(const unsigned char *code) {
   sha256_add(&hash, code, LENGTH_CODE_BYTES);
   sha256_finish(&hash, digest);
   sha256_hex(digest, hex);
-  return !strcmp(hex, length_code_sha256);
+  if (!strcmp(hex, length_code_sha256)) return VENDOR_GROWTH_DIRECT;
+  if (!strcmp(hex, reopen_2622_sha256)) return VENDOR_GROWTH_REOPEN_2622;
+  return VENDOR_GROWTH_UNKNOWN;
+}
+
+int vendor_length_code_known(const unsigned char *code) {
+  return length_mode(code) == VENDOR_GROWTH_DIRECT;
 }
 
 int vendor_reads_now(void) {
@@ -173,12 +194,17 @@ int vendor_reads_now(void) {
 }
 
 int vendor_grow(uint64_t bytes, uint32_t total_ms) {
+  if (!direct_stream || from_http || bytes > INT64_MAX) return VENDOR_REFUSED;
   char *stream = ymm_stream_handle_get(STREAM_SLOT_MAIN);
-  if (!stream || from_http || !layout_known) return VENDOR_REFUSED;
+  if (stream != direct_stream) {
+    direct_stream = NULL;
+    return VENDOR_REFUSED;
+  }
   pthread_mutex_t *lock = (pthread_mutex_t *)(void *)(stream + STREAM_LOCK);
   if (pthread_mutex_trylock(lock)) return VENDOR_BUSY;
   const int rc = grow_locked(stream, (int64_t)bytes, total_ms);
   pthread_mutex_unlock(lock);
+  if (rc == VENDOR_REFUSED) direct_stream = NULL;
   return rc;
 }
 
@@ -224,14 +250,15 @@ static int layout_is_known(const char *stream, int64_t length) {
   return held == length && total_ms > 0 && held_ms == total_ms && picture_fits;
 }
 
-#ifdef __arm__
-static int library_is_known(void) {
+#if defined(__arm__) || defined(TEST_ARM_LENGTH_SYMBOL)
+enum vendor_growth_mode vendor_library_growth(void) {
   const uintptr_t code = (uintptr_t)dlsym(RTLD_NEXT, "ymm_stream_getLength");
-  return code && vendor_length_code_known((const unsigned char *)(code & ~THUMB_BIT));
+  return length_mode((const unsigned char *)(code & ~THUMB_BIT));
 }
 #else
-static int library_is_known(void) {
-  return 1;
+enum vendor_growth_mode vendor_library_growth(void) {
+  /* The host player fixtures supply a complete synthetic stream. */
+  return VENDOR_GROWTH_DIRECT;
 }
 #endif
 
@@ -240,6 +267,7 @@ static int grow_locked(char *stream, int64_t bytes, uint32_t total_ms) {
   int64_t last_picture = 0;
   memcpy(&length, stream + STREAM_LENGTH, sizeof length);
   memcpy(&last_picture, stream + STREAM_LAST_PICTURE, sizeof last_picture);
+  if (length <= 0 || last_picture <= 0 || last_picture >= length) return VENDOR_REFUSED;
   if (bytes <= length) return 0;
   last_picture += bytes - length;
   memcpy(stream + STREAM_LENGTH, &bytes, sizeof bytes);

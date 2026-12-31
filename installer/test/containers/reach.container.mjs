@@ -96,7 +96,7 @@ test('the box gets a home address and the computer keeps only its own', async ()
 })
 
 test('the command does the same and goes on with the box', async () => {
-  const {stdout} = inSpace('computer', process.execPath, '/installer/bin/freetvbox.js',
+  const {stdout} = inSpace('computer', process.execPath, '/installer/test/containers/cli.mjs',
     'fingerprint', BOX_ADDRESS, '--yes')
   assert.match(stdout, /The box is now at 192\.168\.1\.57 on your home network\./)
   assert.match(stdout, /✓ Connect to the box at 192\.168\.1\.57/)
@@ -257,7 +257,7 @@ const inTerminal = async ({command, type}) => {
 
 const PASSWORD = /Your password, to add the address: $/
 const QUESTION = /Continue\? \(Y\/n\) /
-const command = `sh -c "/installer/bin/freetvbox.js fingerprint ${BOX_ADDRESS}; echo CODE \\$?"`
+const command = `sh -c "node /installer/test/containers/cli.mjs fingerprint ${BOX_ADDRESS}; echo CODE \\$?"`
 
 test('sudo with a password in a real terminal', async () => {
   const output = await inTerminal({type: [[PASSWORD, 'fetch\n']],
@@ -274,7 +274,7 @@ test('curl | sh: the question and sudo read from the terminal, not from the pipe
   const terminalDevice = /^terminal_device\(\) \{\n[^]*?\n\}$/m.exec(script)[0]
   const start = script.split('\n').find((line) => line.includes('"$launcher" "$@" <'))
   fs.writeFileSync('/tmp/piped.sh', ['set -eu', terminalDevice,
-    'launcher=/installer/bin/freetvbox.js', `set -- fingerprint ${BOX_ADDRESS}`, 'exit_code=0',
+    'launcher=node', `set -- /installer/test/containers/cli.mjs fingerprint ${BOX_ADDRESS}`, 'exit_code=0',
     start, 'echo "PIPE STILL HERE $exit_code"', ''].join('\n'))
   const output = await inTerminal({command: 'sh -c "cat /tmp/piped.sh | sh"',
     type: [[QUESTION, '\n'], [PASSWORD, 'fetch\n']]})

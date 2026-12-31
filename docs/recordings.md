@@ -97,21 +97,13 @@ On the same page, Auto-delete watched recordings deletes each one 7 days after y
 
 ### Old Fetch recordings
 
-Recordings made by the Fetch software stay on the drive until you delete them, even if they never show on the TV. On a second-hand box, they can be somebody else's. To get the space back:
+> **MightyBox RC3 is a [source preview](preview.md).** The preview CLI refuses recording deletion. The installer steps and command below are historical Freetvbox references. Do not use them on a MightyBox device. Deletion is permanent.
 
-1. Open Freetvbox Installer on the computer you installed from. If you deleted the installer, [download it again](/install#download-the-installer).
-2. Click **Freetvbox is already on my box** and choose your box.
-3. Choose **Delete old Fetch recordings**. It shows how many there are and how much space you get back. If it isn't in the list, there are none.
-4. Click **Next**, type `delete` and click the red button.
+Recordings made by the Fetch software can remain on the drive even if they never appear on the TV. On a second-hand box they may belong to someone else.
 
-It usually takes a few minutes, and you can keep watching and recording. Everything you recorded with Freetvbox stays, and so do the recordings you brought in from Fetch. Other files of the Fetch software stay too, and the installer shows how much space they take up.
+The original [Freetvbox Installer](/install#download-the-installer) offered **Delete old Fetch recordings** under **Freetvbox is already on my box**. It showed the number of recordings and the space they occupied, then asked for confirmation. The operation targeted old Fetch recordings, leaving Freetvbox recordings and [previously imported copies](/install#fetch-recordings) in place. Uninstalling Freetvbox could not recover deleted originals.
 
-> [!WARNING]<br>
-> You can't undo this. If you [uninstall](/uninstall) Freetvbox later, the Fetch software won't have these recordings. To keep some, [bring them into Freetvbox](/install#fetch-recordings) first.
-
-If the power goes out or the connection drops, do the same steps again to delete the rest.
-
-There's a [command](/command-line) for it too. Add `--dry-run` to see the number and the space without deleting anything:
+**Historical Freetvbox [command](/command-line) only.** The command below requests deletion. The upstream `--dry-run` option reported the count and space without deleting recordings.
 
 ```sh
 freetvbox delete-fetch-recordings <box-address>

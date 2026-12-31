@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include <ctype.h>
 #include <dirent.h>
 #include <limits.h>
@@ -5,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "directory_names.h"
 #include "open_files.h"
 
 #define ACCESS_MODE 3
@@ -28,12 +30,14 @@ static int any_process_holds(const char *proc_root, const char *path, int writin
   DIR *processes = opendir(proc_root);
   if (!processes) return 0;
   int found = 0;
-  const struct dirent *entry;
-  while (!found && (entry = readdir(processes))) {
-    if (names_process(entry->d_name)) {
-      found = process_holds(proc_root, entry->d_name, path, writing);
+  const char *name;
+  while (!found && (name = next_directory_name(processes))) {
+    if (names_process(name)) {
+      found = process_holds(proc_root, name, path, writing);
     }
   }
+  /* An interrupted scan must not authorise modifying a recording. */
+  if (!found && errno) found = 1;
   closedir(processes);
   return found;
 }
@@ -44,18 +48,19 @@ static int process_holds(const char *proc_root, const char *pid, const char *pat
   DIR *descriptors = opendir(folder);
   if (!descriptors) return 0;
   int found = 0;
-  const struct dirent *entry;
-  while (!found && (entry = readdir(descriptors))) {
-    if (entry->d_name[0] == '.') continue;
+  const char *name;
+  while (!found && (name = next_directory_name(descriptors))) {
+    if (name[0] == '.') continue;
     char link[PATH_MAX];
     char target[PATH_MAX];
-    snprintf(link, sizeof link, "%s/%s", folder, entry->d_name);
+    snprintf(link, sizeof link, "%s/%s", folder, name);
     const ssize_t length = readlink(link, target, sizeof target - 1);
     if (length <= 0) continue;
     target[length] = 0;
     found = !strcmp(target, path) &&
-      (!writing || opened_to_write(proc_root, pid, entry->d_name));
+      (!writing || opened_to_write(proc_root, pid, name));
   }
+  if (!found && errno && errno != ENOENT && errno != ESRCH) found = 1;
   closedir(descriptors);
   return found;
 }
