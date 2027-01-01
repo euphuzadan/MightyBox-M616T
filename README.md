@@ -13,6 +13,14 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 *The web companion with sample data. The TV uses a separate interface.*
 
+## Updates since RC3
+
+- **Remote control** — Both the original Fetch OK code and the alternate infrared centre button select an item. Outgoing OK still uses the original code.
+- **HDMI input** — Ordinary navigation and Select no longer request a switch to MightyBox. Use Menu or Guide on the Fetch remote or a supported Bluetooth remote to request the input. Power and wake handling are unchanged.
+- **Startup** — The boot log now shows when the box waits for drivers or storage, mounts the disk and starts the TV software and supporting services. Disk retries distinguish a missing device from a failed mount.
+
+See the [changelog](CHANGELOG.md) for diagnostic and test instructions.
+
 ## What changed in RC3
 
 - **On the TV and the web** — About identifies RC3 while the device version stays `1.0.15-mighty`. The web API descriptions, documentation and source offer use the same preview label.

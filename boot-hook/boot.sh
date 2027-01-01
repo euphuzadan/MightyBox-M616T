@@ -35,6 +35,7 @@ main() {
   restore_dhcp_script
   update_step boot
   undo_pending_install
+  stage waiting-drivers
   wait_for 60 drivers_loaded || stop "drivers not loaded"
   stage drivers
   start_dhcp
@@ -42,7 +43,9 @@ main() {
   restrict_telnet
   disk_test_wanted && disk_failed "disk test flag set"
   disk_retry_test_wanted && retry_disk "disk retry test flag set"
+  stage waiting-disk
   wait_for 60 sata_present || retry_disk "/dev/sda1 missing"
+  stage mounting
   mount_data || retry_disk "mount failed"
   forget_disk_reboots
   stage data
@@ -51,8 +54,10 @@ main() {
   apply_kept_settings
   ewindow_expected && stop "runlevel $(cmdline_runlevel) starts eWindow, not starting freetvboxd"
   ewindow_running && stop "eWindow running, not starting freetvboxd"
+  stage starting-daemon
   start_freetvboxd || { disk_readable || unreadable_disk; stop "no start script worked"; }
   stage freetvboxd
+  stage starting-services
   [ -f $data/start-alpine.sh ] && sh $data/start-alpine.sh
   echo "BOOT_HOOK done uptime=$(uptime_seconds)"
   keep_good_copy
@@ -144,7 +149,13 @@ mount_late_disk() {
   while [ $waited -lt $1 ]; do
     sleep $disk_retry_pause_seconds
     waited=$((waited + disk_retry_pause_seconds))
-    sata_present && mount_data && { disk_came_back $waited; return 0; }
+    if ! sata_present; then
+      echo "DISK retry after ${waited}s: device missing or unrecognised"
+    elif mount_data; then
+      disk_came_back $waited; return 0
+    else
+      echo "DISK retry after ${waited}s: mount failed"
+    fi
   done
   return 1
 }

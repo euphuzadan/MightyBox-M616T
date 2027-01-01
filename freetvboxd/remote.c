@@ -78,6 +78,7 @@ struct fetch_key {
 static const struct fetch_key fetch_keys[] = {
   {0xc200, UI_KEY_UP}, {0xc400, UI_KEY_DOWN}, {0xc100, UI_KEY_LEFT}, {0xc300, UI_KEY_RIGHT},
   {0x1004, UI_KEY_OK}, {0xd500, UI_KEY_BACK}, {0xd900, UI_KEY_MENU}, {0xcb00, UI_KEY_EXIT},
+  {0xc500, UI_KEY_OK}, /* Alternate IR Select. Keep 0x1004 first for outgoing OK. */
   {0xe0, UI_KEY_GUIDE}, {0xd1, UI_KEY_INFO}, {0xde00, UI_KEY_CHANNEL_UP},
   {0xdb00, UI_KEY_CHANNEL_DOWN}, {0xda00, UI_KEY_PLAY_PAUSE}, {0xcd00, UI_KEY_STOP},
   {0xdd00, UI_KEY_REWIND}, {0xcc00, UI_KEY_FAST_FORWARD}, {0xd2, UI_KEY_RECORD},
@@ -249,6 +250,12 @@ int remote_code_is_key(uint32_t code) {
 
 int remote_code_is_tv_key(uint32_t code) {
   return (code & REMOTE_KEY_TAG_MASK) == REMOTE_TV_KEY_TAG;
+}
+
+int remote_switches_tv_to_box(uint32_t code, enum ui_key key) {
+  const int bluetooth = remote_code_is_key(code) && !remote_code_is_tv_key(code);
+  const int own_remote = bluetooth || code == remote_fetch_code(key);
+  return own_remote && (key == UI_KEY_MENU || key == UI_KEY_GUIDE);
 }
 
 uint32_t remote_fetch_code(enum ui_key key) {

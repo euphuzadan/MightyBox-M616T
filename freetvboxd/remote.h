@@ -50,6 +50,7 @@ int remote_code_is_other_remote(uint32_t code);
 int remote_code_is_pad(uint32_t code);
 int remote_code_is_key(uint32_t code);
 int remote_code_is_tv_key(uint32_t code);
+int remote_switches_tv_to_box(uint32_t code, enum ui_key key);
 uint32_t remote_fetch_code(enum ui_key key);
 int remote_load(const char *path);
 int remote_save(void);

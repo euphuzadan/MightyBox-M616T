@@ -504,7 +504,6 @@ static void log_extra_button(enum ui_key key, uint32_t code);
 static void take_captured_button(const struct remote_signal *signal);
 static int pad_key_goes_to_game(uint32_t code);
 static void handle_key(enum ui_key key);
-static int switches_tv_to_box(uint32_t code, enum ui_key key);
 static enum key_source key_source_of(uint32_t code);
 static int show_updating_on_key(void);
 static void apply_update_notices(void);
@@ -1734,7 +1733,7 @@ static void handle_codes(void) {
       const int pressed = !signal.infrared || infrared_hold_accept(&infrared_hold, key, &signal);
       if (kept || (!pressed && waits_for_second_start(&signal))) continue;
       log_extra_button(key, code);
-      if (switches_tv_to_box(code, key)) tv_cec_note_own_key();
+      if (remote_switches_tv_to_box(code, key)) tv_cec_note_own_key();
       ui_games_note_press_source(source == KEY_SOURCE_BLUETOOTH || game_takes_keys(),
         signal.infrared ? infrared_hold.held : signal.repeated);
       key_repeated = signal.repeated || (signal.infrared && infrared_hold.held);
@@ -1854,12 +1853,6 @@ static void note_pad_use(void) {
 
 static int pad_key_goes_to_game(uint32_t code) {
   return ui_game_file_showing() && remote_translate(code) != UI_KEY_MENU;
-}
-
-static int switches_tv_to_box(uint32_t code, enum ui_key key) {
-  const int bluetooth = remote_code_is_key(code) && !remote_code_is_tv_key(code);
-  const int own_remote = bluetooth || code == remote_fetch_code(key);
-  return own_remote && key != UI_KEY_NONE && key != UI_KEY_POWER && !volume_handles(key);
 }
 
 static enum key_source key_source_of(uint32_t code) {

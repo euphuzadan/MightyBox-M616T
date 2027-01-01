@@ -105,6 +105,15 @@ static void test_first_run_adopts_fetch_remote(void) {
   expect(remote_learn_code(FETCH_UP) == 1, test, "Fetch Up finishes learning");
   expect(!remote_learning(), test, "learning stops");
   expect(remote_translate(FETCH_BACK) == UI_KEY_BACK, test, "Fetch Back translates");
+  expect(remote_translate(FETCH_OK) == UI_KEY_OK, test, "Fetch OK still selects");
+  expect(remote_switches_tv_to_box(0xd900, UI_KEY_MENU), test, "Fetch Menu requests input");
+  expect(remote_switches_tv_to_box(REMOTE_KEY_TAG | UI_KEY_GUIDE, UI_KEY_GUIDE), test, "Bluetooth Guide requests input");
+  expect(!remote_switches_tv_to_box(REMOTE_TV_KEY_TAG | UI_KEY_GUIDE, UI_KEY_GUIDE), test, "TV Guide leaves input alone");
+  expect(!remote_switches_tv_to_box(FETCH_UP, UI_KEY_UP), test, "navigation leaves input alone");
+  expect(!remote_switches_tv_to_box(FETCH_OK, UI_KEY_OK), test, "OK leaves input alone");
+  expect(!remote_switches_tv_to_box(OTHER_UP, UI_KEY_MENU), test, "learned Menu leaves input alone");
+  expect(remote_translate(0xc500) == UI_KEY_OK, test, "alternate IR centre button selects");
+  expect(remote_fetch_code(UI_KEY_OK) == FETCH_OK, test, "outgoing OK keeps its Fetch code");
 }
 
 static void test_first_run_bluetooth_adopts_fetch_remote(void) {
