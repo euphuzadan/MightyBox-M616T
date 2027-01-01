@@ -1,11 +1,13 @@
 # MightyBox changelog
 
-## 1.0.16-mighty RC4 · Local preview
+## 1.0.16-mighty RC4 · Source preview
 
 - Integrate Freetvbox v1.0.16, including recorder guide retries, playback of growing recordings, game colour restoration and web settings changes.
 - Retain MightyBox recording names, tuner recovery, dual-controller support, network libraries, HDMI recovery and the optional local catalogue.
 - Distinguish automatic display selection from manual 2160p and revoke direct recording updates if the stream layout becomes invalid.
 - Keep device configuration and local catalogue data outside the source preview.
+- Include regression checks for display selection, recording growth, relay routing and two-player Bluetooth linking. Isolate the artwork cleanup test from the host’s update state.
+- Verify the upgrade on one M616T with five network stream samples. See [test results and limitations](docs/preview.md).
 
 ## RC3 source preview updates
 

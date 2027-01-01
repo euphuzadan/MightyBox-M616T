@@ -1,10 +1,23 @@
 # MightyBox RC4 source preview
 
-**For code review only. Keep your current installation in place.** MightyBox is an independent fork of Freetvbox v1.0.16 for the Fetch Mighty M616T. RC4 has no supported installer or online update channel. The device version remains `1.0.16-mighty`, so record the Git commit with each test result.
+**For code review only. Keep your current installation in place.** MightyBox is an independent fork of Freetvbox v1.0.16 for the Fetch Mighty M616T. RC4 has no supported installer or online update channel. The device version is `1.0.16-mighty`, so record the Git commit with each test result.
 
 ## What was verified
 
-The 31 December 2026 trial used a private RC4 build with local additions on one M616T running firmware `1.0.2622`. It updated the daemon, web companion and startup script on an existing installation. The games runner, media helper and base firmware stayed in place. A clean build from this source still needs a full hardware trial.
+On 2 January 2027 we upgraded one M616T running factory firmware `1.0.2622` with a private RC4 build. The upgrade replaced the daemon, web companion, games runner and recorder. The startup scripts, media helper and factory firmware stayed in place. This repository excludes device settings, credentials and the private cheat catalogue.
+
+| Check | Result |
+| --- | --- |
+| Backup and reboot | The rollback archive passed checksum verification. After reboot, all four installed files matched the staged binaries. |
+| Live TV | Short streams from ABC, Seven, Nine, SBS and Ten returned HTTP 200 with no MPEG transport packet sync errors. |
+| Recordings and recovery | Channel mappings and scheduled recording times were unchanged. The optional tuner watchdog resumed monitoring. |
+| Games | Pairing data and saves retained their checksums. Audio and simulated two-player input checks passed. |
+
+The first web run passed 728 of 729 checks. One settings navigation test timed out. All 28 tests in that file passed on rerun. Targeted native and ARM reruns passed after fixes to playback validation, display selection, Bluetooth test linking and the artwork test’s temporary update marker. A fresh install, a hardware restore, HDMI playback of a growing recording and physical controller input remain unverified.
+
+## Earlier RC3 results
+
+The 31 December 2026 trial used a private RC3 build with local additions on one M616T running firmware `1.0.2622`. It updated the daemon, web companion and startup script on an existing installation. The games runner, media helper and base firmware stayed in place. A clean build from this source still needs a full hardware trial.
 
 | Check | Result and limits |
 | --- | --- |
@@ -59,7 +72,7 @@ Build the ARM games runner and media helper before building the daemon from the 
 
 ## Before sharing source
 
-- Start with a fresh upstream v1.0.15 base and only the reviewed source changes. Check the entire outgoing history and archive for private data, credentials, binaries and local catalogue content.
+- Start with a fresh upstream v1.0.16 base and only the reviewed source changes. Check the entire outgoing history and archive for private data, credentials, binaries and local catalogue content.
 - Verify attribution, the source offer, licences and dependency provenance. Confirm branch protection, private reporting and read-only automation on the intended destination before announcing it.
 
 ## Before distributing a device build

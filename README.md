@@ -13,7 +13,12 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 *The web companion with sample data. The TV uses a separate interface.*
 
-## Updates since RC4
+## What changed in RC4
+
+- **Freetvbox 1.0.16** adds guide retries for missed channels, separates regional channel scans and improves playback while recording. Games also gain Runner ropes and a colour fix when restoring a Mega Drive game.
+- **Display and playback** keep automatic resolution separate from manual 2160p. The player stops direct updates when the stream layout is no longer valid.
+
+## MightyBox features carried forward
 
 - **Tuner recovery** — The optional [SAT>IP watchdog](tools/tuner-recovery/README.md) can rediscover a missing four-tuner server after it comes back online. It checks for active viewing and upcoming recordings before acting. It requires a separately supervised secondary TVHeadend and is disabled unless you start it.
 - **Remote control** — Both the original Fetch OK code and the alternate infrared centre button select an item. Outgoing OK still uses the original code.
@@ -22,22 +27,22 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 See the [changelog](CHANGELOG.md) for diagnostic and test instructions.
 
-## What changed in RC4
+## Preview details
 
-- **On the TV and the web** — About identifies RC4 while the device version stays `1.0.16-mighty`. The web API descriptions, documentation and source offer use the same preview label.
+- **On the TV and the web** — About identifies RC4 and the device reports `1.0.16-mighty`. The web API descriptions, documentation and source offer use the same preview label.
 - **On the network** — The default DLNA name is `MightyBox` and the model is `MightyBox M616T`. A custom name takes precedence. Windows may also show MiniDLNA’s own manufacturer link and version.
 - **For contributors** — The desktop simulator keeps its logs and test credentials separate from Freetvbox. The installer package is marked private and excludes local payloads. The licence generator refuses unrelated files and includes the Vue and Figtree notices.
 
 ## What we tested
 
-On 31 December 2026 we upgraded an existing installation on one M616T running firmware `1.0.2622`. That **private test build** included local configuration and a private game catalogue. This repository excludes those additions. The source preview also includes subsequent simulator, packaging and TV wording changes.
+On 2 January 2027 we upgraded one M616T running factory firmware `1.0.2622` with a private RC4 build. The upgrade replaced the daemon, web companion, games runner and recorder. The startup scripts, media helper and factory firmware stayed in place. This repository excludes device settings, credentials and the private cheat catalogue.
 
-| Check | Result on the test box |
+| Check | Result |
 | --- | --- |
-| Reboot and discovery | The running programs matched the staged files. The new DLNA name and model appeared with the original device ID. |
-| TV and recordings | Local and relayed channels returned valid TV streams. The DVR kept its schedule. A recording completed without reported errors before the upgrade. |
-| Web and games | All 98 public web assets matched the tested build. The SMB library loaded. Pairing data and game saves retained their checksums. |
-| Recovery | Two backup copies verified. A restore on hardware remains untested. |
+| Backup and reboot | The rollback archive passed checksum verification. After reboot, all four installed files matched the staged binaries. |
+| Live TV | Short streams from ABC, Seven, Nine, SBS and Ten returned HTTP 200 with no MPEG transport packet sync errors. |
+| Recordings and recovery | Channel mappings and scheduled recording times were unchanged. The optional tuner watchdog resumed monitoring. |
+| Games | Pairing data and saves retained their checksums. Audio and simulated two-player input checks passed. |
 
 A fresh installation from this checkout, watching a recording grow over HDMI, reconnecting two physical controllers and loading a save in a game still need hardware tests. The [verification notes](docs/preview.md) separate the automated checks, skipped tests and remaining work.
 
@@ -49,7 +54,7 @@ If either number is still missing, the filename uses just the title and date, fo
 
 To run the 14 filename regression checks from the repository root, use `node recorder/test-recording-names.cjs` with a C11 compiler available as `cc`, or `node recorder/test-recording-names.cjs zig cc` with Zig.
 
-On firmware `1.0.2622`, MightyBox uses Freetvbox’s reopen fallback when a recording grows past its previous end. It remembers the last valid position if the decoder clock resets and respects Pause and Stop while waiting. You may notice a short pause. The hardware diagnostic identified this mode and six simulated playback scenarios passed.
+For growing recordings, RC4 can feed new data to the player. On firmware `1.0.2622`, a reopen fallback is available when feeding is unavailable. Reopening can cause a short pause. The device diagnostic confirmed the fallback, but continuous HDMI playback still needs a viewing test.
 
 The ARM daemon handles large directory offsets and rejects symbolic links in the save directory. Startup leaves existing recovery files in place. Keep the boot files, daemon, media helper and games runner together as a matched set.
 
