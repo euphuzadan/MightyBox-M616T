@@ -24,8 +24,10 @@ export const FILE_CONTENTS = 'It has settings, favourites and series recordings.
   'recordings.'
 export const LOCK_AGAIN = 'If you used a parental lock or Settings PIN, set it again on the TV.'
 
+export const hasOwnSettings = ({isInstalled, isSettled}) => Boolean(isInstalled && isSettled)
+
 export const firstSource = ({lastInstall, fetch, file, isInstalled, isLater, isSettled}) => {
-  if (isLater || (isInstalled && isSettled)) return 'fresh'
+  if (isLater || hasOwnSettings({isInstalled, isSettled})) return 'fresh'
   if (lastInstall?.hasSettings) return 'last-install'
   if (lastInstall && isInstalled) return 'fresh'
   if (hasFetchSettings({fetch})) return 'fetch'
@@ -83,7 +85,20 @@ export const isOlderFile = ({file, lastInstall}) =>
 export const isFileMissing = ({sources, source}) =>
   Boolean(sources) && source === 'file' && !sources.file
 
-export const nothingToBring = ({isUnread, isInstalled}) => {
+export const SOME_UNREAD = 'Some recordings or settings on the hard drive couldn’t be read. ' +
+  'They stay where they are.'
+
+export const FETCH_UNREAD = 'Some Fetch recordings or settings on the hard drive couldn’t be read. ' +
+  'Nothing was deleted. You can install now and try to bring them in later.'
+
+export const isFetchAllUnread = (sources) =>
+  Boolean(sources.isFetchUnread && !sources.isUnread && !hasSourceToOffer(sources))
+
+export const nothingLeft = ({isFetchUnread}) => isFetchUnread ? SOME_UNREAD
+  : 'There’s nothing left to bring in.'
+
+export const nothingToBring = ({isUnread, isFetchUnread, isInstalled}) => {
+  if (isFetchUnread && !isUnread) return FETCH_UNREAD
   if (isUnread) {
     return 'Your recordings and settings are safe on the hard drive, but the installer couldn’t ' +
       'read them just now. Go back and choose the box again to try once more. Or install now and ' +
@@ -102,14 +117,22 @@ export const answersFor = ({sources, source, ticks = {}}) => {
 export const onlyAgreed = (answers) =>
   Object.fromEntries(TICK_KEYS.map((key) => [key, answers[key] === true]))
 
+export const areSettingsBack = ({sources, unfinished}) => Boolean(sources?.isInstalled) && !sources.isLater &&
+  Boolean(unfinished?.settingsCame ?? sources.isSettled)
+
 export const choicesOfLastTime = ({sources, unfinished}) => {
   const answers = answersOf(unfinished?.answers)
   if (!answers) return {ticks: {}, source: null}
-  const {source, ...ticks} = answers
-  const isThere = hasSourceChoice(sources) && sourceRows(sources).some(({id}) => id === source) &&
-    !isFileMissing({sources, source})
+  const {source: given, ...ticks} = answers
+  const source = sameInstall({sources, source: given, installId: unfinished.installId})
+  if (areSettingsBack({sources, unfinished})) return {ticks, source: 'fresh'}
+  const isThere = hasSourceChoice(sources) &&
+    sourceRows(sources).some(({id}) => id === source) && !isFileMissing({sources, source})
   return {ticks, source: isThere ? source : null}
 }
+
+export const sameInstall = ({sources, source, installId}) => !installId || !isInstallKey(source) ? source
+  : installsIn(sources).find(({id}) => id === installId)?.key ?? null
 
 export const answersOf = (answers) => {
   const isGood = SOURCE_KEYS.includes(answers?.source) || EARLIER.test(answers?.source)
@@ -126,14 +149,14 @@ export const sourceNote = ({sources, source, ticks = {}}) =>
 
 const installNote = ({install, isInstalled}) => ({lines: install.isRest
   ? ['It will be added to the settings that are on the box.']
-  : [isInstalled ? 'They replace the settings, favourites and remote buttons that are on the box.'
-    : 'Your favourites and series recordings will be back on the TV.', LOCK_AGAIN]})
+  : [isInstalled && 'They replace the settings, favourites and remote buttons that are on the box.',
+    LOCK_AGAIN].filter(Boolean)})
 
 const SOURCE_NOTES = {
   file: ({file, lastInstall}) => {
     if (!file) return {lines: ['Choose your backup file first, then click Install.']}
     if (!isOlderFile({file, lastInstall})) {
-      return {lines: ['The favourites and series recordings in the file will be on the TV.', LOCK_AGAIN]}
+      return {lines: [LOCK_AGAIN]}
     }
     return {kind: 'warning', lines: [`Changes you made after ${file.savedOn} aren’t in ` +
       'this file.', LOCK_AGAIN]}

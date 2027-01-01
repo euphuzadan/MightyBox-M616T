@@ -55,6 +55,7 @@ struct pretend_truth {
   int tuners_held;
   int opens;
   int over;
+  int held;
   const char *fault;
 };
 
@@ -77,6 +78,9 @@ struct pretend_growth {
   int64_t stops_after_ms;
   int64_t closes_after_ms;
   int other_library;
+  int wrong_offset;
+  int radio;
+  int64_t holds_below_ms;
 };
 
 struct pretend_opening {
@@ -91,6 +95,14 @@ enum pretend_counter {
 };
 
 void pretend_stop_tile(int tile);
+#ifdef PRETEND_LIBRARY
+void pretend_codecs(int item, const char *video, const char *audio);
+void pretend_unknown_sums(void);
+void pretend_prefer_description(int on);
+int pretend_band_of(int item);
+uint32_t pretend_video_codec(int item);
+int pretend_way_runs(void);
+#endif
 void pretend_tile_counter(enum pretend_counter counter);
 void pretend_tile_starts_after(int64_t milliseconds);
 int pretend_bare_tile_changes(void);
@@ -102,6 +114,10 @@ void pretend_sound_stops(int stops);
 void pretend_video_data(int percent);
 struct pretend_steps pretend_steps_taken(void);
 void pretend_grow(struct pretend_growth growth);
+void pretend_start_video_late(int64_t late_ms);
+void pretend_read_ahead(void);
+void pretend_end_openings(int count);
+void pretend_unknown_library(int unknown);
 void pretend_look_slowly(int64_t look_ms);
 void pretend_open(struct pretend_opening opening);
 void pretend_say_opening(int64_t for_ms);

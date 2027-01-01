@@ -5,7 +5,7 @@ description: Answers to common questions about Freetvbox and the Fetch Mighty.
 
 # FAQ
 
-> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 ## Which Fetch boxes does it work on?
 
@@ -48,6 +48,12 @@ You need it for the install. After that, TV, the guide and recordings all come t
 ## Does it work without an aerial?
 
 Yes, for games, videos on USB and your own TV and radio streams. There are no TV channels, guide or recordings from TV until you connect an aerial and scan. See [No aerial](/install#no-aerial).
+
+## Can I use 4K?
+
+Freetvbox doesn't have a 4K setting, because it wouldn't make anything sharper. Free-to-air TV in Australia is HD at best, and the box's menus only go up to 1080p. It can send a 4K picture to your TV, but it would just be stretching the same 1080p picture to fit.
+
+Fetch used 4K for movies from its store and apps like Netflix, which aren't part of Freetvbox. If you have your own 4K videos, try the USB port on your TV for now.
 
 ## What happens to my Fetch recordings?
 

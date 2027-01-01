@@ -416,7 +416,7 @@ static void show_options(int row) {
     .rows = {"Show each photo for", "Order", "Repeat"},
     .values = {ui_slide_seconds_name(choices.seconds), ui_slide_order_name(choices.order),
       choices.repeats ? "On" : "Off"},
-    .count = OPTION_COUNT, .screen_centred = ui_slideshow_showing(),
+    .count = OPTION_COUNT,
   };
   ui_media_sheet_show(&sheet, row);
 }

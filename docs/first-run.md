@@ -5,7 +5,7 @@ description: Historical first-run setup for Freetvbox on the Fetch Mighty.
 
 # First-run setup
 
-> **Freetvbox reference only.** These steps follow an upstream Freetvbox installation. MightyBox RC3 is a [source preview](preview.md) with no supported installer. Leave your current software in place.
+> **Freetvbox reference only.** These steps follow an upstream Freetvbox installation. MightyBox RC4 is a [source preview](preview.md) with no supported installer. Leave your current software in place.
 
 Once the install finishes you can watch and record straight away. The TV shows **Freetvbox is ready** and stays there until you pick up the remote, or it asks you to set up your remote first.
 
@@ -14,6 +14,8 @@ Once the install finishes you can watch and record straight away. The TV shows *
 If the TV shows **Set up your remote**, press each button when its name comes up. On many remotes the volume buttons only work the TV, so if nothing happens when you press one, press OK to skip it.
 
 ![Set up your remote on the TV, with "Press Volume up" and OK to skip.](/screens/remote-setup.png)
+
+If the volume and mute buttons on the Fetch remote do nothing, the remote needs a [code for your brand of TV](/remotes#volume-buttons).
 
 ## Watch the welcome video
 

@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "input_shape.h"
+#include "remote.h"
 
 static int failures;
 
@@ -108,7 +109,69 @@ static void test_events_of_the_tv(void) {
   expect(!input_shape_of_tv(0, 0xc400) && !input_shape_of_tv(2, 0x2f), "a button is not of the TV");
 }
 
+struct input_event {
+  uint32_t kind;
+  uint32_t code;
+  uint32_t raw;
+};
+
+static int hotplugs_of(const struct input_event *events, int count) {
+  int hotplugs = 0;
+  for (int i = 0; i < count; i++) {
+    hotplugs += input_shape_tv_connected(events[i].kind, events[i].code, events[i].raw);
+  }
+  return hotplugs;
+}
+
+static void test_hotplug_only_when_connected(void) {
+  static const uint32_t codes[] = {0x2f, 0x31};
+  for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+    const struct input_event drop[] = {
+      {0x7f, 0x64, 0}, {0x100, codes[i], 0}, {0x7e, 0x64, 0}, {0x100, codes[i], 0x10000},
+    };
+    expect(hotplugs_of(drop, 2) == 0, "a removed cable is no hotplug");
+    expect(hotplugs_of(drop + 2, 2) == 1, "a connected cable is one hotplug");
+    expect(hotplugs_of(drop, 4) == 1, "a short drop is one hotplug, at its end");
+    expect(hotplugs_of(drop + 3, 1) == 1, "the connected status alone is a hotplug");
+    const struct input_event protected_link = {0x100, codes[i], 0x40000};
+    expect(!hotplugs_of(&protected_link, 1), "another status is no hotplug");
+  }
+  static const struct input_event others[] = {
+    {0x100, 0x37, 0}, {0x100, 1, 0}, {0x100, 0x2f, 0x3010000}, {0, 0x31, 0x10314664},
+  };
+  expect(hotplugs_of(others, 4) == 0, "other events are no hotplug");
+}
+
+static int buttons_during_set_up(const struct input_event *event) {
+  struct remote_signal signal;
+  while (remote_pop_signal(&signal)) {}
+  remote_learning_start();
+  if (!input_shape_no_button(event->kind, event->code)) {
+    remote_push_input(event->code, event->raw, event->kind == 2);
+  }
+  int buttons = 0;
+  while (remote_pop_signal(&signal)) buttons++;
+  remote_learning_cancel();
+  return buttons;
+}
+
+static void test_no_button_from_the_system(void) {
+  static const struct input_event system[] = {
+    {0x100, 0x31, 0x10000}, {0x100, 0x31, 0}, {0x100, 0x2f, 0x10000}, {0x100, 0x37, 0},
+    {0x100, 0, 0}, {0x100, 1, 0}, {0x100, 3, 0}, {0x7e, 0x64, 0}, {0x7f, 0x64, 0},
+  };
+  for (size_t i = 0; i < sizeof system / sizeof system[0]; i++) {
+    expect(!buttons_during_set_up(&system[i]), "an event of the system is no button in a set-up");
+  }
+  expect(buttons_during_set_up(&(struct input_event){0, 0xc400, 0x10c44664}) == 1 &&
+    buttons_during_set_up(&(struct input_event){2, 0x31, 0x10314664}) == 1 &&
+    buttons_during_set_up(&(struct input_event){0, 0x64, 0}) == 1,
+    "a press and a repeat are buttons in a set-up");
+}
+
 int main(void) {
+  test_hotplug_only_when_connected();
+  test_no_button_from_the_system();
   test_events_of_the_tv();
   expect(input_read_unprinted(NULL, &maker_prints) == 0 && maker_prints == -1,
     "a library without the function gives no button");

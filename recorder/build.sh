@@ -21,6 +21,7 @@ main() {
   fi
   cp $out/tvheadend $program
   chmod 755 $program
+  docker run --rm -v "$PWD":/v freetvbox-re sh /v/tools/check-box-program.sh "/v/$program"
   ls -l $program | awk '{print "SIZE", $5}'
 }
 

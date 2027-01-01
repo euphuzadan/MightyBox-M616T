@@ -145,7 +145,7 @@ static int trace(pid_t program, long cut_at) {
           return CUT;
         }
       }
-      if (read > 0 && call.number == SYS_sync) skip_call(pid);
+      if (read > 0 && call.number == SYS_sync && !fault) skip_call(pid);
     } else if (WSTOPSIG(status) != SIGTRAP && WSTOPSIG(status) != SIGSTOP) {
       signal_to_pass = WSTOPSIG(status);
     }

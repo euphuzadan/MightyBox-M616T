@@ -114,7 +114,8 @@ static void test_keys_go_out_again_after_a_full_queue(void) {
   empty_outbox();
   for (int i = 0; i < MANY_PRESSES; i++) tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
   empty_outbox();
-  expect(tv_cec_press_tv_key(TV_CEC_MUTE) == 0, test, "the key is taken");
+  expect(tv_cec_volume_answer(tv_cec_press_tv_key(TV_CEC_MUTE)) == TV_VOLUME_WAITING, test,
+    "the key is taken");
   expect(waiting_frames() == KEY_PAIR, test, "press and release wait");
 }
 

@@ -39,10 +39,11 @@ list=$work/sources.txt
   echo freetvbox-games/tennis_board.c freetvbox-games/golf_board.c freetvbox-games/golf_effects.c
   echo freetvbox-games/snake_board.c freetvbox-games/bricks_board.c freetvbox-games/board_field.c
   echo freetvbox-games/board_autopilot.c freetvboxd/watch_words.c freetvboxd/kids_menu.c
-  echo freetvboxd/settings_lock.c freetvboxd/kids_cards.c freetvboxd/kids_pictures.c
+  echo freetvboxd/settings_lock.c freetvboxd/kids_cards.c freetvboxd/kids_pictures.c freetvboxd/folder_reader.c
   echo freetvboxd/voice_actions.c freetvboxd/voice_intent.c freetvboxd/search_everywhere.c
   echo freetvboxd/spoken_guess.c freetvboxd/title_search.c freetvboxd/durable_file.c
-  echo freetvboxd/large_file.c
+  echo freetvboxd/large_file.c freetvboxd/key_presses.c freetvboxd/key_dedupe.c freetvboxd/infrared_hold.c
+  echo freetvboxd/remote.c freetvboxd/remote_buttons.c freetvboxd/bt_keymap.c
 } | tr ' ' '\n' > "$list"
 
 object_for() {

@@ -1,10 +1,10 @@
-# MightyBox RC3 source preview
+# MightyBox RC4 source preview
 
-**For code review only. Keep your current installation in place.** MightyBox is an independent fork of Freetvbox v1.0.15 for the Fetch Mighty M616T. RC3 has no supported installer or online update channel. The device version remains `1.0.15-mighty`, so record the Git commit with each test result.
+**For code review only. Keep your current installation in place.** MightyBox is an independent fork of Freetvbox v1.0.16 for the Fetch Mighty M616T. RC4 has no supported installer or online update channel. The device version remains `1.0.16-mighty`, so record the Git commit with each test result.
 
 ## What was verified
 
-The 31 December 2026 trial used a private RC3 build with local additions on one M616T running firmware `1.0.2622`. It updated the daemon, web companion and startup script on an existing installation. The games runner, media helper and base firmware stayed in place. A clean build from this source still needs a full hardware trial.
+The 31 December 2026 trial used a private RC4 build with local additions on one M616T running firmware `1.0.2622`. It updated the daemon, web companion and startup script on an existing installation. The games runner, media helper and base firmware stayed in place. A clean build from this source still needs a full hardware trial.
 
 | Check | Result and limits |
 | --- | --- |

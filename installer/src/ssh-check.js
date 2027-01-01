@@ -78,7 +78,7 @@ const FIRST_TRIES = 3
 const AFTER_REPAIR_TRIES = 2
 const BANNER_MS = 8000
 const REFUSED_LEVELS = {'client-authentication': STAGES.key, handshake: 'handshake'}
-const STATE_WORDS = /^(LISTENS|PROCESS|FILE|BANNER|HOST_SHELL|KEYS|RULE|LOG|SSH|Not read:)( |$)/
+const STATE_WORDS = /^(LISTENS|PROCESS|FILE|BANNER|HOST_SHELL|KEYS|LOG|SSH|Not read:)( |$)/
 const START_SCRIPT = `${DATA_DIR}/start-alpine.sh`
 const SCRIPT_MS = 90000
 

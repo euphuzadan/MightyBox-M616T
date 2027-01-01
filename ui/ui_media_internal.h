@@ -31,7 +31,6 @@ struct ui_media_sheet {
   const char *rows[UI_MEDIA_SHEET_ROWS];
   const char *values[UI_MEDIA_SHEET_ROWS];
   int count;
-  int screen_centred;
 };
 
 struct ui_slideshow_source {
@@ -70,6 +69,7 @@ void ui_media_place_lost(const char *what);
 const struct ui_media_now *ui_media_now(void);
 void ui_media_lock_key(char *out, size_t size);
 void ui_media_cancel_waiting_start(void);
+void ui_media_close_sheet(void);
 void ui_media_begin(int allowed);
 int ui_media_change_track(int step);
 void ui_media_stopped(void);

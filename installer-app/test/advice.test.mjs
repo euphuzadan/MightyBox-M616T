@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {guiAdvice, describeFailure, markExact, nameButton} from '../src/advice.js'
 import {StepError, withAdvice} from '../../installer/src/ui.js'
+import {backInServiceMode} from '../../installer/src/back-in-service-mode.js'
 import {CLEAR_FETCH_ADVICE, fullDriveAdvice, notBackAdvice} from '../../installer/src/install.js'
 import {bootstrapAlpine, requireInternet} from '../../installer/src/alpine.js'
 import {PROBLEMS} from '../../installer/src/drive-words.js'
-import {STOPPED_PART_WAY} from '../../installer/src/back-to-fetch.js'
-import {unusualStart} from '../../installer/src/fetch-return.js'
+import {STOPPED_PART_WAY, driveNeeded, filesStay, unusualStart} from '../../installer/src/fetch-return.js'
 import {coreSourcesInApp} from './core-sources.mjs'
 
 const COMMAND = /freetvbox (install|find|doctor|fingerprint|uninstall|reset-pin|start-fetch)\b/
@@ -41,8 +41,11 @@ const joinChain = (chain) => [...chain.matchAll(new RegExp(LITERAL, 'g'))]
 test('advice names a button that is on its page', () => {
   const lost = 'Check the address. Then click Search again.'
   assert.equal(nameButton({text: lost, buttons: ['Continue', 'Search again']}), lost)
-  assert.equal(nameButton({text: lost, buttons: ['Finish the install']}),
-    'Check the address. Then click Finish the install.')
+  const onPage = ['Finish the install', 'Back']
+  assert.equal(nameButton({text: lost, buttons: onPage}), 'Check the address. Then click Back and search again.')
+  assert.equal(nameButton({text: 'Click Find the box again.', buttons: onPage}), 'Click Back and search again.')
+  assert.equal(nameButton({text: 'Click Find the box again.', buttons: ['Continue', 'Search again']}), 'Click Search again.')
+  assert.equal(nameButton({text: 'Click Try again.', buttons: onPage}), 'Click Finish the install.')
   assert.equal(nameButton({text: lost, buttons: ['Try again', 'Find the box again', 'Quit']}),
     'Check the address. Then click Find the box again.')
   assert.equal(nameButton({text: 'Click Try again for a new code.', buttons: ['Next']}),
@@ -118,6 +121,29 @@ test('the PhoenixDVR advice has its own words in the app', () => {
     /^If PhoenixDVR starts, take its USB stick out of the box\. Switch the box off and on at the wall\./)
   for (const text of [fullDriveAdvice({phoenix}), fullDriveAdvice(), notBackAdvice({phoenix}),
     notBackAdvice()]) assert.equal(hasCliWording(guiAdvice(text)), false, text)
+  assert.equal(guiAdvice(notBackAdvice({isKept: true})), 'Switch the box off and on at the wall. When the TV shows ' +
+    'Freetvbox, click Try again.')
+})
+
+test('the stops of a box that skips its memory setting have no command line words in the app', async () => {
+  const back = guiAdvice(backInServiceMode().advice)
+  assert.match(back, /^Click Find the box again\. If it stops here again, click “Copy the details for a bug report”/)
+  for (const text of [back, guiAdvice(filesStay().advice)]) assert.equal(hasCliWording(text), false, text)
+})
+
+test('a drive that is needed for the way back leads to a restart, a new search, then help', () => {
+  const fromCheck = driveNeeded({tryAgain: 'Wait until the TV shows Service Mode, then run install again.'})
+  for (const [error, search] of [[driveNeeded(), 'click Back and search again.'], [fromCheck, 'then click Search again.']]) {
+    const text = guiAdvice(error.advice)
+    assert.ok(text.includes(search), text)
+    assert.match(text, /If you see this again, the hard drive may be failing\. To get help, click “Copy the details/)
+    assert.equal(hasCliWording(text), false, text)
+  }
+})
+
+test('the PhoenixDVR stop leads in the app to the page with the way to Fetch', () => {
+  assert.equal(guiAdvice('To go back to the Fetch software, leave the stick out and run "freetvbox start-fetch 192.0.2.40".'),
+    'To go back to the Fetch software, leave the stick out, then search for the box again and choose it.')
 })
 
 test('bug report advice points at the copy button', () => {

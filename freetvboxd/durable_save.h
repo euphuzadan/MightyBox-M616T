@@ -9,6 +9,7 @@
 typedef void (*durable_save_fill)(FILE *file);
 
 void durable_save_later(const char *path, durable_save_fill fill, int delay_ms);
+void durable_save_refuse(void);
 void durable_save_soon(void);
 void durable_save_flush(void);
 

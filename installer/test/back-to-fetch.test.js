@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {TelnetError} from '../src/telnet.js'
 import {goBackToFetch, NOT_CONFIRMED} from '../src/back-to-fetch.js'
-import {canGoBackToFetch, returnStateCommand} from '../src/fetch-return.js'
+import {canGoBackToFetch, offersWayBack, returnStateCommand} from '../src/fetch-return.js'
 
 const MAC = '02:00:00:00:00:40'
 const STOCK = 'vmalloc=380m bmem=768m@1279m bmem=970m@2099m'
@@ -28,19 +28,20 @@ const pretendRoot = ({cmdline, files, isMounted}) => {
 
 const pretendBox = ({runlevel = '4', memconfig = STOCK, installed = false, second = runlevel,
   isWriteLost = false, isMemconfigHit = false, hits = null, dropAt = null, folders = [], legacy = 'current', files = {}, isMounted = true,
-  cmdline = `rw runlevel=4 ${STOCK}\n`} = {}) => {
+  extra = {}, signs = '', cmdline = `rw runlevel=4 ${STOCK}\n`} = {}) => {
   const root = pretendRoot({cmdline, files, isMounted})
   folders.forEach((folder) => fs.mkdirSync(path.join(root, folder), {recursive: true}))
   const memory = memconfig === null ? {} : {MEMCONFIG: memconfig}
-  const copies = [{RUNLEVEL: runlevel, ...memory}, {RUNLEVEL: second, ...memory}]
+  const copies = [{RUNLEVEL: runlevel, ...memory, ...extra}, {RUNLEVEL: second, ...memory, ...extra}]
   const state = {copies, writes: [], restarts: 0, closed: 0}
   const run = async (command) => {
     if (command === returnStateCommand()) {
       const {status, stdout} = spawnSync('sh', ['-c', returnStateCommand({root})], {encoding: 'utf8'})
       return {code: status, output: stdout}
     }
+    if (command.startsWith('while read -r device')) return {code: 0, output: signs}
     if (command.includes('/sys/class/net/eth0/address')) {
-      return {code: 0, output: [MAC, '1.0.1832', 'runlevel=4', '4', 'x', '1',
+      return {code: 0, output: [MAC, '1.0.1832', cmdline.trim(), '4', 'x', '1',
         installed ? 'installed' : 'absent', legacy, 'current', '192.0.2.40'].join('\n@@\n')}
     }
     const [, copy] = /^strings \/dev\/mmcblk0p([12]) /.exec(command) ?? []
@@ -64,8 +65,9 @@ const pretendBox = ({runlevel = '4', memconfig = STOCK, installed = false, secon
     return {code: 0, output: ''}
   }
   const shell = {run, close: () => { state.closed += 1 }}
-  const found = {installed, legacyHome: legacy === 'legacy', legacyData: false}
-  return {state, connect: async () => shell, isOffered: () => canGoBackToFetch({shell, found})}
+  const found = {installed, cmdline: cmdline.trim(), legacyHome: legacy === 'legacy', legacyData: false}
+  return {state, connect: async () => shell, isOffered: () => canGoBackToFetch({shell, found}),
+    isOnConfirm: () => offersWayBack({shell, found: {...found, environment: copies[0]}})}
 }
 
 const DOCTOR = /If you see this again, run "freetvbox doctor <address>" and add its output to a bug report\.$/
@@ -118,6 +120,36 @@ test('a box that never had a memory setting gets the same one setting', async ()
   await goBack(box)
   assert.deepEqual([box.state.writes, box.state.restarts], [[['RUNLEVEL', '1']], 1])
   assert.deepEqual(box.state.copies, [{RUNLEVEL: '1'}, {RUNLEVEL: '1'}])
+})
+
+test('the Confirm page has no way back for a box whose memory setting went after the start', async () => {
+  assert.equal(await pretendBox().isOnConfirm(), true)
+  assert.equal(await pretendBox({memconfig: null}).isOnConfirm(), false)
+})
+
+test('files of an earlier install on a drive that is not mounted: nothing is written, and the advice says what to do', async () => {
+  const box = pretendBox({...WITH_FILES, cmdline: OLDER.cmdline, memconfig: HOOKED, isMounted: false})
+  for (const _time of ['first', 'second']) {
+    await assert.rejects(goBack(box), ({message, advice}) => /can't read the hard drive/.test(message) &&
+      /If the TV then shows the Service Mode screen, try again\. If you see this again, the hard drive may be failing/.test(advice))
+  }
+  assert.deepEqual([box.state.writes, box.state.restarts], [[], 0])
+})
+
+test('the command that the PhoenixDVR stop names sets the box to start Fetch', async () => {
+  const {state, connect} = pretendBox({cmdline: OLDER.cmdline, extra: {STARTUP: 'usbdisk0:phoenix/start'}})
+  await goBackToFetch({host: 'h', mac: MAC, connect})
+  assert.deepEqual([state.writes, state.restarts], [[['RUNLEVEL', '1']], 1])
+  assert.deepEqual(state.copies[0], {RUNLEVEL: '1', MEMCONFIG: STOCK, STARTUP: 'usbdisk0:phoenix/start'})
+})
+
+test('the button of the app changes nothing while the PhoenixDVR stick is in the box', async () => {
+  for (const options of [{}, WITH_FILES, {cmdline: OLDER.cmdline, extra: {STARTUP: 'usbdisk0:phoenix/start'}}]) {
+    const {state, connect} = pretendBox({...options, signs: 'PHOENIX_STICK'})
+    await assert.rejects(goBackToFetch({host: 'h', mac: MAC, connect}), ({message, advice}) =>
+      message === 'The PhoenixDVR USB stick is in the box.' && /^Nothing was changed\. Take the stick out/.test(advice))
+    assert.deepEqual([state.writes, state.restarts, state.closed], [[], 0, 1])
+  }
 })
 
 test('a box with unusual start-up settings gets a way to ask for help', async () => {

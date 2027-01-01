@@ -1,9 +1,9 @@
-# MightyBox RC3
+# MightyBox RC4
 
-MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games console. It adds Bluetooth gamepad support for a second player, network game libraries and optional tuner sharing to [James Furey’s Freetvbox v1.0.15](https://github.com/furey/freetvbox/releases/tag/v1.0.15).
+MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games console. It adds Bluetooth gamepad support for a second player, network game libraries and optional tuner sharing to [James Furey’s Freetvbox v1.0.16](https://github.com/furey/freetvbox/releases/tag/v1.0.16).
 
 > [!IMPORTANT]
-> **Source preview for code review. Keep your current installation in place.** RC3 has no supported installer, firmware download or online updates. The CLI accepts help and version requests only. The [desktop app](installer/README.md) runs in simulation mode. The [original Freetvbox instructions](README-upstream.md) can change a real box and do not install MightyBox.
+> **Source preview for code review. Keep your current installation in place.** RC4 has no supported installer, firmware download or online updates. The CLI accepts help and version requests only. The [desktop app](installer/README.md) runs in simulation mode. The [original Freetvbox instructions](README-upstream.md) can change a real box and do not install MightyBox.
 
 [Review checklist](docs/preview.md) · [Build notes](docs/building.md) · [Security](SECURITY.md) · [Fork and recovery notes](docs/forks.md)
 
@@ -13,7 +13,7 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 *The web companion with sample data. The TV uses a separate interface.*
 
-## Updates since RC3
+## Updates since RC4
 
 - **Tuner recovery** — The optional [SAT>IP watchdog](tools/tuner-recovery/README.md) can rediscover a missing four-tuner server after it comes back online. It checks for active viewing and upcoming recordings before acting. It requires a separately supervised secondary TVHeadend and is disabled unless you start it.
 - **Remote control** — Both the original Fetch OK code and the alternate infrared centre button select an item. Outgoing OK still uses the original code.
@@ -22,9 +22,9 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 See the [changelog](CHANGELOG.md) for diagnostic and test instructions.
 
-## What changed in RC3
+## What changed in RC4
 
-- **On the TV and the web** — About identifies RC3 while the device version stays `1.0.15-mighty`. The web API descriptions, documentation and source offer use the same preview label.
+- **On the TV and the web** — About identifies RC4 while the device version stays `1.0.16-mighty`. The web API descriptions, documentation and source offer use the same preview label.
 - **On the network** — The default DLNA name is `MightyBox` and the model is `MightyBox M616T`. A custom name takes precedence. Windows may also show MiniDLNA’s own manufacturer link and version.
 - **For contributors** — The desktop simulator keeps its logs and test credentials separate from Freetvbox. The installer package is marked private and excludes local payloads. The licence generator refuses unrelated files and includes the Vue and Figtree notices.
 

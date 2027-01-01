@@ -47,6 +47,7 @@
 #define RUNNER_PORTAL_LESSON 3000
 #define RUNNER_LESSON_REACH 1000
 #define RUNNER_PAIR_MS 10000
+#define RUNNER_ROPES_MS 20000
 #define RUNNER_FUZZ_METRES 4000
 #define RUNNER_FUZZ_ONE_IN 6
 #define RUNNER_FLYER_STILL 0.3f
@@ -1868,7 +1869,7 @@ static void open_course(struct runner_game *game) {
   game->course_end = 1e6f;
   game->clear_from = 1e6f;
   memset(game->pickups, 0, sizeof game->pickups);
-  memset(&game->rope, 0, sizeof game->rope);
+  memset(game->ropes, 0, sizeof game->ropes);
 }
 
 static void add_runner_cue(struct runner_game *game, float opens, float seconds, float level) {
@@ -2339,7 +2340,9 @@ static unsigned steer_runner(struct runner_game *game, struct runner_steer *stee
   if (player != RUNNER_EAGER) return events;
   if (runner_extra_due(game)) events |= runner_press(game);
   const float let_go = 0.5f + 0.01f * (float)(seed * 7 % 35);
-  if (game->rope.held && game->rope.phase >= let_go) events |= runner_press(game);
+  const struct runner_rope *held = runner_rope_held(game);
+  const int free = held && !runner_rope_swings_on(held);
+  if (free && held->phase >= let_go) events |= runner_press(game);
   steer->sprung_ms = game->sprung ? steer->sprung_ms + FRAME_MS : 0;
   if (steer->sprung_ms == 100 + (int)(seed % 30) * 20) events |= runner_press(game);
   return events;
@@ -2506,6 +2509,10 @@ static int runner_window_ms(const struct runner_game *game, int limit) {
 static int runner_climbs_after(struct runner_game game, int delay_ms) {
   game.shields = 0;
   for (int spent = 0; spent < delay_ms; spent += FRAME_MS) runner_advance(&game, FRAME_MS);
+  if (runner_rope_held(&game)) {
+    runner_press(&game);
+    return (run_until(&game, RUNNER_CATCH | RUNNER_LAND | RUNNER_LOSS, 1500) & RUNNER_CATCH) != 0;
+  }
   if (!(runner_press(&game) & RUNNER_AIR_JUMP)) return 0;
   const unsigned events = run_until(&game, RUNNER_LAND | RUNNER_LOSS, 3000);
   return (events & RUNNER_LAND) && !(events & RUNNER_LOSS) && game.height >= RUNNER_LEDGE_HIGH;
@@ -2983,13 +2990,15 @@ static void check_runner_let_go(int index, void *results) {
   found[0] = 0;
   found[1] = 1;
   while (game.metres < RUNNER_COURSE_METRES && !game.over) {
-    if (game.rope.held && game.rope.phase < RUNNER_ROPE_HOLD + 0.01f) {
+    const struct runner_rope *held = runner_rope_held(&game);
+    if (held && held->phase < RUNNER_ROPE_HOLD + 0.01f) {
       found[0]++;
       for (float let_go = RUNNER_ROPE_HOLD; let_go < RUNNER_ROPE_LET_GO; let_go += 0.05f) {
         struct runner_game copy = game;
-        while (copy.rope.held && copy.rope.phase < let_go) runner_advance(&copy, RUNNER_STEP_MS);
+        const struct runner_rope *rope = &copy.ropes[held - game.ropes];
+        while (rope->held && rope->phase < let_go) runner_advance(&copy, RUNNER_STEP_MS);
         runner_press(&copy);
-        const unsigned events = run_until(&copy, RUNNER_LAND | RUNNER_LIFE_LOST, 3000);
+        const unsigned events = run_until(&copy, RUNNER_LAND | RUNNER_LIFE_LOST, RUNNER_ROPES_MS);
         found[1] = found[1] && (events & RUNNER_LAND) && !(events & RUNNER_LIFE_LOST);
       }
     }
@@ -3070,15 +3079,14 @@ static void test_runner_rope(void) {
   const float speed = runner_speed(&game);
   add_runner_hazard(&game, (struct runner_hazard){RUNNER_X + 120, 500, RUNNER_CHASM, 0, 0});
   const float meets = RUNNER_X + RUNNER_SIZE / 2 + 0.45f * speed;
-  game.rope = (struct runner_rope){meets + RUNNER_ROPE_LENGTH * sinf(RUNNER_ROPE_SWING),
-    -RUNNER_ROPE_SWING, meets, 0, 1, 0, 0};
+  game.ropes[0] = runner_rope_hung(meets, RUNNER_ROPE);
   runner_press(&game);
   unsigned events = run_until(&game, RUNNER_CATCH, 1500);
-  expect(events & RUNNER_CATCH && game.rope.held, "a jump into the rope end catches it");
-  expect(runner_press(&game) == 0 && game.rope.held, "OK does nothing before the lowest point");
+  expect(events & RUNNER_CATCH && game.ropes[0].held, "a jump into the rope end catches it");
+  expect(runner_press(&game) == 0 && game.ropes[0].held, "OK does nothing before the lowest point");
   events = run_until(&game, RUNNER_LET_GO, 3000);
-  expect(events & RUNNER_LET_GO && !game.rope.held &&
-    fabsf(game.rope.phase - RUNNER_ROPE_LET_GO) < 0.05f,
+  expect(events & RUNNER_LET_GO && !game.ropes[0].held &&
+    fabsf(game.ropes[0].phase - RUNNER_ROPE_LET_GO) < 0.05f,
     "the runner lets go by itself at 85% of the swing");
   events = run_until(&game, RUNNER_LAND | RUNNER_LIFE_LOST, 3000);
   expect(events & RUNNER_LAND && !(events & RUNNER_LIFE_LOST),

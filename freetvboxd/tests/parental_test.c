@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "parental.h"
 #include "ui_parental_rules.h"
@@ -32,6 +33,7 @@ static void test_store_hours(void);
 static void test_store_defaults(void);
 static void test_store_round_trip(void);
 static void test_store_rejects_bad_input(void);
+static void test_store_unread(void);
 static void test_store_describe(void);
 static void write_file(const char *text);
 
@@ -57,6 +59,7 @@ int main(void) {
   test_store_defaults();
   test_store_round_trip();
   test_store_rejects_bad_input();
+  test_store_unread();
   test_store_describe();
   unlink(parental_file);
   if (failures) {
@@ -135,7 +138,7 @@ static void test_limits(void) {
 }
 
 static void test_ma15_limit(void) {
-  const struct ui_parental parental = {1, UI_LIMIT_MA15, 0, 0, {0}, 0};
+  const struct ui_parental parental = {1, UI_LIMIT_MA15, 0, 0, {0}, 0, 0};
   const struct ui_watch_subject ma15 = {0, ui_rating_from_age(15), 0};
   const struct ui_watch_subject av15 = {0, ui_rating_from_age(16), 0};
   const struct ui_watch_subject r18 = {0, ui_rating_from_age(18), 0};
@@ -146,7 +149,7 @@ static void test_ma15_limit(void) {
 }
 
 static void test_own_streams(void) {
-  struct ui_parental parental = {1, UI_LIMIT_NONE, 0, 1, {0}, 0};
+  struct ui_parental parental = {1, UI_LIMIT_NONE, 0, 1, {0}, 0, 0};
   expect(ui_parental_stream_reason_at(&parental, 0, 0, 720) == UI_LOCK_UNRATED, "streams",
     "a TV stream locks while parental controls are on, with no-rating programmes allowed");
   expect(ui_parental_stream_reason_at(&parental, 0, 1, 720) == UI_LOCK_NONE, "streams",
@@ -175,7 +178,7 @@ static void test_own_streams(void) {
 }
 
 static void test_reasons(void) {
-  struct ui_parental parental = {1, UI_LIMIT_PG, 0, 0, {0}, 0};
+  struct ui_parental parental = {1, UI_LIMIT_PG, 0, 0, {0}, 0, 0};
   const struct ui_watch_subject c = {0, UI_RATING_C, 0};
   const struct ui_watch_subject pg = {0, UI_RATING_PG, 0};
   const struct ui_watch_subject m = {0, UI_RATING_M, 0};
@@ -202,10 +205,10 @@ static void test_reasons(void) {
   parental.pin_set = 0;
   expect(ui_parental_reason(&parental, m) == UI_LOCK_NONE, "reasons", "no PIN, no lock");
   expect(!ui_parental_active(&parental), "reasons", "no PIN is not active");
-  const struct ui_parental nothing = {1, UI_LIMIT_NONE, 0, 0, {0}, 0};
+  const struct ui_parental nothing = {1, UI_LIMIT_NONE, 0, 0, {0}, 0, 0};
   expect(!ui_parental_active(&nothing), "reasons", "a PIN alone is not active");
   expect(ui_parental_reason(&nothing, r18) == UI_LOCK_NONE, "reasons", "no limit plays R18+");
-  const struct ui_parental blocks_only = {1, UI_LIMIT_NONE, 0, 2, {0}, 0};
+  const struct ui_parental blocks_only = {1, UI_LIMIT_NONE, 0, 2, {0}, 0, 0};
   expect(ui_parental_active(&blocks_only), "reasons", "blocked channels alone are active");
   expect(ui_parental_reason(&blocks_only, blocked_g) == UI_LOCK_CHANNEL, "reasons",
     "blocked channel with no limit");
@@ -267,7 +270,7 @@ static void test_hours(void) {
   expect(ui_pin_needed_at(&day, 360), "hours", "6:00am needs the PIN");
   expect(ui_pin_needed_at(&day, 1229), "hours", "8:29pm needs the PIN");
   expect(!ui_pin_needed_at(&day, 1230), "hours", "8:30pm plays");
-  const struct ui_parental parental = {1, UI_LIMIT_PG, 0, 1, day, 0};
+  const struct ui_parental parental = {1, UI_LIMIT_PG, 0, 1, day, 0, 0};
   const struct ui_watch_subject blocked = {1, UI_RATING_G, 0};
   expect(ui_parental_reason_at(&parental, blocked, 720) == UI_LOCK_CHANNEL, "hours",
     "a blocked channel locks at noon");
@@ -380,6 +383,48 @@ static void test_store_rejects_bad_input(void) {
   expect(parental_set_channel_blocked("../etc", 1) != 0, "bad", "a bad uuid is refused");
   expect(parental_set_channel_blocked(NULL, 1) != 0, "bad", "a missing uuid is refused");
   expect(!parental_channel_blocked(NULL), "bad", "a missing uuid is not blocked");
+}
+
+static void test_store_unread(void) {
+  unlink(parental_file);
+  parental_load(parental_file);
+  expect(!parental_read_again(), "unread", "no file is fine");
+  mkdir(parental_file, 0755);
+  parental_load(parental_file);
+  expect(parental_read_again(), "unread", "a file that gives no data is reported");
+  struct ui_parental closed;
+  parental_describe(1, &closed);
+  const struct ui_watch_subject cartoon = {0, UI_RATING_G, 0};
+  const struct ui_watch_subject station = {0, UI_RATING_NONE, 1};
+  expect(ui_parental_reason(&closed, cartoon) == UI_LOCK_CHANNEL &&
+    ui_parental_reason(&closed, station) == UI_LOCK_CHANNEL &&
+    ui_parental_stream_reason_at(&closed, 0, 1, 720) == UI_LOCK_CHANNEL &&
+    ui_parental_reason_at(&closed, cartoon, 720) == UI_LOCK_CHANNEL, "unread",
+    "everything asks for the PIN at each hour");
+  parental_describe(0, &closed);
+  expect(ui_parental_reason(&closed, cartoon) == UI_LOCK_NONE, "unread", "with no PIN nothing does");
+  expect(parental_any_set() && parental_limit() == UI_LIMIT_G && !parental_hours().limited, "unread",
+    "the settings show closed values");
+  const struct ui_pin_hours evening = {1, 1260, 420};
+  expect(parental_set_limit(UI_LIMIT_M) && parental_set_unrated_needs_pin(0) &&
+    parental_set_hours(&evening) && parental_set_unlock_minutes(30) &&
+    parental_set_channel_blocked(CHANNEL_B, 1), "unread", "each change is refused");
+  expect(parental_limit() == UI_LIMIT_G && !parental_channel_blocked(CHANNEL_B), "unread",
+    "and changes nothing");
+  rmdir(parental_file);
+  write_file("limit=2\nblocked=" CHANNEL_A "\n");
+  expect(!parental_set_unlock_minutes(30) && parental_limit() == UI_LIMIT_PG &&
+    parental_channel_blocked(CHANNEL_A), "unread", "a change reads the file first and keeps it");
+  parental_load(parental_file);
+  expect(parental_limit() == UI_LIMIT_PG && parental_channel_blocked(CHANNEL_A) &&
+    parental_unlock_minutes() == 30, "unread", "the file has the old limits and the change");
+  parental_describe(1, &closed);
+  expect(ui_parental_reason(&closed, cartoon) == UI_LOCK_NONE, "unread", "and G plays again");
+  expect(!parental_read_again() && parental_channel_blocked(CHANNEL_A), "unread",
+    "and read again later");
+  write_file("blocked=" CHANNEL_B "\n");
+  expect(!parental_read_again() && !parental_channel_blocked(CHANNEL_B), "unread",
+    "a file that was read is left alone");
 }
 
 static void test_store_describe(void) {

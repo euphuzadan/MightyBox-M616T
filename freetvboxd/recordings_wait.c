@@ -1,9 +1,9 @@
 #include <ctype.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "folder_reader.h"
 #include "recordings_wait.h"
 
 #define PATH_LIMIT 300
@@ -20,25 +20,25 @@ int recordings_wait(const struct recordings_wait_places *places) {
 
 static int fetch_waits(const struct recordings_wait_places *places) {
   if (!access(places->fetch_done, F_OK)) return 0;
-  DIR *folder = opendir(places->fetch);
+  struct folder_reader *folder = folder_open(places->fetch);
   if (!folder) return 0;
   int found = 0;
-  for (struct dirent *entry; !found && (entry = readdir(folder));) {
-    const char *ending = strrchr(entry->d_name, '.');
+  for (struct folder_entry entry; !found && folder_next(folder, &entry) > 0;) {
+    const char *ending = strrchr(entry.name, '.');
     found = ending && !strcmp(ending, FETCH_ENDING);
   }
-  closedir(folder);
+  folder_close(folder);
   return found;
 }
 
 static int kept_waits(const struct recordings_wait_places *places) {
-  DIR *folder = opendir(places->kept);
+  struct folder_reader *folder = folder_open(places->kept);
   if (!folder) return 0;
   int found = 0;
-  for (struct dirent *entry; !found && (entry = readdir(folder));) {
-    found = only_digits(entry->d_name) && !was_restored(places->restored, entry->d_name);
+  for (struct folder_entry entry; !found && folder_next(folder, &entry) > 0;) {
+    found = only_digits(entry.name) && !was_restored(places->restored, entry.name);
   }
-  closedir(folder);
+  folder_close(folder);
   return found;
 }
 

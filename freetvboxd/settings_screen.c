@@ -70,6 +70,7 @@ static unsigned bluetooth_shown_generation;
 static unsigned game_pad_shown_generation;
 static unsigned app_login_shown_generation = (unsigned)-1;
 static unsigned lock_shown_generation;
+static unsigned parental_shown_generation;
 static int lock_shown;
 
 static void scan_wifi(void);
@@ -406,7 +407,8 @@ static void fill_locked_values(int *values) {
   values[SETTING_DLNA_SHARING] = recording_sharing_on();
   values[SETTING_APP_LOGIN] = app_login_on();
   values[SETTING_RESOLUTION] = settings_resolution();
-  values[SETTING_PICTURE_RATE] = settings_picture_rate() == UI_PICTURE_RATE_60 ? 60 : 50;
+  values[SETTING_RESOLUTION_NOW] = display_output_shown();
+  values[SETTING_PICTURE_RATE] = display_output_shown_hertz();
   values[SETTING_INTRO_HOLD_MS] = settings_intro_hold_ms();
   values[SETTING_RECORDINGS_SORT] = settings_recordings_sort();
   values[SETTING_GAMES_SORT] = settings_games_sort();
@@ -1185,7 +1187,9 @@ static enum ui_pin_answer check_settings_pin(const char *pin, int *wait_seconds)
     wait_seconds);
   if (answer == SETTINGS_LOCK_WRONG) printf("FREETVBOXD SETTINGS_LOCK WRONG_PIN\n");
   if (answer == SETTINGS_LOCK_WAIT) return UI_PIN_WAIT;
-  return answer == SETTINGS_LOCK_WRONG ? UI_PIN_WRONG : UI_PIN_RIGHT;
+  if (answer == SETTINGS_LOCK_WRONG) return UI_PIN_WRONG;
+  parental_read_again();
+  return UI_PIN_RIGHT;
 }
 
 static int settings_pin_wait(void) {
@@ -1208,7 +1212,10 @@ static int clear_settings_pin(void) {
 
 static void apply_settings_lock(void) {
   const unsigned generation = settings_lock_generation();
-  if (lock_shown && generation == lock_shown_generation) return;
+  const unsigned parental = parental_generation();
+  const int same = generation == lock_shown_generation && parental == parental_shown_generation;
+  if (lock_shown && same) return;
+  parental_shown_generation = parental;
   lock_shown = 1;
   lock_shown_generation = generation;
   struct settings_lock_state state;

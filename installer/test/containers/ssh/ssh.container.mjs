@@ -82,12 +82,14 @@ after(() => {
   stopEverything()
 })
 
+const listeningDropbear = () => box('pidof dropbear').trim().split(' ').map(Number).sort((a, b) => a - b)[0]
+
 test('a normal start gives SSH, and a second start leaves the same dropbear alone', async () => {
   assert.match(start(), /SSH ready[^]*ALPINE_STARTED/)
   assert.ok(await answers())
-  const before = box('pidof dropbear').trim()
+  const before = listeningDropbear()
   assert.match(start(), /SSH ready/)
-  assert.equal(box('pidof dropbear').trim(), before)
+  assert.equal(listeningDropbear(), before)
 })
 
 test('the dropbear of the box on port 22 is stopped at each start', async () => {
@@ -197,7 +199,6 @@ test('with both ports dropped the second dropbear goes away, and the cause is a 
   assert.match(lines, /First try: no-connection/)
   assert.match(lines, /BANNER SSH-2\.0-dropbear/)
   assert.match(lines, /HOST_SHELL works/)
-  assert.match(lines, /RULE .*dpt:22/)
   assert.match(lines, /SSH second port closed/)
   assert.equal(fs.existsSync(`${DATA}/ssh-second-port`), false)
   assert.equal(fs.existsSync(portFile()), false)

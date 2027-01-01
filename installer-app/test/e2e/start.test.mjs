@@ -12,6 +12,7 @@ const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const WAIT_MS = 30000
 const CLOSE = '2'
 const GPU_STOPS = 14
+const NO_GPU = ['--gpu-launcher=/usr/bin/false', ...(process.platform === 'linux' ? ['--no-zygote'] : [])]
 const HAS_DRAWN = /The window has drawn with graphics step \d/
 const HAS_GIVEN_UP = /Dialog answer: Close/
 
@@ -100,7 +101,7 @@ for (const [fault, reason] of [['blank', /did not draw in time/], ['one-colour',
 test('with no working GPU process the app stays open for the dialog', {skip: process.platform === 'win32'},
   async (t) => {
     const {userData, env} = await prepare(t, {FREETVBOX_DIALOG_ANSWER: CLOSE})
-    const log = await openUntil({userData, env, args: ['--gpu-launcher=/usr/bin/false'], text: HAS_GIVEN_UP})
+    const log = await openUntil({userData, env, args: NO_GPU, text: HAS_GIVEN_UP})
     assert.deepEqual(stepsOf(log), [0, 1, 2])
     assert.match(log, HAS_GIVEN_UP)
     const chromiumLog = await readChromiumLog(userData)

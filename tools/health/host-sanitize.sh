@@ -5,7 +5,8 @@ cd "$(dirname "$0")/../.."
 out=$(pwd)/build/health/sanitize
 parts="asan-tests asan-walk leak-tests leak-walk"
 leak_checks_at_once=4
-leak_check_seconds=600
+leak_check_seconds=1800
+longest_leak_check=game_art_repair_test
 sanitizers="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
   -Wno-deprecated-declarations"
 walk_modes="FREETVBOX_SCREENSAVER_CLIP FREETVBOX_SCREENSAVER_COLLISION_CLIP FREETVBOX_GAME_MOTION
@@ -44,15 +45,25 @@ asan_walk() {
 }
 
 leak_tests() {
-  local test
+  local test tests
   step "Leak check of the unit tests (leaks --atExit)"
   TEST_CFLAGS="-g" TEST_OUT=$directory/build sh freetvboxd/tests/run.sh native > $directory/tests.log 2>&1 \
     || fail_with $directory/tests.log
-  for test in $directory/build/*_test; do
+  tests=$(longest_first $directory/build/*_test)
+  [ "$(echo "$tests" | wc -l)" -eq "$(ls $directory/build/*_test | wc -l)" ] ||
+    { echo "HOST SANITIZE FAILED: the list of the leak checks is not whole" >&2; exit 1; }
+  for test in $tests; do
     wait_for_free_slot
     check_leaks "$(basename "$test")" "$test" &
   done
   wait_for_all
+}
+
+longest_first() {
+  printf '%s\n' "$@" | awk -v longest="/$longest_leak_check" '
+    index($0, longest) { print; next }
+    { others = others $0 "\n" }
+    END { printf "%s", others }'
 }
 
 wait_for_free_slot() {

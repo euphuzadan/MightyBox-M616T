@@ -25,6 +25,11 @@
 #define BAIT_SEEDS 200
 #define BAIT_FRAMES 160
 #define BAIT_AIR_MS 340
+#define ROPE_SCENES 10
+#define ROPE_METRES 3000
+#define ROPE_FRAME_LIMIT 400
+#define ROPE_FRAMES_AFTER 60
+#define ROPE_PRESS_MS 140
 
 struct capture {
   const char *folder;
@@ -57,6 +62,10 @@ static int portal_on_field(void);
 static void play_bait(struct capture *capture);
 static int stage_bait(void);
 static int bait_cue_shown(const struct runner_game *game);
+static void play_ropes(struct capture *capture);
+static void play_rope_scene(struct capture *capture, int scene);
+static void press_mid_window(int *due_ms);
+static int ropes_behind(const struct runner_game *game);
 static void stage(const struct scene *scene);
 static void autopilot(void);
 static uint32_t timed_step(struct capture *capture);
@@ -87,6 +96,13 @@ int main(int argc, char **argv) {
   const int effects = argc > 5 && !strcmp(argv[5], "effects");
   if (argc > 5 && !strcmp(argv[5], "bait")) {
     play_bait(&capture);
+    runner_board_stop();
+    free(capture.frame.pixels);
+    free(capture.times);
+    return 0;
+  }
+  if (argc > 5 && !strcmp(argv[5], "ropes")) {
+    play_ropes(&capture);
     runner_board_stop();
     free(capture.frame.pixels);
     free(capture.times);
@@ -230,13 +246,56 @@ static int bait_cue_shown(const struct runner_game *game) {
   return 0;
 }
 
+static void play_ropes(struct capture *capture) {
+  for (int scene = 0; scene < ROPE_SCENES; scene++) play_rope_scene(capture, scene);
+}
+
+static void play_rope_scene(struct capture *capture, int scene) {
+  struct runner_game *game = runner_board_stage();
+  const int phrase = runner_phrase_count() - ROPE_SCENES + scene;
+  runner_start_phrases(game, 5, ROPE_METRES, phrase, 0);
+  game->best_metres = 0;
+  int due_ms = -1;
+  int frames = 0;
+  int after = 0;
+  while (frames < ROPE_FRAME_LIMIT && after < ROPE_FRAMES_AFTER) {
+    press_mid_window(&due_ms);
+    const uint64_t started = now_us();
+    runner_board_advance(REFRESH_MS);
+    runner_board_draw(&capture->frame, REFRESH_MS);
+    capture->times[frames] = (uint32_t)(now_us() - started);
+    char name[64];
+    snprintf(name, sizeof name, "ropes-%s-%d-%03d", capture->look, scene, frames++);
+    save_png(capture, name);
+    after += ropes_behind(game);
+  }
+  report(capture, scene, frames);
+}
+
+static void press_mid_window(int *due_ms) {
+  const struct runner_game *game = runner_board_game();
+  const int due = runner_press_due(game) || runner_extra_due(game);
+  *due_ms = !due ? -1 : *due_ms < 0 ? 0 : *due_ms + REFRESH_MS;
+  if (*due_ms < ROPE_PRESS_MS) return;
+  runner_board_press();
+  *due_ms = -1;
+}
+
+static int ropes_behind(const struct runner_game *game) {
+  if (!game->grounded) return 0;
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    if (game->ropes[i].shown && !game->ropes[i].spent && game->ropes[i].x > RUNNER_X) return 0;
+  }
+  return game->ropes[0].spent;
+}
+
 static void stage(const struct scene *scene) {
   struct runner_game *game = runner_board_stage();
   game->hazard_count = 0;
   game->platform_count = 0;
   game->cue_count = 0;
   memset(game->pickups, 0, sizeof game->pickups);
-  memset(&game->rope, 0, sizeof game->rope);
+  memset(game->ropes, 0, sizeof game->ropes);
   memset(game->flyers, 0, sizeof game->flyers);
   memset(&game->portal, 0, sizeof game->portal);
   game->forced_count = 0;

@@ -74,7 +74,8 @@ const boxWithout = (first = []) => {
   const answers = [
     ...first,
     ['{ echo "@@copy1"', factsOutput()],
-    ['cat /sys/class/net/eth0/address; echo', ['0c:56:5c:00:00:01', 'Version 1.0.1832', '', '4', '',
+    ['cat /sys/class/net/eth0/address; echo', ['0c:56:5c:00:00:01', 'Version 1.0.1832',
+      `HYBROAD_7252 rw runlevel=4 ${MEMORY} HYBROAD_SECURE_BOOT`, '4', '',
       '0', 'absent', 'current', 'current', '10.1.2.3/8'].join('\n@@\n')],
     ['strings /dev/mmcblk0p', SETTINGS],
     ['dd if=/dev/mmcblk0p3', ['M616T', 'brcm,bcm7439b0', '0000000 162 122 000 000', 'v1.29',

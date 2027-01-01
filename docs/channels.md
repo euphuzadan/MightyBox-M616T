@@ -42,6 +42,16 @@ To stop a scan, press Red ● on the scan screen and choose Stop scanning. None 
 
 If the scan says "No TV signal found", check that the aerial cable is in the RF IN socket on the back of the box, then scan again.
 
+### The same channel twice
+
+Some channels go out on more than one number, such as ABC TV on 2 and 21, and the list has each of them. If you don't want the spare ones, [hide them](#hide-channels).
+
+### Channels from two regions
+
+In some places your aerial picks up two regions, and both have an ABC TV on 2. The channel you already have keeps its number. The other one gets a free number from 350, the usual place for it on Australian TVs. If you don't want the second region, [hide its channels](#hide-channels).
+
+If you move house and none of your old channels come in, a scan switches each channel to the one with the same number in your new area. Your favourites and series recordings stay with it. The other old channels stay in the list until you hide them.
+
 ### Channels that break up
 
 In some places your aerial can pick up the same channels from two transmitters. If some channels break up or show "no signal" while the others are fine, choose Scan now again. The scan compares the two, and if one is clearly stronger, your channels switch to it. Their numbers, your favourites and the recordings you've planned stay as they are. If a channel was in the list twice because of the two transmitters, one of them goes, unless both have favourites or planned recordings.

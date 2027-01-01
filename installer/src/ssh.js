@@ -62,6 +62,7 @@ const openAtPort = async ({host, keyFile, port}) => {
     kind: 'ssh',
     run: (command, {timeoutMs = 60000} = {}) => runRemote({target, command, timeoutMs}),
     upload: ({data, path, mode = '644'}) => uploadRemote({target, data, path, mode}),
+    openAnother: async () => ({run: shell.run, close: () => {}}),
     openStream: (program) => openStream({target, program, streams}),
     download: (path) => downloadRemote({target, path}),
     write: (text) => runRemote({target, command: text.trim(), timeoutMs: 10000})

@@ -3,13 +3,14 @@ import {after, beforeEach, test} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync} from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import {setTimeout as wait} from 'node:timers/promises'
 import {clearFetchFiles, readFetchFiles} from '../../../src/clear-fetch.js'
 import {WORK_DIR} from '../../../src/clear-fetch-script.js'
 import {fillDrive, OLD_FILES, OLD_RECORDINGS, quietUi, SET_ASIDE} from '../../clear-fixtures.js'
 import {treeHashes} from '../../uninstall-fixtures.js'
 
-const IMAGE = '/var/tmp/clear.img'
+const IMAGE = `/var/tmp/clear-${os.hostname()}.img`
 const DRIVE = '/tmp/sda1'
 const PVR = `${DRIVE}/PVR`
 const VIDEO_BYTES = 4 * 1024 ** 2
@@ -22,7 +23,8 @@ const tool = (command) => execFileSync('/bin/dash', ['-c', command],
 const mountDrive = () => tool(`mkdir -p ${DRIVE} && mount -t xfs -o loop ${IMAGE} ${DRIVE}`)
 const mountLine = () => fs.readFileSync('/proc/mounts', 'utf8').split('\n')
   .filter((line) => line.includes(DRIVE))
-const unmount = () => mountLine().forEach(() => tool(`umount ${DRIVE}`))
+const unmount = () => mountLine().forEach(() => tool(`tries=0; until umount ${DRIVE}; do
+  tries=$((tries + 1)); [ $tries -lt 100 ] || exit 1; sleep 0.1; done`))
 const freeBytes = () => {
   const {bavail, bsize} = fs.statfsSync(DRIVE)
   return bavail * bsize

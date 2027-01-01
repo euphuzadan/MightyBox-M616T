@@ -105,6 +105,7 @@ static int deletes_for_good(int *known);
 static int restore_recording(int client, const char *rest);
 static int send_key(int client, const char *path);
 static int key_press_known(const char *press);
+static int reply_key_answer(int client);
 static int reply_screen(int client);
 static int forget_device(int client, const char *token);
 static int reply_developer(int client);
@@ -248,6 +249,7 @@ static int handle_authorised(int client, const struct http_request *request, con
     return api_answer_send(client, &answer);
   }
   if (is(request, "GET", API_PREFIX "media")) return media_reply_links(client, request);
+  if (is(request, "GET", API_PREFIX "keys/answer")) return reply_key_answer(client);
   if (is(request, "GET", API_PREFIX "screen.bmp")) return reply_screen(client);
   if (is(request, "POST", API_PREFIX "forget")) return forget_device(client, token);
   if (is(request, "POST", API_PREFIX "pair/invite")) return invite_device(client, request);
@@ -633,6 +635,14 @@ static int send_key(int client, const char *path) {
 
 static int key_press_known(const char *press) {
   return !press || !strcmp(press, "/tap") || !strcmp(press, "/held");
+}
+
+static int reply_key_answer(int client) {
+  if (upstream_relay(&settings.freetvboxd, "/key/answer", client)) {
+    http_reply_error(client, 502, "No response from the box");
+    return 502;
+  }
+  return 200;
 }
 
 static int reply_screen(int client) {

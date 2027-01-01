@@ -1,16 +1,18 @@
-import {renderParts, reportTitle, isDriveRun, isQuietSearch, isWordTyped, searchLine, DRIVE_STEPS, GO_BACK_BUTTONS, INSTALL_STEPS,
-  INSTALLED_STEPS} from './views.js'
+import {renderParts, reportTitle, isDriveRun, isQuietSearch, isWordTyped, searchLine, DRIVE_STEPS, GO_BACK_BUTTON, INSTALL_STEPS,
+  INSTALLED_STEPS, CHECK_BOX_AGAIN, isWithoutReply} from './views.js'
 import {fixtures} from './fixtures.js'
 import {DARK_TV, SEVERAL_BOXES, stayedAddress} from '../../../installer/src/reach-words.js'
-import {answersFor, choicesOfLastTime, firstSource, firstTicks, hasSourceToOffer, sourceNote, sourceRows}
+import {SOME_UNREAD, answersFor, choicesOfLastTime, firstSource, firstTicks, hasSourceToOffer, isFileMissing, nothingLeft, sourceNote,
+  sourceRows}
   from '../../../installer/src/source-choice.js'
 import {othersLast} from '../../../installer/src/other-device.js'
 import {isClearAgreed} from '../../../installer/src/clear-fetch-words.js'
 import {nameButton} from '../advice.js'
 import {NO_SIGNAL, NO_SIGNAL_ANSWERS} from '../../../installer/src/no-signal-words.js'
 import {NO_CHANNELS_YET, SCAN_THEN_NEXT} from '../../../installer/src/scan-words.js'
+import {FIND_TV, WITHOUT_TV, offersTvChoice} from '../../../installer/src/tv-choice.js'
 import {spokenNote} from './settings-source.js'
-import {createNameQueue, isSlow, liveWords, planOf, progressAt, quietWords, timeWords}
+import {createNameQueue, isInstallPlan, isSlow, liveWords, planOf, progressAt, quietWords, timeWords}
   from './run-progress.js'
 import {createHoldMusic, HOLD_MUSIC_SRC, loadHoldMusicMuted, saveHoldMusicMuted}
   from './hold-music.js'
@@ -134,22 +136,22 @@ const moveFold = (before) => {
 }
 
 const saySource = () => {
-  const {screen, sources, source} = state
+  const {screen, sources, source, withoutTv} = state
   if (!['confirm', 'bring-in'].includes(screen)) return say(busyText())
-  const now = `${source} ${sources.file?.name ?? ''}`
+  const now = `${source} ${sources.file?.name ?? ''} ${withoutTv ? WITHOUT_TV : ''}`
   const before = state.spokenSource
   state.spokenSource = now
   if (before && before !== now) say(spokenNote(state))
 }
 
 const busyText = () => {
-  const {screen, checking, searching, boxes = [], running, phases = []} = state
+  const {screen, checking, searching, running, phases = []} = state
   if (screen === 'progress' && running) {
     return phases.find(({status}) => status === 'running')?.title ?? ''
   }
   if (screen === 'report') return reportTitle(state.report)
   const isBusy = screen === 'find-the-box' && (checking || searching) && !isQuietSearch(state)
-  return isBusy ? searchLine({...state, count: boxes.length}) : ''
+  return isBusy ? searchLine(state) : ''
 }
 
 const say = (text) => {
@@ -175,18 +177,34 @@ const settle = () => {
 }
 
 const update = (changes) => {
+  const before = {...state}
   Object.assign(state, changes)
   render()
+  if (questionOf(before) !== questionOf(state)) showTop()
+  showNews(before)
   saySource()
   settle()
   syncMusic()
 }
+
+const questionOf = ({sshStop, prompt}) => sshStop?.stage ?? (prompt?.kind === NO_SIGNAL ? NO_SIGNAL : null)
+
+const NEWS = {notice: '#page-notice', addressNotice: '#address-notice',
+  hiddenNotice: '.hidden-box .address-notice', failed: '.phase.is-failed'}
+
+const showNews = (before) => Object.entries(NEWS)
+  .filter(([name]) => state[name] && state[name] !== before[name])
+  .forEach(([, selector]) => document.querySelector(selector)?.scrollIntoView({block: 'nearest'}))
 
 const go = (screen, changes = {}) => {
   if (screen === 'start') nextVisit()
   if (state.prompt) dismiss(state.prompt)
   if (screen !== state.screen) bridge.note({screen})
   update({prompt: null, sshStop: null, ownershipOpen: false, stopping: false, goingBack: false, ...changes, screen})
+  showTop()
+}
+
+const showTop = () => {
   document.querySelector('#view').scrollTop = 0
   flashScrollBar()
 }
@@ -250,7 +268,7 @@ const chosenOf = ({boxes, known}) => {
 
 const isOnlyChoice = (boxes) => {
   const [only, ...others] = boxes.filter(({isOther}) => !isOther)
-  return !others.length && only.kind === 'service-mode' && !only.problem &&
+  return !others.length && only.kind === 'service-mode' && !only.problem && !only.isHung &&
     only.host !== state.box?.host
 }
 
@@ -405,7 +423,13 @@ const checkForInstall = async ({box: chosen, steps = INSTALL_STEPS, notice = nul
   update({checking: true, connecting: null, notice: null})
   const reply = await bridge.checkBox({host: box.host})
   if (visit !== state.visit) return
+  if (!reply.error || reply.error.olderBox) {
+    noteReply(box)
+    box = {...box, isHung: false, hasHung: Boolean(box.isHung || box.hasHung)}
+  }
   if (reply.error?.olderBox) return showOlderBox({box, error: reply.error})
+  const isUnfinished = state.boxes.some(({host, unfinished}) => host === box.host && unfinished)
+  if (reply.error?.isNoReply && !isUnfinished && (isWithoutReply(box) || box.hasHung)) return keepWithoutReply(box)
   if (reply.error) {
     const {boxProblem = null} = reply.error
     return go('find-the-box', {checking: false, connecting: null, steps: INSTALL_STEPS, step: 2,
@@ -413,7 +437,7 @@ const checkForInstall = async ({box: chosen, steps = INSTALL_STEPS, notice = nul
       notice: {kind: 'error', title: reply.error.message, hasGuide: reply.error.hasGuide,
         hasLog: reply.error.hasLog, hasDiscussion: reply.error.hasDiscussion,
         text: nameButton({text: reply.error.advice,
-          buttons: boxProblem ? ['Search again'] : ['Continue', 'Search again']})}})
+          buttons: boxProblem ? ['Search again'] : [isWithoutReply(box) ? CHECK_BOX_AGAIN : 'Continue', 'Search again']})}})
   }
   if (reply.drive) {
     return go(reply.drive.erase ? 'used-drive' : 'empty-drive', {checking: false, connecting: null,
@@ -427,24 +451,40 @@ const checkForInstall = async ({box: chosen, steps = INSTALL_STEPS, notice = nul
   go('confirm', {checking: false, connecting: null, steps,
     step: steps.indexOf('Confirm') + 1, box, notice, facts, sources, spokenSource: null,
     ...choicesOn({place: 'confirm', mac: facts.mac, sources,
-      ...choicesOfLastTime({sources, unfinished})})})
+      withoutTv: unfinished?.withoutTv, ...choicesOfLastTime({sources, unfinished})})})
+}
+
+const keepWithoutReply = ({host, isHung}) => {
+  go('find-the-box', {checking: false, connecting: null, notice: null, steps: INSTALL_STEPS, step: 2, chosen: host,
+    boxes: state.boxes.map((known) => (known.host === host
+      ? {...known, isHung: true, hasTriedAgain: Boolean(isHung)} : known))})
+  if (document.activeElement === document.body) {
+    document.querySelector('[data-action="continue"]')?.focus({preventScroll: true})
+  }
+}
+
+const noteReply = ({host}) => {
+  update({boxes: state.boxes.map((known) => (known.host === host ? {...known, isHung: false, hasTriedAgain: false} : known))})
 }
 
 const showOlderBox = ({box: found, error}) => {
-  const box = {...found, mac: error.olderBox.mac, isOlder: true}
+  const box = {...found, ...error.olderBox, isOlder: true}
   go('older-box', {checking: false, connecting: null, notice: null, box,
     steps: INSTALL_STEPS, step: 2,
     boxes: state.boxes.map((known) => (known.host === box.host ? box : known))})
 }
 
-const choicesOn = ({place, mac, sources, ticks, source = null}) => {
+const choicesOn = ({place, mac, sources, ticks, source = null, withoutTv = false}) => {
   const choicesFor = `${place} ${mac}`.toLowerCase()
   const isSame = state.choicesFor === choicesFor
   const isPicked = isSame && state.source !== state.offeredSource &&
-    sourceRows(sources).some(({id}) => id === state.source)
+    sourceRows(sources).some(({id}) => id === state.source) &&
+    !isFileMissing({sources, source: state.source})
   const offeredSource = firstSource(sources)
   return {choicesFor, offeredSource, source: isPicked ? state.source : (!isSame && source) || offeredSource,
-    answers: isSame ? state.answers : ticks}
+    answers: isSame ? state.answers : ticks,
+    withoutTv: place === 'confirm' && offersTvChoice(sources) &&
+      Boolean(isSame ? state.withoutTv : withoutTv)}
 }
 
 const openBox = async (box) => {
@@ -469,7 +509,7 @@ const WAITING_NOTICE = {kind: 'plain', title: 'An uninstall is waiting for the b
   text: 'Switch the box off and on at the wall. The uninstall then runs.'}
 
 const chooseBringIn = async () => {
-  if (state.boxFacts.sources) return showBringIn(state.boxFacts)
+  if (state.boxFacts.sources && hasSourceToOffer(state.boxFacts.sources)) return showBringIn(state.boxFacts)
   const visit = askingVisit()
   update({checking: true, notice: null})
   const {facts, error, cancelled} = await bridge.readFacts({host: state.box.host,
@@ -483,15 +523,15 @@ const chooseBringIn = async () => {
   if (error || !facts.sources) {
     return update({checking: false, prompt: null, notice: {kind: 'error',
       title: error?.message ?? 'The recordings and settings on the hard drive couldn’t be read.',
-      text: nameButton({text: error?.advice, buttons: ['Next']}) ||
+      text: nameButton({text: error?.advice, buttons: ['Next', 'Back']}) ||
         'Wait a minute, then try again.'}})
   }
   update({checking: false, prompt: null, boxFacts: facts})
   if (hasSourceToOffer(facts.sources)) return showBringIn(facts)
-  update({chosen: 'keep', notice: NOTHING_LEFT_NOTICE})
+  update({chosen: 'keep', notice: nothingLeftNotice(facts.sources)})
 }
 
-const NOTHING_LEFT_NOTICE = {kind: 'plain', title: 'There’s nothing left to bring in.'}
+const nothingLeftNotice = (sources) => ({kind: 'plain', title: nothingLeft(sources)})
 
 const readReport = async () => {
   const visit = nextVisit()
@@ -509,6 +549,7 @@ const saveReport = async () => {
   const {saved = null, isNotSaved = false} = await bridge.saveReport()
   if (visit !== state.visit || (!saved && !isNotSaved)) return
   update({report: {...state.report, saved, isNotSaved}})
+  document.querySelector('.save-result')?.scrollIntoView({block: 'nearest'})
 }
 
 const COPIED_MS = 3000
@@ -521,7 +562,8 @@ const showCopied = (button) => {
   state.copiedTimer = setTimeout(() => { button.textContent = label }, COPIED_MS)
 }
 
-const showBringIn = ({sources}) => go('bring-in', {sources, notice: null, checking: false,
+const showBringIn = ({sources}) => go('bring-in', {sources, checking: false,
+  notice: sources.isFetchUnread ? {kind: 'plain', title: SOME_UNREAD} : null,
   spokenSource: null,
   ...choicesOn({place: 'bring-in', mac: state.box.mac, sources, ticks: firstTicks(sources)})})
 
@@ -534,19 +576,19 @@ const deleteKept = async () => {
   if (visit !== state.visit) return
   if (reply.error) {
     return update({checking: false, notice: {kind: 'error', title: reply.error.message,
-      text: nameButton({text: reply.error.advice, buttons: ['Delete them']})}})
+      text: nameButton({text: reply.error.advice, buttons: ['Delete them', 'Back']})}})
   }
   if (!reply.deleted) return update({checking: false})
   update({boxFacts: facts ?? UNKNOWN_FACTS})
   if (facts?.sources && hasSourceToOffer(facts.sources)) return showBringIn(facts)
   go('installed', {step: 2, chosen: 'keep', checking: false,
-    notice: facts?.sources ? NOTHING_LEFT_NOTICE : null})
+    notice: facts?.sources ? nothingLeftNotice(facts.sources) : null})
 }
 
 const chooseFile = async () => {
   const {file, error} = await bridge.chooseBackup()
   if (error) {
-    return update({notice: {kind: 'error', title: error.message, text: error.advice}})
+    return update({notice: {kind: 'error', isAboutFile: true, title: error.message, text: error.advice}})
   }
   if (!file) return
   update({notice: null, source: 'file', sources: {...state.sources, file}})
@@ -556,8 +598,17 @@ const chooseFile = async () => {
 
 const chooseSource = (source) => {
   if (source === 'file' && !state.sources.file) return chooseFile()
-  update({source})
+  update({source, notice: noticeAfterChoice()})
   showResult()
+}
+
+const noticeAfterChoice = () => state.notice?.isAboutFile ? null : state.notice
+
+const chooseTv = (choice) => {
+  const withoutTv = choice === WITHOUT_TV
+  update({withoutTv, notice: noticeAfterChoice(),
+    ...(withoutTv && isFileMissing(state) && {source: firstSource(state.sources)})})
+  showResult(choice)
 }
 
 const SOURCE_KEYS = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}
@@ -570,9 +621,18 @@ const moveSource = (event) => {
   const ids = [...document.querySelectorAll('.source-list [role="radio"]')]
     .map(({dataset}) => dataset.choice)
   const source = ids.at((ids.indexOf(radio.dataset.choice) + step) % ids.length)
-  update({source})
+  update({source, notice: noticeAfterChoice()})
   focusChoice(source)
   showResult()
+}
+
+const moveTvChoice = (event) => {
+  const radio = event.target.closest?.('.tv-list [role="radio"]')
+  if (!SOURCE_KEYS[event.key] || !radio || state.settling || state.checking || state.goingBack) return
+  event.preventDefault()
+  const choice = radio.dataset.choice === WITHOUT_TV ? FIND_TV : WITHOUT_TV
+  chooseTv(choice)
+  focusChoice(choice)
 }
 
 const showResult = async (ticked = null) => {
@@ -604,18 +664,19 @@ const toggleChoice = (key) => {
 
 const noteText = () => sourceNote({...state, ticks: state.answers}).lines.join(' ')
 
-const startRun = async ({action, keep, answers, level, typed, isCarryingOn = false}) => {
+const startRun = async ({action, keep, answers, level, typed, isCarryingOn = false,
+  withoutTv = false}) => {
   const box = state.box
   const installFlow = action === 'install'
   const stepOf = (name) => state.steps.indexOf(name) + 1
   const runStep = isDriveRun(action) ? stepOf('Set up the drive') : installFlow ? stepOf('Install') : 3
-  state.lastRun = {action, keep, answers, level, typed, isCarryingOn}
+  state.lastRun = {action, keep, answers, level, typed, isCarryingOn, withoutTv}
   resetLive()
   go('progress', {step: runStep, failed: false, running: true, action, phases: [], notice: null, trial: null,
-    showSteps: false, isSlow: false})
+    showSteps: false, isSlow: false, skipsTv: withoutTv})
   const mac = isDriveRun(action) ? state.drive.mac : box.mac ?? state.facts?.mac ?? null
   const reply = await bridge.startRun({host: box.host, mac,
-    action, keep, answers, level, typed, isCarryingOn})
+    action, keep, answers, level, typed, isCarryingOn, withoutTv})
   if (reply.cancelled && isCarryingOn && state.box.unfinished) {
     update({running: false})
     return showUnfinishedInstall({box: state.box, notice: null})
@@ -701,7 +762,7 @@ const onRunEvent = (event) => {
     return update({phases: state.phases.map((phase, index) =>
       index === event.index ? {...phase, detail: event.text} : phase)})
   }
-  if (event.type === 'going-back') return update({goingBack: true})
+  if (event.type === 'going-back') return update({goingBack: event.text ?? true})
   if (event.type === 'connecting') return update({connecting: event.text})
   if (event.type === 'prompt' && !isAwaited()) return dismiss(event)
   if (event.type === 'prompt') {
@@ -732,14 +793,14 @@ const tick = () => {
   if (state.screen !== 'progress' || !state.running) return
   const index = state.phases.findIndex(({status}) => status === 'running')
   if (index < 0) return
-  const plan = planOf(state.action)
+  const plan = planOf(state.action, state)
   const now = performance.now()
   const secondsInPhase = (now - live.phaseAt) / 1000
   const {event} = live
   if (plan) {
     const {overall, secondsLeft} = progressAt({plan, index, event, secondsInPhase, before: live.overall})
     live.overall = overall
-    if (plan === planOf('install')) setLive('time', timeWords(secondsLeft))
+    if (isInstallPlan(plan)) setLive('time', timeWords(secondsLeft))
   }
   setBar(plan ? live.overall : index / state.phases.length)
   const words = liveWords({event, channel: event?.kind === 'channels' ? live.names.next() : null})
@@ -825,11 +886,11 @@ const ACTIONS = {
   'set-up-drive': () => state.driveTicked && startRun({action: 'drive'}),
   'erase-drive': () => isWordTyped(state) && startRun({action: 'erase-drive', typed: state.typed}),
   'open-drive-guide': () => bridge.openLink({name: 'drive'}),
-  'open-memory-guide': () => bridge.openLink({name: 'memorySetting'}),
   'open-ownership': () => bridge.openLink({name: 'ownership'}),
   'toggle-choice': (button) => toggleChoice(button.dataset.choice),
   'choose-file': () => chooseFile(),
   'choose-source': (button) => chooseSource(button.dataset.choice),
+  'choose-tv': (button) => chooseTv(button.dataset.choice),
   'choose-option': (button) => chooseOption(button.dataset.option),
   update: () => startRun({action: state.box.action === 'repair' ? 'repair' : 'update'}),
   'read-report': () => readReport(),
@@ -879,7 +940,7 @@ const ACTIONS = {
   },
   'signal-continue': () => {
     startPhase()
-    update({isSlow: false})
+    update({isSlow: false, skipsTv: !state.prompt.page.isRepair})
     return answerPrompt(NO_SIGNAL_ANSWERS.continue)
   },
   'signal-stop': () => answerPrompt(NO_SIGNAL_ANSWERS.stop),
@@ -907,20 +968,23 @@ const ACTIONS = {
   quit: () => bridge.quit()
 }
 
-const install = () => startRun({action: 'install',
+const install = () => startRun({action: 'install', withoutTv: state.withoutTv,
   answers: answersFor({...state, ticks: state.answers})})
 
 const carryOn = async () => {
   const visit = askingVisit()
   update({checking: true, connecting: null, notice: null})
-  const {error, facts, sources} = await bridge.checkBox({host: state.box.host})
+  const {error, facts, sources, unfinished} = await bridge.checkBox({host: state.box.host})
   if (visit !== state.visit) return
   if (error?.olderBox) return showOlderBox({box: state.box, error})
   if (error) {
     return update({checking: false, notice: {kind: 'error', title: error.message,
-      text: nameButton({text: error.advice, buttons: [`Finish the ${state.box.unfinished.action}`]})}})
+      text: nameButton({text: error.advice, buttons: [`Finish the ${state.box.unfinished.action}`, 'Back']})}})
   }
-  if (sources?.isUnread && state.box.unfinished.action === 'install') {
+  noteReply(state.box)
+  if (facts && !unfinished) return checkForInstall({box: {...state.box, unfinished: null}})
+  const {action, withoutTv} = state.box.unfinished
+  if (sources?.isUnread && action === 'install' && !withoutTv) {
     return update({checking: false, notice: UNREAD_NOTICE})
   }
   update({checking: false, facts})
@@ -934,12 +998,12 @@ const UNREAD_NOTICE = {kind: 'error',
 const goBackToFetch = async () => {
   const visit = askingVisit()
   const {box} = state
-  const {cancelled, error} = await bridge.goBackToFetch({host: box.host, mac: box.mac})
+  const {cancelled, error, filesStay = false} = await bridge.goBackToFetch({host: box.host, mac: box.mac})
   if (visit !== state.visit || cancelled) return
-  if (!error) return go('back-to-fetch', {notice: null})
+  if (!error) return go('back-to-fetch', {notice: null, filesStay})
   update({goingBack: false, notice: {kind: 'error', title: error.message,
     hasLog: error.hasLog, mustStayOn: error.mustStayOn,
-    text: nameButton({text: error.advice, buttons: [GO_BACK_BUTTONS[state.screen]]})}})
+    text: nameButton({text: error.advice, buttons: [GO_BACK_BUTTON, 'Back']})}})
 }
 
 const FRESH = {ownershipTicked: false, boxes: [], chosen: null, box: null, boxFacts: null, facts: null, notice: null,
@@ -983,6 +1047,7 @@ const listen = () => {
     ACTIONS[button.dataset.action]?.(button)
   })
   document.addEventListener('keydown', moveSource)
+  document.addEventListener('keydown', moveTvChoice)
   document.querySelector('#view').addEventListener('scroll', ({target}) => {
     if (target.scrollTop) endFlash()
   })

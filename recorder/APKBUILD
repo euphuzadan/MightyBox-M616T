@@ -58,6 +58,9 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/tvheadend/tvheadend/archive/
 	0018-epg-shorten-the-event-on-air-when-it-overlaps.patch
 	0019-dvr-do-not-book-an-ended-event-for-an-autorec.patch
 	0020-mightybox-recording-names.patch
+	0020-epggrab-read-a-frequency-with-channels-again-after-a.patch
+	0021-iptv-open-a-stream-again-for-a-guide-read-that-lost-.patch
+	0022-epggrab-save-the-settings-before-the-modules-go-at-a.patch
 	"
 builddir="$srcdir/$pkgname-$_commit"
 

@@ -1,10 +1,10 @@
 #include <ctype.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "durable_file.h"
+#include "folder_reader.h"
 #include "kids_pictures.h"
 #include "large_file.h"
 
@@ -90,24 +90,24 @@ int kids_pictures_trim(const struct ui_kids_rules *rules, int limit) {
 }
 
 static int count_unchosen(const struct ui_kids_rules *rules, char *oldest, size_t size) {
-  DIR *folder = directory[0] ? opendir(directory) : NULL;
+  struct folder_reader *folder = directory[0] ? folder_open(directory) : NULL;
   if (!folder) return 0;
   int count = 0;
   int64_t oldest_at = 0;
-  const struct dirent *entry;
-  while ((entry = readdir(folder))) {
-    char path[PATH_SIZE + sizeof entry->d_name];
-    snprintf(path, sizeof path, "%s/%s", directory, entry->d_name);
-    const int counted = entry->d_name[0] != '.' && strlen(entry->d_name) < size &&
-      !belongs_to_chosen(entry->d_name, rules);
+  struct folder_entry entry;
+  while (folder_next(folder, &entry) > 0) {
+    const int counted = entry.name[0] != '.' && strlen(entry.name) < size &&
+      !belongs_to_chosen(entry.name, rules);
     if (!counted) continue;
+    char path[PATH_SIZE + OLDEST_NAME];
+    snprintf(path, sizeof path, "%s/%s", directory, entry.name);
     const int64_t saved_at = large_file_modified(path);
     if (!count++ || saved_at < oldest_at) {
       oldest_at = saved_at;
-      snprintf(oldest, size, "%s", entry->d_name);
+      snprintf(oldest, size, "%s", entry.name);
     }
   }
-  closedir(folder);
+  folder_close(folder);
   return count;
 }
 

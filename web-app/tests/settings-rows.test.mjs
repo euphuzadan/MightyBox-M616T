@@ -53,9 +53,9 @@ test('restart and rollback identify MightyBox and warn about unverified recovery
   assert.equal(nodes['confirm-title'].textContent, 'Restart MightyBox?')
   nodes.confirm.open = false
   nodes.confirm.dispatchEvent(new Event('close'))
-  confirmRestore({previous: '1.0.15-mighty'})
+  confirmRestore({previous: '1.0.16-mighty'})
   assert.equal(nodes.confirm.open, true)
-  assert.equal(nodes['confirm-title'].textContent, 'Restore version 1.0.15-mighty?')
+  assert.equal(nodes['confirm-title'].textContent, 'Restore version 1.0.16-mighty?')
   assert.equal(nodes['confirm-body'].textContent,
     'Rollback restarts MightyBox. Recovery has not been verified for this preview. ' +
     'Back up your recordings and settings first.')
@@ -145,6 +145,13 @@ test('the picture in picture focus border row is the last one in Picture, named 
   assert.equal(row.name, 'pip_focus_border')
   assert.ok(tv.includes(`{"${row.label}", LEVEL_PIP_FOCUS_BORDER, pip_focus_border_summary},\n  }},`))
   assert.deepEqual([valueText(row, true), valueText(row, false)], ['On', 'Off'])
+})
+
+test('a box that Fetch left at 4K shows 4K and no choice', () => {
+  const [chosen, now] = ['resolution', 'resolution_now'].map((wanted) =>
+    rows.find(({name}) => name === wanted))
+  assert.deepEqual([valueText(chosen, 'unchosen'), valueText(now, '4k')], ['Not chosen', '4K'])
+  assert.equal(valueText(rows.find(({name}) => name === 'picture_rate'), 24), '24 Hz')
 })
 
 test('the skip and live pause choices match the box', () => {

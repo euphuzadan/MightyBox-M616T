@@ -13,7 +13,11 @@
 static void *pretend_dlsym(void *library, const char *name);
 #define dlsym pretend_dlsym
 static char stuck_switch[64];
+static char other_switch[64];
+static char no_feed_switch[64];
 #define PLAYER_STUCK_SWITCH stuck_switch
+#define PLAYER_OTHER_LIBRARY_SWITCH other_switch
+#define PLAYER_NO_FEED_SWITCH no_feed_switch
 #include "../vendor_player.c"
 #undef dlsym
 
@@ -26,6 +30,7 @@ static char stuck_switch[64];
 #define PRETEND_TOTAL_MS 600000U
 #define LIMIT_MS 10000
 #define VENDOR_READ_BYTES 42112
+#define TS_BYTES 188
 #ifdef MSG_NOSIGNAL
 #define SEND_FLAGS MSG_NOSIGNAL
 #else
@@ -45,6 +50,10 @@ static int reads_after_stop;
 static int ends_with_a_wait;
 static int drains;
 static int file_ends;
+static char recording[64];
+static int64_t library_place;
+static char packet_in_a_seek;
+static int feed_was_open_in_the_stop;
 static int stop_comes_in_the_read;
 static int read_holds;
 static char library_stream[PRETEND_STREAM_BYTES] __attribute__((aligned(16)));
@@ -82,6 +91,22 @@ static void test_a_stop_ends_the_wait_for_the_last_picture(void);
 static void test_the_end_of_a_file_waits_for_the_last_picture(void);
 static void test_a_growing_file_waits_at_its_end(void);
 static void test_a_wait_at_the_live_end_does_not_hide_a_call_that_hangs(void);
+static void test_another_library_is_fed_past_its_end(void);
+static void test_a_written_file_is_ready_from_the_start(void);
+static void test_a_short_read_comes_apart_from_the_last_bytes(void);
+static void test_a_short_read_after_a_seek(void);
+static unsigned spaced_by_reads_of(int size, int reads);
+static void test_the_feed_stops_with_the_player(void);
+static void test_a_feed_that_does_not_fit_ends_the_file(void);
+static void test_the_known_library_is_not_fed(void);
+static void test_a_seek_that_reads_the_old_end_itself(void);
+static void test_a_seek_before_the_first_feed(void);
+static void open_a_growing_file(void);
+static void library_reads(char letter, int packets);
+static int gives(char letter);
+static void write_packets(const char *letters, const char *mode);
+static void write_file(const char *path, const char *text, const char *mode);
+static int real_offset(void *stream, int64_t *offset);
 static int call_of_a_minute_is_lost(void);
 static void test_the_length_grows(void);
 static void test_a_read_that_hangs_does_not_hold_the_growth(void);
@@ -102,6 +127,9 @@ static void expect(int condition, const char *what);
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   snprintf(stuck_switch, sizeof stuck_switch, "/tmp/player-stuck-%d", (int)getpid());
+  snprintf(other_switch, sizeof other_switch, "/tmp/player-other-%d", (int)getpid());
+  snprintf(no_feed_switch, sizeof no_feed_switch, "/tmp/player-no-feed-%d", (int)getpid());
+  snprintf(recording, sizeof recording, "/tmp/player-recording-%d", (int)getpid());
   test_stop_while_the_library_looks_for_a_time_stamp();
   test_reads_work_again_after_a_stop();
   test_a_stop_that_never_comes_back_is_seen();
@@ -118,6 +146,15 @@ int main(void) {
   test_the_end_of_a_file_waits_for_the_last_picture();
   test_a_growing_file_waits_at_its_end();
   test_a_wait_at_the_live_end_does_not_hide_a_call_that_hangs();
+  test_another_library_is_fed_past_its_end();
+  test_a_seek_that_reads_the_old_end_itself();
+  test_a_seek_before_the_first_feed();
+  test_a_written_file_is_ready_from_the_start();
+  test_a_short_read_comes_apart_from_the_last_bytes();
+  test_a_short_read_after_a_seek();
+  test_the_feed_stops_with_the_player();
+  test_a_feed_that_does_not_fit_ends_the_file();
+  test_the_known_library_is_not_fed();
   test_the_length_grows();
   test_a_read_that_hangs_does_not_hold_the_growth();
   test_any_doubt_about_the_library_stops_the_growth();
@@ -436,6 +473,213 @@ static void test_a_wait_at_the_live_end_does_not_hide_a_call_that_hangs(void) {
   vendor_wait_at_the_end(0);
 }
 
+static void test_another_library_is_fed_past_its_end(void) {
+  char bytes[TS_BYTES];
+  int got = 0;
+  open_a_growing_file();
+  expect(!vendor_feed_from(recording), "another library takes the feed");
+  vendor_wait_at_the_end(1);
+  expect(gives('c'), "the packet after the old end comes");
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == FOUND && !got,
+    "then it waits for the recorder");
+  write_packets("d", "a");
+  mode_now = TRICK_FORWARD;
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == END_OF_FILE, "a speed sees the end");
+  mode_now = TRICK_RESUME;
+  expect(gives('d'), "a new packet follows the last one");
+  vendor_wait_at_the_end(0);
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == END_OF_FILE,
+    "and the file ends when the recorder has closed it");
+}
+
+static void test_a_seek_that_reads_the_old_end_itself(void) {
+  open_a_growing_file();
+  write_packets("d", "a");
+  vendor_feed_from(recording);
+  expect(gives('c'), "the packet after the old end comes");
+  packet_in_a_seek = 'b';
+  vendor_seek(1000);
+  expect(gives('c'), "after a seek back that read up to the old end it comes again");
+  expect(gives('d'), "and then the one after it");
+}
+
+static void test_a_seek_before_the_first_feed(void) {
+  open_a_growing_file();
+  library_reads('a', 1);
+  vendor_feed_from(recording);
+  packet_in_a_seek = 'b';
+  vendor_seek(1000);
+  library_place = 2 * TS_BYTES;
+  expect(gives('c'), "a seek that read up to the old end does not stop the feed");
+  expect(!vendor_feed_failed(), "with no refusal");
+}
+
+static void test_a_written_file_is_ready_from_the_start(void) {
+  char bytes[TS_BYTES];
+  int got = 0;
+  mode_now = TRICK_RESUME;
+  write_packets("abc", "w");
+  write_file(other_switch, "", "w");
+  vendor_start_written("file:///growing", recording);
+  library_reads('b', 2);
+  expect(gives('c'), "another library is fed before the player looks at the length");
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == FOUND && !got, "and then waits");
+  expect(!vendor_feed_from(recording), "the later look keeps that feed");
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == FOUND && !got, "at its place");
+  mode_now = VENDOR_MODE_OPENING;
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == END_OF_FILE,
+    "the search for the length still sees the end");
+  mode_now = TRICK_RESUME;
+  unlink(other_switch);
+  vendor_start_written("file:///growing", recording);
+  library_reads('b', 2);
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == FOUND && !got,
+    "the known library only waits, because its length is raised later");
+  vendor_start("file:///finished");
+  library_reads('b', 2);
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == END_OF_FILE, "a finished file ends");
+}
+
+static void test_a_short_read_comes_apart_from_the_last_bytes(void) {
+  open_a_growing_file();
+  write_packets("defgh", "a");
+  vendor_feed_from(recording);
+  expect(!spaced_by_reads_of(TS_BYTES, 2), "whole reads come at once");
+  expect(!spaced_by_reads_of(TS_BYTES + 50, 3), "also when the size is no whole number of packets");
+  expect(spaced_by_reads_of(4 * TS_BYTES, 1) == 1, "the last bytes of the file come later");
+  usleep(2 * SHORT_READ_GAP_MS * 1000);
+  write_packets("i", "a");
+  expect(!spaced_by_reads_of(4 * TS_BYTES, 1), "but not after a pause");
+}
+
+static void test_a_short_read_after_a_seek(void) {
+  open_a_growing_file();
+  write_packets("d", "a");
+  vendor_feed_from(recording);
+  usleep(2 * SHORT_READ_GAP_MS * 1000);
+  packet_in_a_seek = 'b';
+  vendor_seek(1000);
+  expect(spaced_by_reads_of(4 * TS_BYTES, 1) == 1, "the bytes that a seek read count as well");
+}
+
+static unsigned spaced_by_reads_of(int size, int reads) {
+  char bytes[4 * TS_BYTES];
+  const unsigned before = vendor_spaced_reads();
+  for (int i = 0; i < reads; i++) {
+    int got = 0;
+    expect(ymm_stream_read(NULL, size, bytes, &got) == FOUND && got > 0, "bytes come");
+  }
+  return vendor_spaced_reads() - before;
+}
+
+static void test_the_feed_stops_with_the_player(void) {
+  char bytes[TS_BYTES];
+  int got = 0;
+  open_a_growing_file();
+  vendor_feed_from(recording);
+  stop_asked_ms = monotonic_ms();
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == READ_FAILED, "a stop ends the feed");
+  stop_asked_ms = 0;
+  feed_was_open_in_the_stop = 0;
+  vendor_stop();
+  expect(feed_was_open_in_the_stop, "the file stays open while the library stops");
+  expect(!growing_feed_is_open(&feed), "and is closed after it");
+  vendor_start("http://127.0.0.1/live");
+  expect(vendor_feed_from(recording) == VENDOR_REFUSED, "an address is never fed");
+}
+
+static void test_a_feed_that_does_not_fit_ends_the_file(void) {
+  char bytes[TS_BYTES];
+  int got = 0;
+  open_a_growing_file();
+  library_place--;
+  vendor_feed_from(recording);
+  vendor_wait_at_the_end(1);
+  expect(ymm_stream_read(NULL, sizeof bytes, bytes, &got) == END_OF_FILE,
+    "a place with other bytes before it ends the file");
+  expect(vendor_feed_failed(), "and the player can open it again");
+  open_a_growing_file();
+  expect(!vendor_feed_failed(), "the next opening starts afresh");
+  write_file(no_feed_switch, "", "w");
+  expect(vendor_feed_from(recording) == VENDOR_REFUSED, "the switch of the tester stops the feed");
+  unlink(no_feed_switch);
+}
+
+static void test_the_known_library_is_not_fed(void) {
+  uint64_t bytes = 0;
+  const int64_t no_picture = 0;
+  open_a_growing_file();
+  fill_library_stream();
+  vendor_file_length(&bytes);
+  expect(vendor_feed_from(recording) == VENDOR_REFUSED, "the known library grows by itself");
+  write_file(other_switch, "", "w");
+  vendor_file_length(&bytes);
+  expect(!vendor_feed_from(recording), "the switch of the tester makes it another library");
+  expect(vendor_grow(PRETEND_LENGTH + 1880, 0) == VENDOR_REFUSED, "that is never written to");
+  unlink(other_switch);
+  open_a_growing_file();
+  put_in_library(STREAM_LAST_PICTURE, &no_picture, sizeof no_picture);
+  vendor_file_length(&bytes);
+  expect(!vendor_feed_from(recording), "the known library with odd values is fed");
+  expect(gives('c'), "past its end");
+  expect(vendor_grow(PRETEND_LENGTH + 1880, 0) == VENDOR_REFUSED, "and is not written to");
+  unlink(recording);
+  vendor_stop();
+  file_ends = 0;
+}
+
+static void open_a_growing_file(void) {
+  mode_now = TRICK_RESUME;
+  vendor_start("file:///growing");
+  write_packets("abc", "w");
+  library_reads('b', 2);
+}
+
+static void library_reads(char letter, int packets) {
+  char bytes[TS_BYTES];
+  int got = 0;
+  memset(bytes, letter, sizeof bytes);
+  file_ends = 0;
+  data_comes = 1;
+  ymm_stream_read(NULL, sizeof bytes, bytes, &got);
+  data_comes = 0;
+  file_ends = 1;
+  library_place = packets * TS_BYTES;
+}
+
+static int gives(char letter) {
+  char bytes[TS_BYTES];
+  char wanted[TS_BYTES];
+  int got = 0;
+  memset(bytes, 0, sizeof bytes);
+  memset(wanted, letter, sizeof wanted);
+  const int rc = ymm_stream_read(NULL, sizeof bytes, bytes, &got);
+  return rc == FOUND && got == TS_BYTES && !memcmp(bytes, wanted, sizeof bytes);
+}
+
+static void write_packets(const char *letters, const char *mode) {
+  char text[8 * TS_BYTES + 1];
+  size_t used = 0;
+  for (; letters[used / TS_BYTES]; used += TS_BYTES) {
+    memset(text + used, letters[used / TS_BYTES], TS_BYTES);
+  }
+  text[used] = 0;
+  write_file(recording, text, mode);
+}
+
+static void write_file(const char *path, const char *text, const char *mode) {
+  FILE *file = fopen(path, mode);
+  if (!file) abort();
+  fputs(text, file);
+  fclose(file);
+}
+
+static int real_offset(void *stream, int64_t *offset) {
+  (void)stream;
+  *offset = library_place;
+  return 0;
+}
+
 static int call_of_a_minute_is_lost(void) {
   return vendor_call_is_lost(VENDOR_CALL_LOST_MS, monotonic_ms() - read_ended_ms);
 }
@@ -510,7 +754,10 @@ static void test_any_doubt_about_the_library_stops_the_growth(void) {
 
 static void test_the_code_with_the_place_of_the_lock(void) {
   unsigned char code[LENGTH_CODE_BYTES] = {0};
+  char text[VENDOR_LIBRARY_TEXT];
   expect(!vendor_length_code_known(code), "other code is not known");
+  vendor_length_code_text(code, text);
+  expect(strlen(text) == 8 && strcmp(text, "3056f1b8"), "other code has another short sum");
   FILE *library = fopen(LIBRARY_PATH, "rb");
   if (!library) {
     printf("vendor player: code of the library skipped, no %s\n", LIBRARY_PATH);
@@ -538,6 +785,8 @@ static void test_the_code_with_the_place_of_the_lock(void) {
     fread(code, 1, sizeof code, library) == sizeof code;
   fclose(library);
   expect(read && vendor_length_code_known(code), "the code with the place of the lock is known");
+  vendor_length_code_text(code, text);
+  expect(!strcmp(text, "3056f1b8"), "and its short sum stands in the log");
   code[18]++;
   expect(!vendor_length_code_known(code), "another place of the lock is not");
 }
@@ -635,6 +884,8 @@ int ymm_stream_playerSetTrickMode(int slot, int mode, int argument) {
   (void)slot;
   trick_mode = mode;
   trick_argument = argument;
+  if (packet_in_a_seek) library_reads(packet_in_a_seek, 2);
+  packet_in_a_seek = 0;
   return 0;
 }
 
@@ -649,6 +900,7 @@ int ymm_stream_playerStop(int slot) {
   (void)slot;
   stops++;
   closed_at_stop = sources_closed;
+  feed_was_open_in_the_stop = growing_feed_is_open(&feed);
   if (!reader_runs) return 0;
   reader_runs = 0;
   return pthread_join(reader, NULL);
@@ -657,6 +909,7 @@ int ymm_stream_playerStop(int slot) {
 static void *pretend_dlsym(void *library, const char *name) {
   (void)library;
   if (!strcmp(name, "ymm_stream_waitPlayFinished")) return (void *)real_wait;
+  if (!strcmp(name, "ymm_stream_getOffset")) return (void *)real_offset;
   return strcmp(name, "ymm_stream_read") ? NULL : (void *)real_read;
 }
 

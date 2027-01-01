@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -25,8 +26,10 @@ struct stored_lock {
 static pthread_mutex_t lock_mutex = PTHREAD_MUTEX_INITIALIZER;
 static char lock_path[PATH_LIMIT];
 static struct stored_lock stored;
+static int unread;
 static unsigned generation;
 
+static void read_stored(long now);
 static int read_line(const char *line, struct stored_lock *into);
 static int read_hex(const char *text, uint8_t *out, size_t bytes);
 static int all_hex(const char *text, size_t length);
@@ -81,17 +84,8 @@ void settings_lock_hash(const uint8_t salt[SETTINGS_LOCK_SALT_BYTES], const char
 void settings_lock_load(const char *path, long now) {
   pthread_mutex_lock(&lock_mutex);
   snprintf(lock_path, sizeof lock_path, "%s", path);
-  memset(&stored, 0, sizeof stored);
-  FILE *file = fopen(path, "r");
-  char line[LINE_LIMIT];
-  int found = 0;
-  while (file && fgets(line, sizeof line, file)) found |= read_line(line, &stored);
-  if (file) fclose(file);
-  stored.on = found == (FOUND_SALT | FOUND_HASH);
-  if (stored.on) name_pin(&stored);
-  else memset(&stored, 0, sizeof stored);
-  const int wait = settings_lock_wait_after(stored.failures);
-  stored.wait_until = wait ? now + wait : 0;
+  read_stored(now);
+  if (unread) printf("FREETVBOXD SETTINGS_LOCK NOT_READ\n");
   generation++;
   pthread_mutex_unlock(&lock_mutex);
 }
@@ -122,6 +116,7 @@ int settings_lock_set(const char *pin) {
   const int failed = write_stored(&fresh);
   if (!failed) {
     stored = fresh;
+    unread = 0;
     generation++;
   }
   pthread_mutex_unlock(&lock_mutex);
@@ -130,8 +125,10 @@ int settings_lock_set(const char *pin) {
 
 int settings_lock_clear(void) {
   pthread_mutex_lock(&lock_mutex);
-  const int failed = lock_path[0] && unlink(lock_path) && access(lock_path, F_OK) == 0;
+  const int left = lock_path[0] && unlink(lock_path) && access(lock_path, F_OK) == 0;
+  const int failed = left && !unread;
   if (!failed) {
+    unread = 0;
     memset(&stored, 0, sizeof stored);
     generation++;
   }
@@ -141,10 +138,14 @@ int settings_lock_clear(void) {
 
 enum settings_lock_answer settings_lock_check(const char *pin, long now, int *wait_seconds) {
   pthread_mutex_lock(&lock_mutex);
-  enum settings_lock_answer answer = SETTINGS_LOCK_OFF;
+  if (unread) {
+    read_stored(now);
+    generation += !unread;
+  }
+  enum settings_lock_answer answer = unread ? SETTINGS_LOCK_WRONG : SETTINGS_LOCK_OFF;
   *wait_seconds = wait_left(now);
   if (stored.on && *wait_seconds) answer = SETTINGS_LOCK_WAIT;
-  else if (stored.on) {
+  else if (stored.on && !unread) {
     char hash[SETTINGS_LOCK_HASH_HEX + 1] = "";
     if (settings_lock_valid_pin(pin)) settings_lock_hash(stored.salt, pin, hash);
     const int right = hash[0] && same_text(hash, stored.hash, SETTINGS_LOCK_HASH_HEX);
@@ -157,6 +158,24 @@ enum settings_lock_answer settings_lock_check(const char *pin, long now, int *wa
   }
   pthread_mutex_unlock(&lock_mutex);
   return answer;
+}
+
+static void read_stored(long now) {
+  memset(&stored, 0, sizeof stored);
+  FILE *file = fopen(lock_path, "r");
+  unread = !file && errno != ENOENT;
+  char line[LINE_LIMIT];
+  int found = 0;
+  while (file && fgets(line, sizeof line, file)) found |= read_line(line, &stored);
+  if (file) {
+    unread = ferror(file) != 0;
+    fclose(file);
+  }
+  if (found != (FOUND_SALT | FOUND_HASH) || unread) memset(&stored, 0, sizeof stored);
+  else name_pin(&stored);
+  stored.on = unread || stored.pin_id[0];
+  const int wait = settings_lock_wait_after(stored.failures);
+  stored.wait_until = wait ? now + wait : 0;
 }
 
 static int read_line(const char *line, struct stored_lock *into) {

@@ -23,7 +23,7 @@ const describeMissingMedia = (source) => source
 
 const sidebar = [
   {
-    text: 'MightyBox RC3',
+    text: 'MightyBox RC4',
     items: [
       { text: 'Source preview', link: '/preview' },
       { text: 'Controllers', link: '/controllers' },
@@ -138,7 +138,7 @@ export default defineConfig({
   lang: 'en-AU',
   title: 'MightyBox',
   description:
-    'MightyBox RC3 source preview for the Fetch Mighty M616T, based on Freetvbox v1.0.15.',
+    'MightyBox RC4 source preview for the Fetch Mighty M616T, based on Freetvbox v1.0.16.',
   appearance: 'dark',
   cleanUrls: true,
   lastUpdated: true,
@@ -181,7 +181,7 @@ export default defineConfig({
   themeConfig: {
     siteTitle: 'MightyBox',
 
-    nav: [{ text: 'RC3 checklist', link: '/preview' }],
+    nav: [{ text: 'RC4 checklist', link: '/preview' }],
 
     sidebar,
 
@@ -204,8 +204,8 @@ export default defineConfig({
     docFooter: { prev: 'Previous', next: 'Next' },
 
     footer: {
-      message: 'MightyBox RC3 is for source review only. No supported installer or firmware is available.',
-      copyright: 'Based on James Furey’s Freetvbox v1.0.15 under GPL-3.0. Independent of Fetch TV and Telstra.'
+      message: 'MightyBox RC4 is for source review only. No supported installer or firmware is available.',
+      copyright: 'Based on James Furey’s Freetvbox v1.0.16 under GPL-3.0. Independent of Fetch TV and Telstra.'
     }
   }
 })

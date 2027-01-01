@@ -34,6 +34,16 @@ export const phoenixSigns = ({output = '', environment = {}, names = PHOENIX_DVR
   return Object.values(signs).some(Boolean) ? signs : null
 }
 
+export const startedWithStick = () => withAdvice(new Error(STICK_MESSAGE), 'Nothing was changed. Take the ' +
+  'stick out of the box, switch the box off and on at the wall, then try again.')
+
+export const stickInBox = () => withAdvice(new Error(STICK_MESSAGE),
+  'Nothing was changed. Take the stick out of the box, then try again.')
+
+export const requireNoStick = async ({shell, stop = startedWithStick}) => {
+  if ((await findPhoenixSigns({shell}))?.stick) throw stop()
+}
+
 export const phoenixNotice = (signs) => {
   if (signs?.files) {
     return 'PhoenixDVR files are on the hard drive. The install leaves them there. ' +

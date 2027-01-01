@@ -363,6 +363,11 @@ static const struct named_kind playback_phrases[] = {
   {"stop watching", VOICE_INTENT_STOP}, {"stop playing", VOICE_INTENT_STOP},
   {"stop tv", VOICE_INTENT_STOP}, {"stop this", VOICE_INTENT_STOP},
   {"back", VOICE_INTENT_BACK}, {"go back", VOICE_INTENT_BACK},
+  {"live", VOICE_INTENT_LIVE}, {"go live", VOICE_INTENT_LIVE},
+  {"go to live", VOICE_INTENT_LIVE}, {"goto live", VOICE_INTENT_LIVE},
+  {"jump to live", VOICE_INTENT_LIVE}, {"skip to live", VOICE_INTENT_LIVE},
+  {"back to live", VOICE_INTENT_LIVE}, {"go back to live", VOICE_INTENT_LIVE},
+  {"return to live", VOICE_INTENT_LIVE},
   {"next channel", VOICE_INTENT_CHANNEL_UP}, {"channel up", VOICE_INTENT_CHANNEL_UP},
   {"up a channel", VOICE_INTENT_CHANNEL_UP}, {"channel plus", VOICE_INTENT_CHANNEL_UP},
   {"previous channel", VOICE_INTENT_CHANNEL_DOWN}, {"channel down", VOICE_INTENT_CHANNEL_DOWN},
@@ -398,7 +403,13 @@ static int match_remind(const char *text, const struct voice_catalogue *catalogu
   struct voice_intent *out);
 static int channel_exists(const struct voice_catalogue *catalogue, int number);
 static int is_number(const char *text, int *value);
-static int match_volume(const char *text);
+static int match_volume(const char *text, const struct voice_catalogue *catalogue);
+static int match_volume_words(const char *text);
+static int sounds_like_mute(const char *text, const struct voice_catalogue *catalogue);
+static int sounds_like_unmute(const char *text);
+static int is_long_mute(const char *text);
+static int word_in_names(const char *word, const struct voice_catalogue *catalogue);
+static int in_list(const char *text, const char *const *list, size_t count);
 static int match_subtitles(const char *text);
 static int match_playback(const char *text);
 static int match_channel_filter(const char *text);
@@ -457,7 +468,7 @@ void voice_intent_match(const char *heard, const struct voice_catalogue *catalog
   snprintf(out->query, sizeof out->query, "%s", text);
   if (!text[0]) return;
   build_targets(catalogue);
-  const int volume = match_volume(text);
+  const int volume = match_volume(text, catalogue);
   if (volume) {
     out->kind = (enum voice_intent_kind)volume;
     return;
@@ -921,7 +932,7 @@ static int is_number(const char *text, int *value) {
   return 1;
 }
 
-static int match_volume(const char *text) {
+static int match_volume(const char *text, const struct voice_catalogue *catalogue) {
   static const char *const up[] = {
     "volume up", "turn it up", "turn up the volume", "turn the volume up", "louder", "turn up",
     "volume louder",
@@ -930,15 +941,102 @@ static int match_volume(const char *text) {
     "volume down", "turn it down", "turn down the volume", "turn the volume down", "quieter",
     "softer", "turn down", "volume quieter",
   };
-  static const char *const mute[] = {"mute", "unmute", "volume off", "mute the sound", "sound off"};
-  for (size_t i = 0; i < sizeof up / sizeof *up; i++) {
-    if (!strcmp(text, up[i])) return VOICE_INTENT_VOLUME_UP;
+  static const char *const mute[] = {"mute", "volume off", "mute the sound", "sound off"};
+  if (in_list(text, up, sizeof up / sizeof *up)) return VOICE_INTENT_VOLUME_UP;
+  if (in_list(text, down, sizeof down / sizeof *down)) return VOICE_INTENT_VOLUME_DOWN;
+  if (in_list(text, mute, sizeof mute / sizeof *mute)) return VOICE_INTENT_MUTE;
+  if (!strcmp(text, "unmute")) return VOICE_INTENT_UNMUTE;
+  if (sounds_like_mute(text, catalogue)) return VOICE_INTENT_MUTE;
+  const int volume = sounds_like_unmute(text)
+    ? VOICE_INTENT_UNMUTE
+    : match_volume_words(text);
+  return volume && best_title_score(text, catalogue) < SCORE_EXACT ? volume : 0;
+}
+
+static int match_volume_words(const char *text) {
+  static const char *const sound_words[] = {"volume", "sound", "audio"};
+  static const char *const tv_words[] = {"tv", "television", "telly", "tele", "it", "that"};
+  static const char *const small_words[] = {"the", "my", "a", "bit", "little", "now"};
+  static const char *const up[] = {
+    "up", "turn up", "louder", "make louder", "turn louder", "higher", "turn higher", "raise",
+    "increase",
+  };
+  static const char *const down[] = {
+    "down", "turn down", "quieter", "softer", "make quieter", "make softer", "lower",
+    "turn lower", "reduce", "decrease",
+  };
+  static const char *const mute[] = {"mute", "muted", "mut", "on mute", "put on mute", "mute on",
+    "mute up", "mute app"};
+  static const char *const unmute[] = {"unmute", "un mute", "unmuted", "mute off"};
+  static const char *const off[] = {"off", "turn off", "switch off", "shut off"};
+  static const char *const on[] = {"on", "back on", "turn on", "turn back on", "switch on"};
+  struct tokens tokens;
+  tokenise(text, &tokens);
+  int names_sound = 0;
+  int names_tv = 0;
+  for (int i = tokens.count - 1; i >= 0; i--) {
+    const char *word = tokens.word[i];
+    const int sound = in_list(word, sound_words, sizeof sound_words / sizeof *sound_words);
+    const int tv = in_list(word, tv_words, sizeof tv_words / sizeof *tv_words);
+    const int small = in_list(word, small_words, sizeof small_words / sizeof *small_words);
+    names_sound |= sound;
+    names_tv |= tv;
+    if (sound || tv || small) remove_token(&tokens, i);
   }
-  for (size_t i = 0; i < sizeof down / sizeof *down; i++) {
-    if (!strcmp(text, down[i])) return VOICE_INTENT_VOLUME_DOWN;
+  char rest[VOICE_INTENT_TEXT];
+  join_tokens(&tokens, rest, sizeof rest);
+  if (in_list(rest, unmute, sizeof unmute / sizeof *unmute)) return VOICE_INTENT_UNMUTE;
+  const int plain_mute = strcmp(rest, "mut") || names_sound || names_tv;
+  if (plain_mute && in_list(rest, mute, sizeof mute / sizeof *mute)) return VOICE_INTENT_MUTE;
+  if (names_sound && in_list(rest, off, sizeof off / sizeof *off)) return VOICE_INTENT_MUTE;
+  if (names_sound && in_list(rest, on, sizeof on / sizeof *on)) return VOICE_INTENT_UNMUTE;
+  const int named = names_sound || names_tv || !strcmp(rest, "louder") ||
+    !strcmp(rest, "quieter") || !strcmp(rest, "softer");
+  if (!named) return 0;
+  if (in_list(rest, up, sizeof up / sizeof *up)) return VOICE_INTENT_VOLUME_UP;
+  return in_list(rest, down, sizeof down / sizeof *down) ? VOICE_INTENT_VOLUME_DOWN : 0;
+}
+
+static int sounds_like_mute(const char *text, const struct voice_catalogue *catalogue) {
+  static const char *const alike[] = {"mut", "mutt", "moot", "myut", "mewt", "meet"};
+  if (is_long_mute(text)) return 1;
+  return in_list(text, alike, sizeof alike / sizeof *alike) && !word_in_names(text, catalogue);
+}
+
+static int sounds_like_unmute(const char *text) {
+  static const char *const openers[] = {"a", "an", "ah"};
+  const char *rest = after_any(text, openers, sizeof openers / sizeof *openers);
+  return rest && !strncmp(rest, "mute", 4) && match_volume_words(rest) == VOICE_INTENT_MUTE;
+}
+
+static int is_long_mute(const char *text) {
+  return !strncmp(text, "mute", 4) && strspn(text + 4, "e") == strlen(text + 4);
+}
+
+static int word_in_names(const char *word, const struct voice_catalogue *catalogue) {
+  char name[VOICE_INTENT_TEXT];
+  for (int i = 0; i < catalogue->programme_count; i++) {
+    voice_intent_normalise(catalogue->programmes[i].title, name, sizeof name);
+    if (word_in(name, word)) return 1;
   }
-  for (size_t i = 0; i < sizeof mute / sizeof *mute; i++) {
-    if (!strcmp(text, mute[i])) return VOICE_INTENT_MUTE;
+  for (int i = 0; i < catalogue->recording_count; i++) {
+    voice_intent_normalise(catalogue->recordings[i], name, sizeof name);
+    if (word_in(name, word)) return 1;
+  }
+  for (int i = 0; i < catalogue->other_title_count; i++) {
+    voice_intent_normalise(catalogue->other_titles[i], name, sizeof name);
+    if (word_in(name, word)) return 1;
+  }
+  for (int i = 0; i < catalogue->channel_count; i++) {
+    voice_intent_normalise(catalogue->channels[i].name, name, sizeof name);
+    if (word_in(name, word)) return 1;
+  }
+  return 0;
+}
+
+static int in_list(const char *text, const char *const *list, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    if (!strcmp(text, list[i])) return 1;
   }
   return 0;
 }

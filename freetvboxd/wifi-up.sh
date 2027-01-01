@@ -45,7 +45,7 @@ restore_unconfirmed_settings() {
 }
 
 import_fetch_settings() {
-  [ -f $conf ] && return 0
+  is_gone $conf || return 0
   [ -f $fetch_conf ] || return 1
   local psk security
   psk=$(setting passwd $fetch_conf)
@@ -54,6 +54,11 @@ import_fetch_settings() {
   printf 'ssid=%s\npsk=%s\nsecurity=%s\ncipher=%s\n' "$(setting ssid $fetch_conf)" "$psk" \
     "$security" "$(cipher_of "$(setting encrypttype $fetch_conf)")" > $conf
   log "IMPORTED Fetch Wi-Fi settings security=$security"
+}
+
+is_gone() {
+  case "$(ls -d $1 2>&1)" in *": No such file or directory") return 0 ;; esac
+  return 1
 }
 
 security_of() {

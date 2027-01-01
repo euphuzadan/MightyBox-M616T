@@ -15,8 +15,12 @@ mkdir -p third-party
 fetch() {
   [ -d "third-party/$1/.git" ] || git clone -q "$2" "third-party/$1"
   case "$(git -C "third-party/$1" rev-parse HEAD)" in "$3"*) return 0 ;; esac
+  patch_core "$1"
   git -C "third-party/$1" fetch -q --depth 1 origin "$3" 2>/dev/null || git -C "third-party/$1" fetch -q origin
   git -C "third-party/$1" checkout -q "$3"
+}
+patch_core() {
+  sh freetvbox-games/cores/patch-core.sh "third-party/$1" ${2:+"$2"}
 }
 fetch fceumm https://github.com/libretro/libretro-fceumm.git "$fceumm_commit"
 fetch sameboy https://github.com/LIJI32/SameBoy.git "$sameboy_commit"
@@ -24,6 +28,7 @@ fetch supafaust https://github.com/libretro/supafaust.git "$supafaust_commit"
 fetch mgba https://github.com/libretro/mgba.git "$mgba_commit"
 fetch clownmdemu-libretro https://github.com/Clownacy/clownmdemu-libretro.git "$clownmdemu_commit"
 git -C third-party/clownmdemu-libretro submodule update -q --init --recursive --depth 1
+patch_core clownmdemu-libretro freetvbox-games/cores/patches/clownmdemu-restored-colours.patch
 fetch Gearsystem https://github.com/drhelius/Gearsystem.git "$gearsystem_commit"
 fetch pcsx_rearmed https://github.com/libretro/pcsx_rearmed.git "$pcsx_commit"
 fetch stella2014-libretro https://github.com/libretro/stella2014-libretro.git "$stella_commit"

@@ -57,6 +57,6 @@ static struct button_capture_result learn(const struct button_press *press) {
   if (button == REMOTE_BUTTON_NONE) {
     return (struct button_capture_result){BUTTON_CAPTURE_FAILED, button};
   }
-  remote_button_held(remote_button_extra_key(press->code), press->repeated, press->at_ms);
+  remote_button_wait_for_end(remote_button_extra_key(press->code), press->at_ms);
   return (struct button_capture_result){BUTTON_CAPTURE_LEARNT, button};
 }

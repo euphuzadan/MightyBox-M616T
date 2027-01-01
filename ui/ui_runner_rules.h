@@ -59,6 +59,8 @@
 #define RUNNER_ROPE_LENGTH 400.0f
 #define RUNNER_ROPE_SWING 0.7f
 #define RUNNER_ROPE_LET_GO 0.85f
+#define RUNNER_ROPE_LATEST 1.1f
+#define RUNNER_ROPES 3
 #define RUNNER_BEST_FLAG_METRES 50
 #define RUNNER_ZONE_METRES 1000
 #define RUNNER_BEAM_MS 1000
@@ -82,6 +84,8 @@ enum runner_flyer_kind {
 enum runner_cue_kind {
   RUNNER_NEEDED_CUE, RUNNER_EXTRA_CUE, RUNNER_AIR_CUE, RUNNER_BAIT_CUE, RUNNER_BAIT_AIR_CUE
 };
+
+enum runner_rope_kind { RUNNER_ROPE, RUNNER_HIGH_ROPE, RUNNER_NEXT_ROPE };
 
 enum runner_pickup_kind { RUNNER_YELLOW_CHIP, RUNNER_SHIELD_CHIP };
 
@@ -141,6 +145,12 @@ struct runner_rope {
   uint8_t shown;
   uint8_t held;
   uint8_t spent;
+  uint8_t kind;
+  uint8_t linked;
+  uint8_t needed;
+  uint8_t leap;
+  uint8_t asked;
+  uint8_t swings;
 };
 
 struct runner_flyer {
@@ -179,7 +189,7 @@ struct runner_game {
   struct runner_pickup pickups[RUNNER_PICKUPS];
   struct runner_platform platforms[RUNNER_PLATFORMS];
   struct runner_cue cues[RUNNER_CUES];
-  struct runner_rope rope;
+  struct runner_rope ropes[RUNNER_ROPES];
   struct runner_flyer flyers[RUNNER_FLYERS];
   struct runner_portal portal;
   int platform_count;
@@ -234,6 +244,7 @@ struct runner_game {
   int phrase_step;
   int last_phrase;
   int joined;
+  int leaps_in_row;
   int lessons;
   int forced[2];
   int forced_count;
@@ -258,6 +269,11 @@ int runner_bait_due(const struct runner_game *game);
 float runner_press_floor(int metres);
 float runner_best_flag_x(const struct runner_game *game);
 int runner_zone_at(int metres);
+const struct runner_rope *runner_rope_held(const struct runner_game *game);
+const struct runner_rope *runner_rope_near(const struct runner_game *game);
+int runner_rope_swings_on(const struct runner_rope *rope);
+struct runner_rope runner_rope_hung(float meets, enum runner_rope_kind kind);
+float runner_rope_length(const struct runner_rope *rope);
 float runner_rope_end_x(const struct runner_rope *rope);
 float runner_rope_end_height(const struct runner_rope *rope);
 float runner_flyer_height(const struct runner_game *game, const struct runner_flyer *flyer);

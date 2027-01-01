@@ -18,6 +18,7 @@
 #include "cjson/cJSON.h"
 #include "disk_flush.h"
 #include "durable_file.h"
+#include "folder_reader.h"
 #include "large_file.h"
 #include "open_files.h"
 #include "recorded_length.h"
@@ -38,11 +39,13 @@ static int cut_unlink(const char *path);
 static ssize_t cut_write(int file, const void *bytes, size_t size);
 static int cut_flush(int file);
 static int cut_utimes(const char *path, const struct timeval times[2]);
+static int next_with_error(struct folder_reader *folder, struct folder_entry *entry);
 
 #define SPARE_BYTES spare_bytes
 #define BLOCK_PAUSE_US 0
 #define FIRST_LOOK_SECONDS 0
 #define LOOK_SECONDS 0
+#define LOOK_AFTER_ERROR_SECONDS 0
 #define PROC_ROOT proc_root
 static long long spare_bytes;
 static char proc_root[PATH_MAX];
@@ -52,17 +55,20 @@ static char proc_root[PATH_MAX];
 #define write cut_write
 #define utimes cut_utimes
 #define disk_flush_open cut_flush
+#define folder_next next_with_error
 #include "../split_recordings.c"
 #undef rename
 #undef unlink
 #undef write
 #undef utimes
 #undef disk_flush_open
+#undef folder_next
 
 #define PACKETS 6000
 
 static char root[PATH_MAX];
 static int failures;
+static int folder_error;
 static char shifted[40];
 static unsigned shifted_by;
 static enum tvh_finding finding = TVH_FOUND;
@@ -76,6 +82,7 @@ static void test_flushes_before_it_swaps(void);
 static void test_every_power_cut(void);
 static void test_waits_for_the_end_of_the_recording(void);
 static void test_leaves_other_recordings_alone(void);
+static void test_looks_again_after_a_read_error(void);
 static void test_parts_over_the_32_bit_limits(void);
 static void setup(int parts, int gap_seconds);
 static void write_part(const char *name, int start_seconds, int seconds, char mark, int torn);
@@ -103,6 +110,7 @@ int main(void) {
   test_every_power_cut();
   test_waits_for_the_end_of_the_recording();
   test_leaves_other_recordings_alone();
+  test_looks_again_after_a_read_error();
   if (getenv("LARGE_PARTS")) test_parts_over_the_32_bit_limits();
   char command[PATH_MAX + 16];
   snprintf(command, sizeof command, "rm -r '%s'", folder);
@@ -264,6 +272,21 @@ static void test_leaves_other_recordings_alone(void) {
     test, "are never joined");
 }
 
+static void test_looks_again_after_a_read_error(void) {
+  const char *test = "a folder with a read error";
+  setup(2, 60);
+  looked_until = 0;
+  pending_count = 0;
+  folder_error = 1;
+  expect(find_changed_entries() < 0, test, "the error is told, so the next look waits longer");
+  expect(!looked_until, test, "nothing counts as looked at");
+  folder_error = 0;
+  expect(!find_changed_entries(), test, "a good look has no error");
+  expect(looked_until && pending_count == 1, test, "the next look finds the recording");
+  join_pending();
+  expect(!pending_count && joined_right(2), test, "and joins it");
+}
+
 static void test_parts_over_the_32_bit_limits(void) {
   const char *test = "parts of over 2 GB";
   const long long middle = 188LL * 12000000;
@@ -410,6 +433,13 @@ static int64_t size_of(const char *name) {
 
 static void part_path(char *out, const char *name) {
   snprintf(out, PATH_MAX, "%s/alpine/recordings/%s", root, name);
+}
+
+static int next_with_error(struct folder_reader *folder, struct folder_entry *entry) {
+  const int found = folder_next(folder, entry);
+  if (found || !folder_error) return found;
+  errno = EOVERFLOW;
+  return -1;
 }
 
 static void change(char what) {

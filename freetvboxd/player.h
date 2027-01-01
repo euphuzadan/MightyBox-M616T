@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include "ui.h"
 
+#define PIP_UNAVAILABLE_TEXT "Picture in picture isn't available"
+
 enum player_media {
   PLAYER_LIVE,
   PLAYER_RECORDING,
@@ -16,6 +18,7 @@ enum player_media {
 
 struct player_pip_view {
   int open;
+  int beside;
   int window_focused;
   int corner;
   int window_owns_tuner;
@@ -62,6 +65,7 @@ void player_choose_subtitles(int id);
 void player_set_paused(int paused);
 void player_expect_media(int expected);
 void player_skip(int seconds);
+void player_skip_ads(int seconds);
 void player_set_speed(int speed);
 void player_set_tempo(int percent);
 unsigned player_stop(void);
@@ -81,6 +85,7 @@ unsigned player_pip_corner(int corner);
 unsigned player_pip_focus(int window);
 unsigned player_pip_close(const char *message);
 void player_pip_window_covered(void);
+void player_note_new_format(void);
 int player_pip_close_and_wait(int timeout_ms);
 int player_is_stopped(void);
 

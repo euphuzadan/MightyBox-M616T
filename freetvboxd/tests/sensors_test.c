@@ -136,8 +136,12 @@ static void test_picture_hertz(void) {
   expect(picture_hertz_of(7) == 50, "picture hertz", "1080i50");
   expect(picture_hertz_of(13) == 50, "picture hertz", "1080p50");
   expect(picture_hertz_of(6) == 60, "picture hertz", "720p60");
+  expect(picture_hertz_of(8) == 60, "picture hertz", "1080i60");
+  expect(picture_hertz_of(9) == 60, "picture hertz", "1080p60");
+  expect(picture_hertz_of(14) == 24, "picture hertz", "2160p24");
   expect(picture_hertz_of(17) == 50, "picture hertz", "2160p50");
   expect(picture_hertz_of(18) == 60, "picture hertz", "2160p60");
+  expect(!picture_hertz_of(-1) && !picture_hertz_of(19), "picture hertz", "a format out of range");
 }
 
 static void test_tv_name(void) {

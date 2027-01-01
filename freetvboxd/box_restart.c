@@ -5,6 +5,7 @@
 #include "box_restart.h"
 #include "chip_watchdog.h"
 #include "durable_save.h"
+#include "pip_way.h"
 
 #define UPDATE_SCRIPT "/root/freetvbox/update.sh"
 
@@ -38,6 +39,7 @@ static int restart_with(const char *update_clean_reboot) {
   printf("FREETVBOXD RESTART CLEAN_REBOOT via=%s\n", has_update_script ? "update.sh" : "fallback");
   fflush(stdout);
   if (system(FORCED_REBOOT_AFTER_90_SECONDS)) printf("FREETVBOXD RESTART FORCED_REBOOT failed\n");
+  pip_way_note_restart();
   durable_save_flush();
   boot_cause_before_clean_reboot();
   chip_watchdog_stop("box-restart");

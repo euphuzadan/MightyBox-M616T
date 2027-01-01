@@ -185,6 +185,10 @@ static void test_record_needs_a_unique_title(void);
 static void test_watch_a_programme_on_now(void);
 static void test_unmatched_text_searches(void);
 static void test_screens_settings_and_volume(void);
+static void test_volume_words(void);
+static void test_words_that_sound_like_mute(void);
+static void expect_kind_in(const struct voice_catalogue *names, const char *heard,
+  enum voice_intent_kind kind);
 static void test_search_lists_guide_then_recordings(void);
 static void test_places_by_name(void);
 static void test_misheard_on_the_box(void);
@@ -221,6 +225,8 @@ int main(void) {
   test_watch_a_programme_on_now();
   test_unmatched_text_searches();
   test_screens_settings_and_volume();
+  test_volume_words();
+  test_words_that_sound_like_mute();
   test_search_lists_guide_then_recordings();
   test_places_by_name();
   test_misheard_on_the_box();
@@ -340,6 +346,78 @@ static void test_screens_settings_and_volume(void) {
   expect_kind("louder", VOICE_INTENT_VOLUME_UP);
   expect_kind("turn it down", VOICE_INTENT_VOLUME_DOWN);
   expect_kind("mute", VOICE_INTENT_MUTE);
+}
+
+static void test_volume_words(void) {
+  static const struct corpus_case cases[] = {
+    {"Mute television.", VOICE_INTENT_MUTE, 0}, {"Mute,", VOICE_INTENT_MUTE, 0},
+    {"Mute the TV.", VOICE_INTENT_MUTE, 0}, {"mute the sound", VOICE_INTENT_MUTE, 0},
+    {"mute it", VOICE_INTENT_MUTE, 0}, {"Mut the television", VOICE_INTENT_MUTE, 0},
+    {"put it on mute", VOICE_INTENT_MUTE, 0}, {"on mute", VOICE_INTENT_MUTE, 0},
+    {"Turn the sound off", VOICE_INTENT_MUTE, 0}, {"please mute the telly", VOICE_INTENT_MUTE, 0},
+    {"M. U. T. E. E. E. E. E. E. E", VOICE_INTENT_MUTE, 0},
+    {"Unmute.", VOICE_INTENT_UNMUTE, 0}, {"Un mute the TV", VOICE_INTENT_UNMUTE, 0},
+    {"unmute the sound", VOICE_INTENT_UNMUTE, 0},
+    {"turn the sound back on", VOICE_INTENT_UNMUTE, 0},
+    {"Mute up.", VOICE_INTENT_MUTE, 0}, {"mute app", VOICE_INTENT_MUTE, 0},
+    {"Um, mute.", VOICE_INTENT_MUTE, 0}, {"mute on", VOICE_INTENT_MUTE, 0},
+    {"A mute.", VOICE_INTENT_UNMUTE, 0}, {"An mute", VOICE_INTENT_UNMUTE, 0},
+    {"Ah, mute.", VOICE_INTENT_UNMUTE, 0}, {"A mute the TV.", VOICE_INTENT_UNMUTE, 0},
+    {"a mute witness", VOICE_INTENT_SEARCH, 0}, {"find a mute", VOICE_INTENT_SEARCH, 0},
+    {"Turn it up a bit.", VOICE_INTENT_VOLUME_UP, 0},
+    {"turn the TV up", VOICE_INTENT_VOLUME_UP, 0},
+    {"a little louder", VOICE_INTENT_VOLUME_UP, 0},
+    {"increase the volume", VOICE_INTENT_VOLUME_UP, 0},
+    {"make it louder", VOICE_INTENT_VOLUME_UP, 0},
+    {"Turn the television down", VOICE_INTENT_VOLUME_DOWN, 0},
+    {"lower the volume", VOICE_INTENT_VOLUME_DOWN, 0},
+    {"make it quieter please", VOICE_INTENT_VOLUME_DOWN, 0},
+    {"sound down", VOICE_INTENT_VOLUME_DOWN, 0},
+    {"Back it up", VOICE_INTENT_SEARCH, 0}, {"Up to it", VOICE_INTENT_SEARCH, 0},
+    {"Down to it", VOICE_INTENT_SEARCH, 0}, {"Box up", VOICE_INTENT_SEARCH, 0},
+    {"turn the TV off", VOICE_INTENT_SUGGEST, 0}, {"up", VOICE_INTENT_SEARCH, 0},
+    {"Surround sound.", VOICE_INTENT_OPEN, UI_PLACE_SURROUND_SOUND},
+    {"menu sounds", VOICE_INTENT_OPEN, UI_PLACE_MENU_SOUNDS},
+    {"Falling down,", VOICE_INTENT_SEARCH, 0}, {"find mute", VOICE_INTENT_SEARCH, 0},
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+    expect_kind(cases[i].heard, cases[i].kind);
+  }
+}
+
+static void test_words_that_sound_like_mute(void) {
+  static const struct voice_programme meeting[] = {
+    {"Meet the Press", 7, NOW + HOUR, NOW + 2 * HOUR, 1},
+    {"Teenage Mutant Ninja Turtles", 11, NOW + HOUR, NOW + 2 * HOUR, 2},
+  };
+  static const struct voice_programme mutants = {
+    "Teenage Mutant Ninja Turtles", 11, NOW + HOUR, NOW + 2 * HOUR, 2,
+  };
+  static const char *const met[] = {"When We Meet Again"};
+  static const struct voice_programme sound_up = {"Turn the Sound Up", 2, NOW, NOW + HOUR, 3};
+  static const struct voice_programme mute_films[] = {
+    {"Mute Up", 2, NOW, NOW + HOUR, 4}, {"A Mute", 2, NOW + HOUR, NOW + 2 * HOUR, 5},
+  };
+  const struct voice_catalogue films = {channels, 1, mute_films, 2, NULL, 0, NOW, NULL, 0};
+  const struct voice_catalogue with_meet = {channels, 1, meeting, 2, NULL, 0, NOW, NULL, 0};
+  const struct voice_catalogue no_meet = {channels, 1, &mutants, 1, NULL, 0, NOW, NULL, 0};
+  const struct voice_catalogue recorded = {channels, 1, &mutants, 1, met, 1, NOW, NULL, 0};
+  const struct voice_catalogue song = {channels, 1, &sound_up, 1, NULL, 0, NOW, NULL, 0};
+  expect_kind_in(&no_meet, "Mut.", VOICE_INTENT_MUTE);
+  expect_kind_in(&no_meet, "Meet.", VOICE_INTENT_MUTE);
+  expect_kind_in(&with_meet, "Mut.", VOICE_INTENT_MUTE);
+  expect_kind_in(&with_meet, "Meet.", VOICE_INTENT_SEARCH);
+  expect_kind_in(&recorded, "Meet.", VOICE_INTENT_SEARCH);
+  expect_kind_in(&with_meet, "Meet the Press", VOICE_INTENT_SEARCH);
+  expect_kind_in(&no_meet, "Meet the Press", VOICE_INTENT_SEARCH);
+  expect_kind_in(&no_meet, "find meet", VOICE_INTENT_SEARCH);
+  expect_kind_in(&no_meet, "Mutant", VOICE_INTENT_SEARCH);
+  expect_kind_in(&song, "turn the sound up", VOICE_INTENT_SEARCH);
+  expect_kind_in(&with_meet, "Mute.", VOICE_INTENT_MUTE);
+  expect_kind_in(&films, "Mute up.", VOICE_INTENT_SEARCH);
+  expect_kind_in(&films, "A mute.", VOICE_INTENT_SEARCH);
+  expect_kind_in(&films, "Mute.", VOICE_INTENT_MUTE);
+  expect_kind_in(&films, "Unmute.", VOICE_INTENT_UNMUTE);
 }
 
 static void test_search_lists_guide_then_recordings(void) {
@@ -502,6 +580,13 @@ static void test_playback_commands(void) {
   expect_kind("stop", VOICE_INTENT_STOP);
   expect_kind("back", VOICE_INTENT_BACK);
   expect_kind("go back", VOICE_INTENT_BACK);
+  expect_kind("live", VOICE_INTENT_LIVE);
+  expect_kind("Go to live.", VOICE_INTENT_LIVE);
+  expect_kind("jump to live please", VOICE_INTENT_LIVE);
+  expect_kind("back to live", VOICE_INTENT_LIVE);
+  expect_place("live TV", UI_PLACE_LIVE_TV);
+  expect_place("go to live TV", UI_PLACE_LIVE_TV);
+  expect_place("channel list", UI_PLACE_LIVE_TV);
   expect_kind("next channel", VOICE_INTENT_CHANNEL_UP);
   expect_kind("channel up", VOICE_INTENT_CHANNEL_UP);
   expect_kind("channel down", VOICE_INTENT_CHANNEL_DOWN);
@@ -649,8 +734,13 @@ static void expect_tune(const char *heard, int number) {
 }
 
 static void expect_kind(const char *heard, enum voice_intent_kind kind) {
+  expect_kind_in(&catalogue, heard, kind);
+}
+
+static void expect_kind_in(const struct voice_catalogue *names, const char *heard,
+  enum voice_intent_kind kind) {
   struct voice_intent intent;
-  voice_intent_match(heard, &catalogue, &intent);
+  voice_intent_match(heard, names, &intent);
   if (intent.kind == kind) return;
   failures++;
   printf("FAIL \"%s\": wanted kind %d, got %d (channel %d, query \"%s\")\n", heard, kind,

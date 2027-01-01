@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 
 static pthread_mutex_t parental_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *parental_path;
+static int unread;
 static enum ui_rating_limit limit;
 static int unrated_needs_pin;
 static char blocked[PARENTAL_BLOCKED_LIMIT][UI_CHANNEL_UUID_SIZE];
@@ -23,6 +25,9 @@ static struct ui_pin_hours hours;
 static int unlock_minutes;
 static unsigned generation;
 
+static int still_unread(void);
+static void read_file(void);
+static void close_all(void);
 static void read_line(const char *line);
 static void read_hours(const char *text);
 static void add_blocked(const char *uuid);
@@ -33,20 +38,51 @@ static int save(void);
 void parental_load(const char *path) {
   pthread_mutex_lock(&parental_lock);
   parental_path = path;
+  read_file();
+  pthread_mutex_unlock(&parental_lock);
+}
+
+int parental_read_again(void) {
+  pthread_mutex_lock(&parental_lock);
+  const int failed = still_unread();
+  pthread_mutex_unlock(&parental_lock);
+  return failed;
+}
+
+static int still_unread(void) {
+  if (unread) read_file();
+  return unread;
+}
+
+static void read_file(void) {
   limit = UI_LIMIT_NONE;
   unrated_needs_pin = 0;
   blocked_count = 0;
   hours = (struct ui_pin_hours){0, UI_PIN_HOURS_FROM, UI_PIN_HOURS_UNTIL};
   unlock_minutes = 0;
-  FILE *file = fopen(path, "r");
+  errno = 0;
+  FILE *file = fopen(parental_path, "r");
+  unread = !file && errno != ENOENT;
   char line[LINE_SIZE];
   while (file && fgets(line, sizeof line, file)) {
     line[strcspn(line, "\r\n")] = 0;
     read_line(line);
   }
-  if (file) fclose(file);
+  if (file) {
+    unread = ferror(file) != 0;
+    fclose(file);
+  }
+  if (unread) close_all();
   generation++;
-  pthread_mutex_unlock(&parental_lock);
+}
+
+static void close_all(void) {
+  printf("FREETVBOXD PARENTAL NOT_READ\n");
+  limit = UI_LIMIT_G;
+  unrated_needs_pin = 1;
+  blocked_count = 0;
+  hours = (struct ui_pin_hours){0, UI_PIN_HOURS_FROM, UI_PIN_HOURS_UNTIL};
+  unlock_minutes = 0;
 }
 
 enum ui_rating_limit parental_limit(void) {
@@ -58,6 +94,10 @@ enum ui_rating_limit parental_limit(void) {
 
 int parental_set_limit(enum ui_rating_limit wanted) {
   pthread_mutex_lock(&parental_lock);
+  if (still_unread()) {
+    pthread_mutex_unlock(&parental_lock);
+    return 1;
+  }
   limit = ui_rating_limit_checked((int)wanted);
   const int failed = save();
   pthread_mutex_unlock(&parental_lock);
@@ -73,6 +113,10 @@ int parental_unrated_needs_pin(void) {
 
 int parental_set_unrated_needs_pin(int needs_pin) {
   pthread_mutex_lock(&parental_lock);
+  if (still_unread()) {
+    pthread_mutex_unlock(&parental_lock);
+    return 1;
+  }
   unrated_needs_pin = needs_pin != 0;
   const int failed = save();
   pthread_mutex_unlock(&parental_lock);
@@ -89,6 +133,10 @@ int parental_channel_blocked(const char *uuid) {
 int parental_set_channel_blocked(const char *uuid, int wanted) {
   if (!usable_uuid(uuid)) return 1;
   pthread_mutex_lock(&parental_lock);
+  if (still_unread()) {
+    pthread_mutex_unlock(&parental_lock);
+    return 1;
+  }
   const int at = blocked_index(uuid);
   if (wanted && at < 0) add_blocked(uuid);
   if (!wanted && at >= 0) {
@@ -145,6 +193,7 @@ void parental_describe(int pin_set, struct ui_parental *out) {
   out->blocked_count = blocked_count;
   out->hours = hours;
   out->unlock_minutes = unlock_minutes;
+  out->unread = unread;
   pthread_mutex_unlock(&parental_lock);
 }
 
@@ -158,6 +207,10 @@ struct ui_pin_hours parental_hours(void) {
 int parental_set_hours(const struct ui_pin_hours *wanted) {
   if (!ui_pin_hours_valid(wanted)) return 1;
   pthread_mutex_lock(&parental_lock);
+  if (still_unread()) {
+    pthread_mutex_unlock(&parental_lock);
+    return 1;
+  }
   hours = *wanted;
   hours.limited = wanted->limited != 0;
   const int failed = save();
@@ -175,6 +228,10 @@ int parental_unlock_minutes(void) {
 int parental_set_unlock_minutes(int minutes) {
   if (!ui_unlock_minutes_valid(minutes)) return 1;
   pthread_mutex_lock(&parental_lock);
+  if (still_unread()) {
+    pthread_mutex_unlock(&parental_lock);
+    return 1;
+  }
   unlock_minutes = minutes;
   const int failed = save();
   pthread_mutex_unlock(&parental_lock);

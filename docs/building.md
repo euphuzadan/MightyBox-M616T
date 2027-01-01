@@ -1,11 +1,11 @@
 ---
 title: Building and deploying
-description: "Build and test the MightyBox RC3 source preview locally. The installer options describe upstream Freetvbox."
+description: "Build and test the MightyBox RC4 source preview locally. The installer options describe upstream Freetvbox."
 ---
 
 # Building and deploying
 
-> **Source review only.** Start with the [MightyBox RC3 checks](preview.md). The toolchain and component list come from Freetvbox v1.0.15. Keep this checkout separate from live boxes and saved maintenance credentials.
+> **Source review only.** Start with the [MightyBox RC4 checks](preview.md). The toolchain and component list come from Freetvbox v1.0.16. Keep this checkout separate from live boxes and saved maintenance credentials.
 
 The Fetch Mighty runs 32-bit ARM Linux (`armv7`, hard float, glibc `2.18`). Device builds use a Docker cross-compiler. You can also build and run the TV and web apps on a Mac without a box.
 
@@ -38,7 +38,7 @@ Finished parts are kept in `~/.cache/freetvbox` and shared between git worktrees
 
 ### Your own releases
 
-MightyBox RC3 disables signing, publication and stock software updates. Keep the `-mighty` version suffix. Review the [source checklist](preview.md) before testing and the [fork guide](forks.md) before planning an independent distribution.
+MightyBox RC4 disables signing, publication and stock software updates. Keep the `-mighty` version suffix. Review the [source checklist](preview.md) before testing and the [fork guide](forks.md) before planning an independent distribution.
 
 ## Test
 
@@ -53,7 +53,7 @@ MightyBox RC3 disables signing, publication and stock software updates. Keep the
 | `sh tools/check-files.sh`              | No video, and no large file outside its list          |
 | `sh tools/health/preflight.sh`         | Local Mac builds, tests and checks for memory leaks   |
 
-Both full and `--quick` preflight run in this checkout. RC3 ignores `FTB_REMOTE` and skips the legacy `ftb-remote` helper. Use a local Docker engine and builder. The builds can still download dependencies. Run the checks in an isolated account with no saved box logins.
+Both full and `--quick` preflight run in this checkout. RC4 ignores `FTB_REMOTE` and skips the legacy `ftb-remote` helper. Use a local Docker engine and builder. The builds can still download dependencies. Run the checks in an isolated account with no saved box logins.
 
 If you add a file to `/tmp/sda1/freetvbox` on the box, say in `freetvboxd/reset_settings.c` whether [Reset settings](/reset-settings) clears it. A test fails until you do.
 
@@ -86,7 +86,7 @@ The local site runs at `/MightyBox/`. Missing reference screenshots and videos h
 
 ## Installer
 
-These options document the upstream installer. The MightyBox RC3 desktop app runs in simulator mode only. The [preview command line](command-line.md) accepts only help and version requests. A separately installed Freetvbox command can reuse saved credentials and modify an existing box. Keep it out of the review environment.
+These options document the upstream installer. The MightyBox RC4 desktop app runs in simulator mode only. The [preview command line](command-line.md) accepts only help and version requests. A separately installed Freetvbox command can reuse saved credentials and modify an existing box. Keep it out of the review environment.
 
 The installer keeps the details and logins of your box on the computer, in `~/.config/freetvbox`, or in the folder that `FREETVBOX_HOME` names.
 
@@ -141,7 +141,7 @@ On macOS and Linux the program goes to `~/.local/share/freetvbox`, with a launch
 
 ## Deploying to a box
 
-RC3 has no supported deployment procedure. The legacy deployment script and Telnet helper have been removed. Any future device tests need a clean build and a verified rollback path. See [the device checklist](preview.md#before-distributing-a-device-build).
+RC4 has no supported deployment procedure. The legacy deployment script and Telnet helper have been removed. Any future device tests need a clean build and a verified rollback path. See [the device checklist](preview.md#before-distributing-a-device-build).
 
 > [!IMPORTANT]<br>
 > Never run `poweroff` or `halt` on the box. It then ignores the remote and the network until somebody switches it off and on at the wall.

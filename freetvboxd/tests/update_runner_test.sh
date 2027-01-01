@@ -22,6 +22,15 @@ main() {
   test_full_disk_keeps_a_complete_version
   test_locked_file_stops_the_update_with_the_old_files
   test_locked_file_does_not_keep_a_trial_open
+  test_dead_drive_keeps_the_trial_for_the_next_start
+  test_unreadable_running_file_stops_the_update
+  test_unreadable_new_file_stops_the_update
+  test_script_that_does_not_parse_gets_a_second_try
+  test_short_boots_stay_when_the_kids_menu_cannot_be_read
+  test_unreadable_old_file_keeps_the_trial
+  test_go_back_with_no_previous_files_ends
+  test_full_drive_with_no_previous_files_ends_the_trial
+  test_short_read_error_keeps_the_trial_and_the_old_files
   test_go_back_to_an_own_version_name
   test_power_cuts
   [ $failures = 0 ] || { echo "update_runner_test: $failures failures"; exit 1; }
@@ -291,6 +300,160 @@ test_locked_file_does_not_keep_a_trial_open() {
   update data-ready
   expect "$(test -e $root/home/update/trial && echo open)" open \
     "locked new file, bad start: tries again at the next boot"
+}
+
+test_dead_drive_keeps_the_trial_for_the_next_start() {
+  setup
+  installed freetvboxd "freetvboxd b"
+  installed watchdog.sh "echo b"
+  release freetvboxd "freetvboxd c"
+  release watchdog.sh "echo c"
+  echo c > $root/data/update/next/version
+  lose_drive_at watchdog.sh
+  update apply c b
+  expect "$(cat $root/data/freetvboxd $root/data/watchdog.sh)" "freetvboxd cecho b" \
+    "dead drive: one file is new and one is old"
+  expect "$(cat $root/home/update/trial 2> /dev/null)" c "dead drive: the trial stays"
+  : > $root/home/update/rollback-pending
+  update data-ready
+  expect "$? $(cat $root/home/update/trial 2> /dev/null)" "1 c" "drive still dead: the trial stays"
+  rm $root/bin/mv $root/data/update
+  mv $root/data/lost $root/data/update
+  update boot
+  update data-ready
+  expect "$(cat $root/data/freetvboxd $root/data/watchdog.sh)" "freetvboxd becho b" \
+    "drive back: every old file is back"
+  expect "$(ls $root/home/update/trial $root/home/update/rollback-pending 2> /dev/null)" "" \
+    "drive back: the trial ended"
+}
+
+lose_drive_at() {
+  printf '#!/bin/sh\nfor to; do :; done\n[ "$to" = %s ] && { %s %s %s; : > %s; exit 1; }\nexec %s "$@"\n' \
+    "$root/data/$1" "$(command -v mv)" "$root/data/update" "$root/data/lost" "$root/data/update" "$(command -v mv)" > $root/bin/mv
+  chmod 755 $root/bin/mv
+}
+
+test_unreadable_running_file_stops_the_update() {
+  update_of_b_to_c
+  unreadable $root/data/freetvbox-web
+  update apply c b
+  expect "$? $(cat $root/data/freetvboxd)" "1 freetvboxd b" "unreadable running file: nothing changes"
+  expect "$(cat $root/home/update/failures)" "c 1" "unreadable running file: the failure is counted"
+  expect "$(ls $root/data | grep -cxF freetvbox-web)" 1 "unreadable running file: it is not deleted"
+  rm $root/data/freetvbox-web
+  update apply c b
+  expect "$? $(grep -cxF freetvbox-web $root/data/update/previous/absent)" "0 1" \
+    "missing running file: the update installs and lists it"
+}
+
+test_unreadable_new_file_stops_the_update() {
+  update_of_b_to_c
+  rm $root/data/update/next/freetvbox-web
+  unreadable $root/data/update/next/freetvbox-web
+  update apply c b
+  expect "$? $(cat $root/data/freetvboxd)" "1 freetvboxd b" "unreadable new file: nothing changes"
+  expect "$(ls $root/data/*.new $root/home/update/trial* 2> /dev/null)" "" \
+    "unreadable new file: no trial and no staged file is left"
+}
+
+test_script_that_does_not_parse_gets_a_second_try() {
+  update_of_b_to_c
+  release start-alpine.sh "if"
+  update apply c b
+  expect "$? $(cat $root/home/update/failures) $(cat $root/home/update/failed 2> /dev/null)" "1 c 1 " \
+    "script does not parse: not blocked at the first try"
+  update apply c b
+  expect "$? $(cat $root/home/update/failed) $(cat $root/data/freetvboxd)" "1 c freetvboxd b" \
+    "script does not parse: blocked at the second try"
+}
+
+update_of_b_to_c() {
+  setup
+  installed freetvboxd "freetvboxd b"
+  release freetvboxd "freetvboxd c"
+  release freetvbox-web "web c"
+  echo c > $root/data/update/next/version
+}
+
+unreadable() { ln -s $1 $1; }
+
+test_short_boots_stay_when_the_kids_menu_cannot_be_read() {
+  local name
+  for name in settings-lock kids-menu; do
+    short_boot_setup
+    kids_menu 2
+    : > $root/data/settings-lock
+    rm $root/data/$name
+    unreadable $root/data/$name
+    three_short_boots
+    expect "$(cat $root/data/freetvboxd)" "freetvboxd c" "short boots, $name cannot be read: stays"
+  done
+}
+
+test_unreadable_old_file_keeps_the_trial() {
+  failed_trial_of_c
+  installed freetvbox-web "web c"
+  unreadable $root/data/update/previous/freetvbox-web
+  update data-ready
+  expect "$? $(cat $root/home/update/trial 2> /dev/null)" "1 c" "unreadable old file: the trial stays"
+  expect "$(cat $root/data/freetvboxd $root/data/freetvbox-web)" "freetvboxd cweb c" \
+    "unreadable old file: no mix of two versions"
+  rm $root/data/update/previous/freetvbox-web
+  saved freetvbox-web "web b"
+  update data-ready
+  expect "$(cat $root/data/freetvboxd $root/data/freetvbox-web)" "freetvboxd bweb b" \
+    "old file reads again: every old file is back"
+}
+
+test_go_back_with_no_previous_files_ends() {
+  setup
+  installed freetvboxd "freetvboxd b"
+  for folder in previous ""; do
+    rm -r $root/data/update/$folder
+    : > $root/home/update/rollback-pending
+    update data-ready
+    expect "$? $(ls $root/home/update/rollback-pending 2> /dev/null)" "0 " "no update/$folder: the go back ends"
+  done
+}
+
+test_full_drive_with_no_previous_files_ends_the_trial() {
+  local folder
+  for folder in previous ""; do
+    failed_trial_of_c
+    rm -r $root/data/update/$folder
+    refuse_writes
+    update data-ready
+    expect "$? $(ls $root/home/update/trial $root/home/update/rollback-pending 2> /dev/null)" "0 " \
+      "full drive, no update/$folder: the trial ends"
+  done
+}
+
+refuse_writes() {
+  local name
+  for name in touch mkdir cp mv; do printf '#!/bin/sh\nexit 1\n' > $root/bin/$name; done
+  chmod 755 $root/bin/*
+}
+
+test_short_read_error_keeps_the_trial_and_the_old_files() {
+  failed_trial_of_c
+  mv $root/data/update/previous $root/data/update/unread
+  printf '#!/bin/sh\n[ ! -d %s ] || %s %s %s\nexec %s "$@"\n' $root/data/update/unread \
+    "$(command -v mv)" $root/data/update/unread $root/data/update/previous "$(command -v ls)" > $root/bin/ls
+  chmod 755 $root/bin/ls
+  update data-ready
+  expect "$? $(cat $root/home/update/trial 2> /dev/null)" "1 c" "short read error: the trial stays"
+  expect "$(cat $root/data/update/previous/freetvboxd 2> /dev/null)" "freetvboxd b" \
+    "short read error: the old files stay"
+  rm $root/bin/ls
+  update data-ready
+  expect "$(cat $root/data/freetvboxd) $(ls $root/home/update/trial 2> /dev/null)" "freetvboxd b " \
+    "short read error: the next start goes back"
+}
+
+failed_trial_of_c() {
+  short_boot_setup
+  echo c > $root/home/update/trial
+  : > $root/home/update/rollback-pending
 }
 
 test_go_back_to_an_own_version_name() {

@@ -8,7 +8,7 @@ import test from 'node:test'
 import {fileURLToPath} from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const version = '1.0.15-mighty'
+const version = '1.0.16-mighty'
 const base = `freetvbox-${version}`
 
 test('MightyBox source preview export', async (t) => {

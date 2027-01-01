@@ -271,7 +271,7 @@ test('a recording with no episode name shows its date once on a phone', {skip}, 
     .map((row) => ({name: row.querySelector('.episode-name').textContent.trim(),
       facts: row.querySelector('.facts').textContent.replaceAll('\u00a0', ' ')})))
   await context.close()
-  const dated = rows.filter(({name}) => /^(Today|Yesterday|\w{3} \d+ \w{3})$/.test(name))
+  const dated = rows.filter(({name}) => /^(Today|Yesterday|\w{3} \d+ \w{3}( \d{4})?)$/.test(name))
   assert.ok(dated.length > 0)
   for (const {name, facts} of dated) assert.ok(!facts.includes(name), facts)
   assert.ok(rows.some(({facts}) => /\w{3} \d+ \w{3}/.test(facts)))

@@ -18,7 +18,7 @@ const main = async () => {
   }
   const version = process.env.VERSION || await freetvboxdVersion()
   if (!/^[1-9]\d*\.\d+\.\d+-mighty$/.test(version) || version.length > 15) {
-    console.error('Use a MightyBox version such as 1.0.15-mighty, at most 15 characters.')
+    console.error('Use a MightyBox version such as 1.0.16-mighty, at most 15 characters.')
     process.exitCode = 1
     return
   }

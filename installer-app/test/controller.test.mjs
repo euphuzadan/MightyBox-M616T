@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -375,14 +375,43 @@ test('a stop that has a way back to Fetch carries the box to it, twice', async (
   for (const count of [1, 2]) {
     const {error} = await controller.checkBox({host: '192.0.2.40'})
     assert.deepEqual(error.olderBox, {mac: '02:00:00:00:00:40'})
-    assert.equal(error.advice, 'Nothing was changed. An update from Fetch may add the setting, ' +
-      'but this is untested. To go back to Fetch, search for the box again and choose it.')
+    assert.equal(error.advice, 'Nothing was changed. We recommend going back to Fetch. To do that, ' +
+      'search for the box again and choose it. A future update from Fetch may close Service Mode. If that happens, ' +
+      'you won\'t be able to install Freetvbox later.')
     const reply = controller.goBackToFetch({host: '192.0.2.40', mac: error.olderBox.mac})
     controller.answerPrompt({id: events.at(-1).id, answer: true})
     assert.deepEqual(await reply, {})
     assert.equal(given.length, count)
   }
   assert.deepEqual(given[0], ['192.0.2.40', '02:00:00:00:00:40'])
+})
+
+test('files that stay after the way back reach the window, and only then', async () => {
+  for (const [env, expected] of [[{FREETVBOX_FAKE_FILES_STAY: '1'}, {filesStay: true}], [{}, {}]]) {
+    const {controller, events} = makeController({env: {FREETVBOX_FAKE_OLDER: 'files', ...env}})
+    const reply = controller.goBackToFetch({host: '192.0.2.40', mac: '02:00:00:00:00:40'})
+    controller.answerPrompt({id: events.at(-1).id, answer: true})
+    assert.deepEqual(await reply, expected)
+  }
+})
+
+test('a way back that is cut leaves an uninstall that the list can finish', async () => {
+  const {controller, events} = makeController({env: {FREETVBOX_FAKE_OLDER: 'files', FREETVBOX_FAKE_FETCH_CUT: '1'}})
+  const reply = controller.goBackToFetch({host: '192.0.2.40', mac: '02:00:00:00:00:40'})
+  controller.answerPrompt({id: events.at(-1).id, answer: true})
+  assert.match((await reply).error.message, /couldn't confirm/)
+  const [box] = (await controller.findBoxes()).boxes
+  assert.deepEqual([box.kind, box.uninstall, box.level], ['unfinished', 'stopped', 'a'])
+})
+
+test('the stage of the way back reaches the window', async () => {
+  const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0', FREETVBOX_FAKE_OLDER: '1'}})
+  const {controller, events} = makeController({core: {...fake,
+    goBackToFetch: async ({onStage}) => onStage('Stage 4 of 9: deleting Freetvbox files')}})
+  const reply = controller.goBackToFetch({host: '192.0.2.40', mac: '02:00:00:00:00:40'})
+  controller.answerPrompt({id: events.at(-1).id, answer: true})
+  await reply
+  assert.ok(events.some(({type, text}) => type === 'going-back' && text === 'Stage 4 of 9: deleting Freetvbox files…'))
 })
 
 test('a way back that changed other settings says to leave the box on, and marks the stop', async () => {
@@ -443,7 +472,8 @@ test('an install that stops is unfinished with its answers, and is forgotten onc
   assert.equal(await unfinished(), null)
   await controller.checkBox({host: '192.0.2.52'})
   await run()
-  assert.deepEqual(await unfinished(), {action: 'install', answers, backupFile: null})
+  assert.deepEqual(await unfinished(), {action: 'install', answers, backupFile: null, withoutTv: false,
+    settingsCame: false, installId: null})
   assert.ok((await run({isCarryingOn: true})).result)
   assert.equal(await unfinished(), null)
 })
@@ -460,6 +490,7 @@ test('Finish the install leaves out what the first try already brought back', as
         given.push(args.options.chosen.answers)
         return fake.install(args)
       }}})
+    await fake.noteUnfinishedInstall({mac: UNFINISHED_MAC, action: 'install', answers: {source: 'last-install'}})
     await controller.checkBox({host: '192.0.2.52'})
     return controller.run({host: '192.0.2.52', mac: UNFINISHED_MAC, action: 'install',
       isCarryingOn: true, answers: {source: 'last-install', 'restore-recordings': true,
@@ -469,6 +500,106 @@ test('Finish the install leaves out what the first try already brought back', as
   assert.ok((await carryOn({lastInstall: {...lastInstall, hasSettings: true}})).result)
   assert.ok((await carryOn({isSettled: true, lastInstall: {...lastInstall, hasSettings: true}})).result)
   assert.deepEqual(given, [{source: 'fresh'}, {source: 'last-install'}, {source: 'fresh'}])
+})
+
+test('Finish the install keeps the settings on a box that has them back, also when the backup file is gone', async (t) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'freetvbox-app-backup-'))
+  t.after(() => rmSync(folder, {recursive: true, force: true}))
+  const saved = path.join(folder, 'freetvbox-backup.json')
+  writeFileSync(saved, JSON.stringify(goodBackup()))
+  const finish = async ({backupFile, isSettled, source = 'file'}) => {
+    const given = []
+    const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0'}})
+    const answers = {source, 'import-recordings': true}
+    await fake.noteUnfinishedInstall({mac: UNFINISHED_MAC, action: 'install', answers, backupFile})
+    const {controller} = makeController({core: {...fake,
+      readInstallSources: async () => ({lastInstall: null, isUnread: false, isSettled,
+        fetch: {recordings: 3, series: 2, favourites: 0}}),
+      install: async (args) => {
+        given.push(args.options.chosen)
+        return fake.install(args)
+      }}})
+    await controller.checkBox({host: '192.0.2.52'})
+    const reply = await controller.run({host: '192.0.2.52', mac: UNFINISHED_MAC, action: 'install',
+      isCarryingOn: true, answers})
+    return {reply, chosen: given[0]}
+  }
+  for (const backupFile of [saved, path.join(folder, 'gone.json')]) {
+    const {reply, chosen} = await finish({backupFile, isSettled: true})
+    assert.ok(reply.result, JSON.stringify(reply.error))
+    assert.deepEqual([chosen.answers, chosen.isFileGone], [{source: 'fresh', 'import-recordings': true}, false])
+  }
+  assert.equal((await finish({source: 'fetch', isSettled: true})).chosen.answers.source, 'fresh')
+  assert.equal((await finish({backupFile: saved, isSettled: false})).chosen.answers.source, 'file')
+  assert.ok((await finish({backupFile: path.join(folder, 'gone.json'), isSettled: false})).reply.error)
+})
+
+test('a choice whose settings did not come back stays, at Try again and after a new start', async (t) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'freetvbox-app-choice-'))
+  t.after(() => rmSync(folder, {recursive: true, force: true}))
+  const file = path.join(folder, 'freetvbox-backup.json')
+  writeFileSync(file, JSON.stringify(goodBackup()))
+  const set = {id: '2', recordings: 0, hasSettings: true, isRest: false, isOnComputer: false,
+    savedOn: '21 December 2026, 9:40 pm', savedAt: 0, sets: [{id: '2', recordings: 0, hasSettings: true}]}
+  const box = {host: '192.0.2.52', mac: UNFINISHED_MAC}
+  const sourcesOf = async ({source, label, comesBack = false, list = {}}) => {
+    const given = []
+    const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0'}})
+    const core = {...fake,
+      readInstallSources: async () => ({lastInstall: set, fetch: null, isUnread: false, isSettled: true, ...list}),
+      install: async ({ui, options}) => {
+        given.push(options.chosen.answers.source)
+        await ui.step(label, async () => {})
+        if (comesBack) {
+          await fake.noteUnfinishedInstall({...await fake.unfinishedInstall(box.mac), mac: box.mac, settingsCame: true})
+        }
+        throw new Error('The box closed the connection.')
+      }}
+    const answers = {source}
+    const first = makeController({core}).controller
+    await first.checkBox(box)
+    if (source === 'file') await first.chooseBackup({file})
+    await first.run({...box, action: 'install', answers})
+    await first.run({...box, action: 'install', answers, isCarryingOn: true})
+    const next = makeController({core}).controller
+    const {unfinished} = await next.checkBox(box)
+    if (unfinished) await next.run({...box, ...unfinished, isCarryingOn: true})
+    return given
+  }
+  for (const source of ['file', 'last-install']) {
+    assert.deepEqual(await sourcesOf({source, label: 'Copy Freetvbox to the box'}), [source, source, source])
+    assert.deepEqual(await sourcesOf({source, label: 'Check the box'}), [source, source])
+    for (const isSettled of [true, false]) {
+      assert.deepEqual(await sourcesOf({source, label: 'Copy the welcome video', comesBack: true, list: {isSettled}}),
+        [source, 'fresh', 'fresh'])
+    }
+  }
+})
+
+test('a note whose settings came back is not offered once Freetvbox is gone, so a kept set comes first', async () => {
+  const checked = async ({settingsCame, installed}) => {
+    const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0'}})
+    const mac = SERVICE_BOX.mac
+    await fake.noteUnfinishedInstall({mac, action: 'install', answers: {source: 'file'}, settingsCame})
+    const {controller} = makeController({core: {...fake, check: async (args) => ({...await fake.check(args), installed})}})
+    const {unfinished} = await controller.checkBox(SERVICE_BOX)
+    return [Boolean(unfinished), Boolean(await fake.unfinishedInstall(mac))]
+  }
+  assert.deepEqual(await checked({settingsCame: true, installed: false}), [false, false])
+  assert.deepEqual(await checked({settingsCame: true, installed: true}), [true, true])
+  assert.deepEqual(await checked({settingsCame: false, installed: false}), [true, true])
+})
+
+test('a check that gets no reply says so, and another failure does not', async () => {
+  const checked = async (error) => {
+    const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0'}})
+    const {controller} = makeController({core: {...fake, check: async () => { throw error }}})
+    return (await controller.checkBox(SERVICE_BOX)).error.isNoReply
+  }
+  const slow = Object.assign(new Error('Timed out'), {code: 'timeout'})
+  assert.equal(await checked(slow), true)
+  assert.equal(await checked(new Error('Check the box: Timed out', {cause: slow})), true)
+  assert.equal(await checked(new Error('This is not a Fetch Mighty.')), false)
 })
 
 const retried = async ({action, read, first, second, answers}) => {
@@ -503,6 +634,9 @@ test('Try again reads the sources again, and never takes another install than th
     assert.deepEqual(await tried(install('1')), ['fresh', '1'], action)
     assert.deepEqual(await tried(install('3', {earlier: [install('2')]})), ['earlier-2', '3'], action)
   }
+  const settled = (await retried({action: 'bring-in', read: 'readFacts', answers, first: {...list(install('2')), isSettled: true},
+    second: {...list(install('2')), isSettled: true}})).given.at(-1)
+  assert.deepEqual(settled, ['last-install', '2'])
   const unread = await retried({action: 'install', read: 'checkBox', answers, first: list(install('2')),
     second: {...list(null), isUnread: true}})
   assert.match(unread.reply.error.message, /couldn’t be read/)
@@ -651,6 +785,53 @@ test('a backup file that is gone is named with its folder, and works once it is 
   await fs.rename(`${file}.away`, file)
   assert.ok((await later.run(run)).result)
   await fs.rm(folder, {recursive: true})
+})
+
+test('without TV channels a file row with no file does not stop the install, again and again', async () => {
+  const {folder, notes, make} = await fileSetUp()
+  const controller = make({FREETVBOX_FAKE_FAIL: 'Copy Freetvbox,Start TVHeadend'})
+  const run = {...SERVICE_BOX, action: 'install', answers: {source: 'file', 'import-recordings': true}, withoutTv: true}
+  await controller.checkBox(SERVICE_BOX)
+  assert.match((await controller.run(run)).error.message, /Copy Freetvbox/)
+  assert.match((await controller.run({...run, isCarryingOn: true})).error.message, /Start TVHeadend/)
+  const {unfinished} = await controller.checkBox(SERVICE_BOX)
+  const {result} = await controller.run({...SERVICE_BOX, ...unfinished, isCarryingOn: true})
+  assert.equal(result.isWithoutTv, true)
+  assert.doesNotMatch(JSON.stringify(result.withoutTv), /backup file/)
+  assert.equal(notes.has(SERVICE_BOX.mac), false)
+  await fs.rm(folder, {recursive: true})
+})
+
+test('a backup file that is gone stops an install only when the install uses it', async () => {
+  const {folder, file, notes, make} = await fileSetUp()
+  const run = {...SERVICE_BOX, action: 'install', answers: {source: 'file', 'import-recordings': true}, withoutTv: true}
+  const stopped = make({FREETVBOX_FAKE_FAIL: 'Start TVHeadend'})
+  await stopped.checkBox(SERVICE_BOX)
+  await stopped.chooseBackup({file})
+  assert.ok((await stopped.run(run)).error)
+  await fs.rename(file, `${file}.away`)
+  const later = make({FREETVBOX_FAKE_FAIL: 'Start TVHeadend'})
+  const {unfinished} = await later.checkBox(SERVICE_BOX)
+  const carryOn = {...SERVICE_BOX, ...unfinished, isCarryingOn: true}
+  assert.match((await later.run(carryOn)).error.message, /Start TVHeadend/)
+  assert.equal(notes.get(SERVICE_BOX.mac).backupFile, file)
+  assert.match((await later.run({...carryOn, withoutTv: false})).error.message, /can't be read/)
+  const {result} = await later.run(carryOn)
+  assert.match(JSON.stringify(result.withoutTv), /Bring in recordings or settings.*restore your backup file/)
+  await fs.rm(folder, {recursive: true})
+})
+
+test('without TV channels an unread hard drive does not stop Try again', async () => {
+  for (const withoutTv of [true, false]) {
+    const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0', FREETVBOX_FAKE_KEPT: 'unread',
+      FREETVBOX_FAKE_FAIL: 'Start TVHeadend'}})
+    const {controller} = makeController({core: fake})
+    const run = {...SERVICE_BOX, action: 'install', answers: FRESH, withoutTv}
+    await controller.checkBox(SERVICE_BOX)
+    assert.ok((await controller.run(run)).error)
+    const {result, error} = await controller.run({...run, isCarryingOn: true})
+    assert.equal(withoutTv ? result?.isWithoutTv : /couldn’t be read/.test(error?.message), true)
+  }
 })
 
 test('a backup file stays for the same box, and goes when another box is checked', async () => {

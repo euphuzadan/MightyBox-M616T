@@ -12,13 +12,20 @@
 #include "own_stream_session.h"
 #include "own_streams.h"
 #include "playback_tempo.h"
+#include "pip_rules.h"
 #include "player.h"
 #include "pretend_player.h"
 #include "timeshift.h"
 #include "ts_tracks.h"
 #include "tvh.h"
 #include "volume.h"
+#ifdef PRETEND_LIBRARY
+#include "maker_library.h"
+#include "pip_way.h"
+#include "pretend_library.h"
+#endif
 
+#define TARGET_TEXT 256
 #define SLOT_STOPPED (-99)
 #define REFUSED (-1)
 #define NO_DATA_YET (-88)
@@ -59,6 +66,13 @@
 #define SHORT_STEP_MS 1000
 #define LONG_STEP_MS 10000
 #define BYTES_PER_MS 188
+#define LIBRARY_READ_BYTES 42112
+#define BYTE_PATTERN 2654435761U
+#define OLD_PTS 123456789U
+#define CHANGE_MODE_WORD 2
+#define HOLDS_THE_PICTURE 3
+#define READ_AHEAD_MS 8000
+#define STANDS_AT_THE_END_MS 800
 #define PCR_TICKS_PER_MS 90
 #define PCR_AT_START 8589000000ULL
 #define PCR_LIMIT (1ULL << 33)
@@ -101,6 +115,7 @@ int NEXUS_VideoDecoder_Start(void *decoder, const void *settings);
 int NEXUS_StcChannel_SetRate(void *channel, unsigned increment, unsigned prescale);
 int NEXUS_AudioDecoder_SetTrickState(void *decoder, const struct playback_sound *state);
 int ymm_stream_read(void *stream, int size, void *bytes, int *got);
+int ymm_stream_waitPlayFinished(void *stream);
 
 char gSettopParams[SETTOP_BYTES] __attribute__((aligned(8)));
 
@@ -129,6 +144,8 @@ struct stream {
   int64_t address_ms;
   int64_t first_ms;
   int64_t back_at_ms;
+  int64_t library_at;
+  int64_t decoded_to;
   int over;
 };
 
@@ -161,17 +178,28 @@ static struct pretend_opening recording_opening;
 static int64_t says_opening_until_ms;
 static int64_t opening_after_seek_ms;
 static int library_reads;
+static int trick_runs;
+static int64_t video_late_ms;
+static int reads_ahead;
+static int openings_that_end;
+static uint32_t change_mode;
 static int opens;
 static struct live_decoder live;
 static struct media_file files[FILES];
 static unsigned file_count;
-static struct mosaic_tile_spec tiles[PIP_PICTURES];
 static int tiles_open;
+#ifndef PRETEND_LIBRARY
+static struct mosaic_tile_spec tiles[PIP_PICTURES];
 static int sounding_tile;
+#endif
 static int silenced;
 static int frozen;
 static int64_t frozen_at_ms;
 static int audio_index;
+static int first_audio_pid = 1;
+#ifdef PRETEND_LIBRARY
+static int prefers_description;
+#endif
 static uint32_t last_pts;
 static int start_pts_known;
 static uint32_t start_pts;
@@ -189,7 +217,9 @@ static struct {
   enum own_stream_link link;
 } station;
 static int64_t tile_stopped_ms[PIP_PICTURES];
+#ifndef PRETEND_LIBRARY
 static int64_t tile_began_ms[PIP_PICTURES];
+#endif
 static int64_t tile_starts_after_ms = 1500;
 static enum pretend_counter tile_counter;
 static int bare_tile_changes;
@@ -205,6 +235,13 @@ static struct pretend_steps steps_taken;
 static void cure(enum pretend_cure by);
 static const char *fault;
 
+#ifdef PRETEND_LIBRARY
+static const char *video_types[PRETEND_ITEMS];
+static const char *audio_types[PRETEND_ITEMS];
+static int unknown_sums;
+static void begin_the_way(void);
+static void look_at_the_library(struct pretend_truth *truth);
+#endif
 static int has(enum pretend_trait trait);
 static void note_fault(const char *what);
 static void catch_up(void);
@@ -216,6 +253,20 @@ static int64_t file_ms(enum pretend_medium medium);
 static void open_library_stream(void);
 static void end_at_the_length(int64_t end_ms);
 static int waits_for_more(void);
+static int opened_by_other_library(void);
+static int radio_recording(void);
+static int64_t opened_length(void);
+static void play_other_library(void);
+static int read_more(void);
+static void read_far_ahead(int64_t now_ms);
+static void read_to(int64_t offset);
+static void library_goes_to(int64_t place_ms);
+static int trick(int mode, int argument);
+static int real_offset(void *source, int64_t *offset);
+static int real_wait(void *source);
+static void end_the_stream(void);
+static int64_t copy_file(int64_t offset, void *bytes, int64_t size);
+static unsigned char byte_at(int64_t offset);
 static void put_library(int offset, const void *value, size_t size);
 static void take_library(int offset, void *value, size_t size);
 static int opening(void);
@@ -249,6 +300,10 @@ void pretend_player_begin(unsigned chosen_traits) {
     growth.start_ms = has(PRETEND_SHORT_GROWTH) ? SHORT_GROWTH_MS : PRETEND_GROWING_START_MS;
     growth.step_ms = has(PRETEND_GROWS_IN_STEPS) ? LONG_STEP_MS : SHORT_STEP_MS;
   }
+#ifdef PRETEND_LIBRARY
+  library_begin();
+  begin_the_way();
+#endif
   put_handle(SETTOP_CLOCK, CLOCK_HANDLE);
   put_handle(SETTOP_VIDEO, VIDEO_HANDLE);
   put_handle(SETTOP_AUDIO, AUDIO_HANDLE);
@@ -269,6 +324,7 @@ void pretend_player_look(struct pretend_truth *truth) {
   truth->sounds = truth->moving && !silenced && (!streaming || stream.speed == 1);
   truth->silenced = silenced;
   truth->frozen = frozen;
+  truth->held = change_mode == HOLDS_THE_PICTURE;
   truth->place_ms = streaming ? stream.place_ms : frozen ? frozen_at_ms : pretend_now_ms();
   truth->speed = streaming ? stream.speed : 1;
   truth->tempo = (int)clock_percent;
@@ -278,14 +334,106 @@ void pretend_player_look(struct pretend_truth *truth) {
     truth->audio = file_of(stream.run)->audio;
     truth->subtitle = file_of(stream.run)->subtitle;
   }
+#ifdef PRETEND_LIBRARY
+  look_at_the_library(truth);
+#else
   truth->tiles = tiles_open;
   for (int i = 0; i < PIP_PICTURES; i++) truth->tile_items[i] = tiles[i].video_pid / 100 - 1;
   truth->tile_sounding = sounding_tile;
-  for (int i = 0; i < TUNERS; i++) truth->tuners_held += tuners[i];
+#endif
+  for (int i = 0; i < TUNERS; i++) truth->tuners_held += tuners[i] != 0;
   truth->opens = opens;
   truth->over = streaming && stream.over;
-  truth->fault = fault;
+  if (!truth->fault) truth->fault = fault;
 }
+
+#ifdef PRETEND_LIBRARY
+static void begin_the_way(void) {
+  char note[TARGET_TEXT];
+  char maps[TARGET_TEXT];
+  snprintf(note, sizeof note, "%s-%d", BESIDE_NOTE, (int)getpid());
+  snprintf(maps, sizeof maps, "%s-%d", BESIDE_MAPS, (int)getpid());
+  unlink(note);
+  FILE *file = fopen(maps, "w");
+  if (!file) abort();
+  fputs("b6-b7 r-xp 0 08:01 1 /lib/libnexus.so\nb8-b9 r-xp 0 08:01 2 /lib/libzebra.so\n", file);
+  fclose(file);
+  rename(maps, BESIDE_MAPS);
+  pip_way_load(note, "test", 0);
+}
+
+int pretend_file_sum(const char *path, char out[65], long *bytes) {
+  const int nexus = strstr(path, "libnexus.so") != NULL;
+  *bytes = 1;
+  snprintf(out, 65, "%s", unknown_sums ? "0" : nexus
+    ? "aca70da84486d671e38196590ec86ee9f2732688b6eade223337743fc08cd17c"
+    : "00c1f3fa0373d656d44dc1cd1c467067002f2d2dc892a34d8be1532cc046bcd3");
+  return 0;
+}
+
+int pretend_fsync(int file) {
+  (void)file;
+  return 0;
+}
+
+void pretend_prefer_description(int on) {
+  prefers_description = on;
+}
+
+int ts_tracks_preferred(const struct ts_tracks *tracks, int prefer_description) {
+  for (int i = 0; prefer_description && i < tracks->audio_count; i++) {
+    if (tracks->audio[i].description) return i;
+  }
+  return 0;
+}
+
+int settings_prefer_audio_description(void) {
+  return prefers_description;
+}
+
+void pretend_unknown_sums(void) {
+  unknown_sums = 1;
+}
+
+int pretend_band_of(int item) {
+  for (int i = 0; i < TUNERS; i++) {
+    if (tuners[i] == item + 1) return i;
+  }
+  return -1;
+}
+
+uint32_t pretend_video_codec(int item) {
+  return pip_vendor_video_codec(video_types[item] ? video_types[item] : "H264");
+}
+
+int pretend_way_runs(void) {
+  char note[TARGET_TEXT];
+  int runs = -1;
+  snprintf(note, sizeof note, "%s-%d", BESIDE_NOTE, (int)getpid());
+  FILE *file = fopen(note, "r");
+  if (!file) return 0;
+  if (fscanf(file, "%*s %*d %d", &runs) != 1) runs = -1;
+  fclose(file);
+  return runs;
+}
+
+static void look_at_the_library(struct pretend_truth *truth) {
+  struct library_sight sight;
+  library_look(&sight);
+  truth->tiles = sight.second || sight.tiles;
+  truth->tile_sounding = -1;
+  for (int i = 0; i < PIP_PICTURES; i++) {
+    truth->tile_items[i] = sight.pids[i] / 100 - 1;
+    if (sight.sound_pid / 100 == sight.pids[i] / 100) truth->tile_sounding = i;
+  }
+  truth->fault = sight.fault;
+}
+
+void pretend_codecs(int item, const char *video, const char *audio) {
+  video_types[item] = video;
+  audio_types[item] = audio;
+}
+#endif
 
 int64_t pretend_oldest_ms(void) {
   return kept_began_ms - PRETEND_KEPT_MS;
@@ -312,11 +460,13 @@ int pretend_bare_tile_changes(void) {
   return bare_tile_changes;
 }
 
+#ifndef PRETEND_LIBRARY
 static void note_bare_window(void) {
   struct player_view view;
   player_read(&view);
   bare_tile_changes += view.pip.window_picture;
 }
+#endif
 
 void pretend_stop_live_picture(int starts) {
   dead_live_starts = starts;
@@ -348,6 +498,7 @@ struct pretend_steps pretend_steps_taken(void) {
   return steps_taken;
 }
 
+#ifndef PRETEND_LIBRARY
 int mosaic_flush_main_decoder(void) {
   steps_taken.flushes++;
   cure(PRETEND_CURED_BY_FLUSH);
@@ -359,19 +510,48 @@ int mosaic_start_main_decoder_again(void) {
   cure(PRETEND_CURED_BY_START);
   return 0;
 }
+#endif
 
 static void cure(enum pretend_cure by) {
   if (hung_until <= by) hung_until = 0;
 }
 
+#ifndef PRETEND_LIBRARY
 int mosaic_reopen_main_decoder(void) {
   decoder_reopenings++;
   return 0;
 }
+#endif
 
 void pretend_grow(struct pretend_growth next) {
   growth = next;
 }
+
+void pretend_start_video_late(int64_t late_ms) {
+  video_late_ms = late_ms;
+}
+
+void pretend_read_ahead(void) {
+  reads_ahead = 1;
+}
+
+void pretend_end_openings(int count) {
+  openings_that_end = count;
+}
+
+void pretend_unknown_library(int unknown) {
+  if (!strncmp(PLAYER_OTHER_LIBRARY_SWITCH, "/tmp/freetvbox-", 15)) abort();
+  unlink(PLAYER_OTHER_LIBRARY_SWITCH);
+  if (unknown) close(open(PLAYER_OTHER_LIBRARY_SWITCH, O_CREAT | O_WRONLY, 0600));
+}
+
+#ifndef PRETEND_LIBRARY
+int NEXUS_VideoDecoder_SetSettings(void *decoder, const void *settings) {
+  (void)decoder;
+  change_mode = ((const uint32_t *)settings)[CHANGE_MODE_WORD];
+  return 0;
+}
+#endif
 
 void pretend_look_slowly(int64_t look_ms) {
   file_look_ms = look_ms;
@@ -443,7 +623,7 @@ int ymm_stream_playerStart(int slot, const char *url, int mode) {
   next.first_ms = next.address_ms;
   next.place_ms = next.address_ms;
   next.opens_at_ms = pretend_now_ms() + opening_ms(&next);
-  next.picture_at_ms = next.opens_at_ms + FIRST_PICTURE_MS;
+  next.picture_at_ms = next.opens_at_ms + FIRST_PICTURE_MS + video_late_ms;
   if (next.kind == STREAM_KEPT && has(PRETEND_GOES_BACK) && !opened_again) {
     next.back_at_ms = next.picture_at_ms + OPENS_AGAIN_MS;
     opened_again = 1;
@@ -451,6 +631,8 @@ int ymm_stream_playerStart(int slot, const char *url, int mode) {
   looked_at_ms = pretend_now_ms();
   stream = next;
   opens++;
+  if (openings_that_end > 0) end_the_stream();
+  openings_that_end -= openings_that_end > 0;
   open_library_stream();
   begin_decoding();
   return 0;
@@ -478,6 +660,13 @@ int ymm_stream_playerStop(int slot) {
 
 int ymm_stream_playerSetTrickMode(int slot, int mode, int argument) {
   (void)slot;
+  trick_runs = 1;
+  const int rc = trick(mode, argument);
+  trick_runs = 0;
+  return rc;
+}
+
+static int trick(int mode, int argument) {
   catch_up();
   if (!stream.running || stream.over) return SLOT_STOPPED;
   if (opening() && mode != TRICK_PAUSE) return REFUSED;
@@ -494,6 +683,7 @@ int ymm_stream_playerSetTrickMode(int slot, int mode, int argument) {
     stream.back_at_ms = pretend_now_ms() + BUFFER_MS;
   }
   stream.paused = 0;
+  if (mode != TRICK_RESUME && opened_by_other_library()) library_goes_to(stream.place_ms);
   stream.speed = mode == TRICK_FORWARD ? argument : mode == TRICK_BACKWARD ? -argument : 1;
   normal_speed();
   return 0;
@@ -524,6 +714,8 @@ int ymm_stream_playerGetPlaytime(int slot, uint32_t *milliseconds) {
   const int64_t first_ms = stream.kind == STREAM_FILE ? 0
     : stream.kind == STREAM_KEPT_FILE ? pretend_oldest_ms() : stream.first_ms;
   *milliseconds = picture_shows() ? (uint32_t)(stream.place_ms - first_ms) : 0;
+  const int64_t opened_ms = opened_length() / BYTES_PER_MS - growth.holds_below_ms;
+  if (opened_by_other_library() && *milliseconds > opened_ms) *milliseconds = (uint32_t)opened_ms;
   return 0;
 }
 
@@ -543,7 +735,6 @@ int ymm_stream_playerGetTotalTime(int slot, uint32_t *milliseconds) {
 }
 
 int ys_dvb_play_start(uint32_t band, void *information) {
-  (void)band;
   catch_up();
   if (sources_running()) note_fault("live TV starts while another source runs");
   uint16_t video_pid = 0;
@@ -558,11 +749,20 @@ int ys_dvb_play_start(uint32_t band, void *information) {
   live_is_dead = dead_live_starts > 0;
   dead_live_starts -= live_is_dead;
   audio_index = 0;
+#ifdef PRETEND_LIBRARY
+  library_play_start(band, information);
+  first_audio_pid = audio_pid;
+#else
+  (void)band;
+#endif
   return 0;
 }
 
 int ys_dvb_play_stop(void) {
   catch_up();
+#ifdef PRETEND_LIBRARY
+  library_play_stop();
+#endif
   last_pts = shown_pts();
   live.running = 0;
   pretend_sleep_ms(STOP_CALL_MS);
@@ -587,7 +787,7 @@ int ymm_decoder_getNumOfAudio(int *count) {
 }
 
 int ymm_decoder_getAudioPIDFromIndex(int index, int *pid) {
-  *pid = index + 1;
+  *pid = first_audio_pid + index;
   return 0;
 }
 
@@ -597,7 +797,7 @@ int ymm_decoder_getAudioPIDIndex(int *index) {
 }
 
 int ymm_decoder_getAudioPID(int *pid) {
-  *pid = picture_shows() ? audio_index + 1 : 0;
+  *pid = picture_shows() ? first_audio_pid + audio_index : 0;
   return 0;
 }
 
@@ -614,33 +814,49 @@ int NEXUS_VideoDecoder_SetStartPts(void *decoder, uint32_t pts) {
   return 0;
 }
 
+#ifndef PRETEND_LIBRARY
 int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status) {
   (void)decoder;
   const int64_t until_ms = sound_stops ? sound_stopped_ms : pretend_now_ms();
   ((uint32_t *)status)[WORD_SOUND_FRAMES] = (uint32_t)(until_ms / SOUND_FRAME_MS);
   return 0;
 }
+#endif
 
 void NEXUS_AudioDecoder_GetTrickState(void *decoder, struct playback_sound *state) {
   (void)decoder;
   *state = decoder_sound;
 }
 
-int mosaic_main_decoder_status(void *status) {
-  uint32_t *words = status;
+static int main_status(uint32_t *words) {
   catch_up();
   const int shows = picture_shows();
   const int64_t since_ms = stream.running ? stream.picture_at_ms : live.picture_at_ms;
   last_pts = shown_pts();
-  words[WORD_STARTED] = stream.running || live.running;
+  const int video_started = stream.running && !radio_recording() &&
+    (!video_late_ms || pretend_now_ms() >= stream.opens_at_ms + video_late_ms);
+  words[WORD_STARTED] = live.running || video_started;
   words[WORD_WIDTH] = 1280;
   words[WORD_HEIGHT] = 720;
   words[WORD_FRAME_RATE] = 3;
-  words[WORD_PTS] = last_pts;
+  words[WORD_PTS] = radio_recording() ? OLD_PTS : last_pts;
   words[WORD_FIFO_USED] = FIFO_BYTES / 100 * (uint32_t)video_data_percent;
   words[WORD_FIFO_SIZE] = FIFO_BYTES;
   words[WORD_DISPLAYED] = shows ? (uint32_t)((pretend_now_ms() - since_ms) / PICTURE_MS + 1) : 0;
   return 0;
+}
+
+#ifdef PRETEND_LIBRARY
+void library_main_status(uint32_t *words) {
+  main_status(words);
+}
+
+uint32_t library_live_pts(void) {
+  return live_pts(pretend_now_ms());
+}
+#else
+int mosaic_main_decoder_status(void *status) {
+  return main_status(status);
 }
 
 int mosaic_open(const struct mosaic_tile_spec specs[PIP_PICTURES],
@@ -703,6 +919,7 @@ uint32_t mosaic_tile_pts(int tile) {
 int ys_set_audio_output(void) {
   return 0;
 }
+#endif
 
 int library_channel_radio(const char *uuid) {
   (void)uuid;
@@ -721,7 +938,7 @@ int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t bandwidth_mhz, uint32_
   if (no_signal) return FREETVBOXD_LIVE_NO_LOCK;
   for (int i = 0; i < TUNERS; i++) {
     if (tuners[i]) continue;
-    tuners[i] = 1;
+    tuners[i] = (int)frequency_hz;
     modules[i][BAND_WORD] = (uint32_t)i;
     *module = modules[i];
     return i + 1;
@@ -756,6 +973,20 @@ int tvh_read_live_service(const char *uuid, struct tvh_live_service *service) {
   snprintf(service->video_type, sizeof service->video_type, "%s", radio ? "" : "H264");
   snprintf(service->audio_type, sizeof service->audio_type, "MPEG2AUDIO");
   two_tracks(&service->tracks);
+#ifdef PRETEND_LIBRARY
+  service->pcr_pid = service->video_pid;
+  for (int i = 0; i < TRACKS; i++) {
+    struct ts_audio_track *track = &service->tracks.audio[i];
+    track->pid = (uint16_t)(service->audio_pid + i);
+    track->description = i > 0;
+    if (radio || !audio_types[item]) continue;
+    snprintf(track->codec, sizeof track->codec, "%s", audio_types[item]);
+  }
+  if (!radio && video_types[item]) {
+    snprintf(service->video_type, sizeof service->video_type, "%s", video_types[item]);
+    snprintf(service->audio_type, sizeof service->audio_type, "%s", audio_types[item]);
+  }
+#endif
   return 0;
 }
 
@@ -827,10 +1058,16 @@ int large_file_open(const char *path) {
   return open("/dev/null", 0);
 }
 
+int64_t large_file_read_at(int fd, uint64_t offset, void *bytes, size_t size) {
+  (void)fd;
+  return copy_file((int64_t)offset, bytes, (int64_t)size);
+}
+
 int ts_tracks_read_pmt(const unsigned char *data, size_t size, struct ts_tracks *tracks) {
   (void)data;
   (void)size;
   two_tracks(tracks);
+  tracks->only_sound = radio_recording();
   return 0;
 }
 
@@ -942,6 +1179,10 @@ void own_stream_session_close(void) {
 
 void *pretend_dlsym(void *library, const char *name) {
   (void)library;
+#ifdef PRETEND_LIBRARY
+  void *found = library_function(name);
+  if (found) return found;
+#endif
   static const struct {
     const char *name;
     void *function;
@@ -951,6 +1192,8 @@ void *pretend_dlsym(void *library, const char *name) {
     {"NEXUS_StcChannel_SetRate", (void *)real_clock_rate},
     {"NEXUS_AudioDecoder_SetTrickState", (void *)real_sound_state},
     {"ymm_stream_read", (void *)real_read},
+    {"ymm_stream_getOffset", (void *)real_offset},
+    {"ymm_stream_waitPlayFinished", (void *)real_wait},
   };
   for (size_t i = 0; i < sizeof real / sizeof real[0]; i++) {
     if (!strcmp(real[i].name, name)) return real[i].function;
@@ -972,13 +1215,33 @@ static void catch_up(void) {
   const int64_t from_ms = looked_at_ms > stream.picture_at_ms ? looked_at_ms : stream.picture_at_ms;
   looked_at_ms = now_ms;
   end_at_once_when_asked(now_ms);
+  read_far_ahead(now_ms);
   if (!stream.running || stream.silent || stream.paused || now_ms <= from_ms) return;
   move_stream(from_ms, now_ms);
 }
 
 static void end_at_once_when_asked(int64_t now_ms) {
   const int ends = recording_opening.ends_at_once && stream.running && stream.kind == STREAM_FILE;
-  if (ends && now_ms >= stream.opens_at_ms) stream.over = 1;
+  if (ends && !stream.over && now_ms >= stream.opens_at_ms) end_the_stream();
+}
+
+static void read_far_ahead(int64_t now_ms) {
+  const int plays = stream.running && stream.kind == STREAM_FILE && !stream.over &&
+    !stream.paused && stream.speed == 1 && now_ms >= stream.opens_at_ms;
+  const int near_the_end = stream.place_ms + READ_AHEAD_MS >= opened_length() / BYTES_PER_MS;
+  const int picture_waits = now_ms < stream.picture_at_ms &&
+    now_ms - stream.opens_at_ms >= STANDS_AT_THE_END_MS;
+  if (!reads_ahead || !plays || !near_the_end || !picture_waits) return;
+  if (!opened_by_other_library()) {
+    if (!waits_for_more() && !trick_runs) end_the_stream();
+    return;
+  }
+  read_to(opened_length() - LIBRARY_READ_BYTES);
+  while (read_more() > 0) continue;
+}
+
+static void read_to(int64_t offset) {
+  if (stream.library_at < offset) stream.library_at = stream.decoded_to = offset;
 }
 
 static void move_stream(int64_t from_ms, int64_t until_ms) {
@@ -989,9 +1252,10 @@ static void move_stream(int64_t from_ms, int64_t until_ms) {
   }
   const int64_t gone_ms = until_ms - from_ms;
   stream.place_ms += stream.speed == 1 ? gone_ms * clock_percent / 100 : gone_ms * stream.speed;
+  if (opened_by_other_library()) play_other_library();
   const int64_t end_ms = end_of_stream();
   const int64_t first_ms = stream.kind == STREAM_KEPT_FILE ? pretend_oldest_ms() : 0;
-  if (stream.place_ms > end_ms) end_at_the_length(end_ms);
+  if (!opened_by_other_library() && stream.place_ms > end_ms) end_at_the_length(end_ms);
   if (stream.place_ms < first_ms) stream.place_ms = first_ms;
 }
 
@@ -1030,7 +1294,7 @@ static void end_at_the_length(int64_t end_ms) {
   const int opened = opens;
   const int ends = stream.speed != 1 || !waits_for_more();
   if (!ends || opened != opens) return;
-  stream.over = 1;
+  end_the_stream();
   stream.speed = 1;
 }
 
@@ -1040,6 +1304,63 @@ static int waits_for_more(void) {
   const int waits = ymm_stream_read(library_stream, 1, &got, &got) == 0 && !got;
   library_reads = 0;
   return waits;
+}
+
+static int opened_by_other_library(void) {
+  return stream.running && stream.kind == STREAM_FILE && growth.other_library;
+}
+
+static int radio_recording(void) {
+  return stream.running && stream.kind == STREAM_FILE && growth.radio;
+}
+
+static int64_t opened_length(void) {
+  int64_t length = 0;
+  take_library(STREAM_FILE_LENGTH, &length, sizeof length);
+  return length;
+}
+
+static void play_other_library(void) {
+  if (stream.speed != 1) {
+    const int64_t opened_ms = opened_length() / BYTES_PER_MS;
+    const int at_the_end = stream.place_ms >= opened_ms;
+    library_goes_to(stream.place_ms);
+    if (!at_the_end) return;
+    stream.speed = 1;
+    end_the_stream();
+    return;
+  }
+  const int64_t wanted = stream.place_ms * BYTES_PER_MS;
+  const int64_t last_read = opened_length() - LIBRARY_READ_BYTES;
+  const int64_t plain = wanted < last_read ? wanted : last_read;
+  read_to(plain);
+  while (stream.decoded_to < wanted && read_more() > 0) continue;
+  if (stream.decoded_to < wanted) stream.place_ms = stream.decoded_to / BYTES_PER_MS;
+}
+
+static int read_more(void) {
+  static unsigned char bytes[LIBRARY_READ_BYTES];
+  int got = 0;
+  library_reads = 1;
+  const int rc = ymm_stream_read(library_stream, sizeof bytes, bytes, &got);
+  library_reads = 0;
+  if (rc && !trick_runs) end_the_stream();
+  if (rc) return 0;
+  for (int i = 0; i < got; i++) {
+    if (bytes[i] == byte_at(stream.decoded_to + i)) continue;
+    note_fault("the bytes do not follow each other");
+    break;
+  }
+  stream.decoded_to += got;
+  return got;
+}
+
+static void library_goes_to(int64_t place_ms) {
+  const int64_t opened = opened_length();
+  const int64_t wanted = place_ms * BYTES_PER_MS;
+  stream.library_at = stream.decoded_to = wanted < opened ? wanted : opened;
+  if (stream.library_at < 0) stream.library_at = stream.decoded_to = 0;
+  stream.place_ms = stream.library_at / BYTES_PER_MS;
 }
 
 static void put_library(int offset, const void *value, size_t size) {
@@ -1120,6 +1441,11 @@ static int read_station_address(const char *url, struct stream *next) {
 
 static void begin_decoding(void) {
   audio_index = 0;
+  first_audio_pid = 1;
+#ifdef PRETEND_LIBRARY
+  const int is_live = stream.medium == PRETEND_LIVE || stream.medium == PRETEND_RADIO;
+  if (is_live) first_audio_pid = (stream.item + 1) * 100 + 1;
+#endif
   start_pts_known = 0;
   NEXUS_VideoDecoder_Start(handle_at(SETTOP_VIDEO), NULL);
   if (start_pts_known && stream.kind == STREAM_KEPT) {
@@ -1140,7 +1466,10 @@ static int seek(int to_ms) {
   take_library(STREAM_TOTAL, &total_ms, sizeof total_ms);
   if (stream.kind == STREAM_FILE && to_ms > (int64_t)total_ms) to_ms = (int)total_ms - 1000;
   stream.place_ms = first_ms + to_ms;
+  if (opened_by_other_library()) library_goes_to(stream.place_ms);
+  const int64_t first_at_ms = stream.opens_at_ms + FIRST_PICTURE_MS + video_late_ms;
   stream.picture_at_ms = pretend_now_ms() + SEEK_PICTURE_MS;
+  if (stream.picture_at_ms < first_at_ms) stream.picture_at_ms = first_at_ms;
   if (opening_after_seek_ms) pretend_say_opening(opening_after_seek_ms);
   stream.paused = 0;
   stream.speed = 1;
@@ -1178,6 +1507,10 @@ static void put_handle(int offset, uint32_t value) {
 }
 
 static void *handle_at(int offset) {
+#ifdef PRETEND_LIBRARY
+  return maker_handle(offset == SETTOP_CLOCK ? MAKER_CLOCK
+    : offset == SETTOP_AUDIO ? MAKER_AUDIO_DECODER : MAKER_VIDEO_DECODER);
+#endif
   void *handle;
   memcpy(&handle, gSettopParams + offset, sizeof handle);
   return handle;
@@ -1218,8 +1551,36 @@ static int real_set_output(void *output, const void *settings) {
 }
 
 static int real_read(void *source, int size, void *bytes, int *got) {
-  (void)size;
-  (void)bytes;
-  (void)got;
-  return source == library_stream ? END_OF_FILE : NO_DATA_YET;
+  if (source != library_stream) return NO_DATA_YET;
+  if (!opened_by_other_library() || stream.library_at >= opened_length()) return END_OF_FILE;
+  *got = (int)copy_file(stream.library_at, bytes, size);
+  stream.library_at += *got;
+  return 0;
+}
+
+static int real_wait(void *source) {
+  (void)source;
+  return 0;
+}
+
+static void end_the_stream(void) {
+  stream.over = 1;
+  ymm_stream_waitPlayFinished(library_stream);
+}
+
+static int real_offset(void *source, int64_t *offset) {
+  (void)source;
+  *offset = stream.library_at + growth.wrong_offset;
+  return 0;
+}
+
+static int64_t copy_file(int64_t offset, void *bytes, int64_t size) {
+  const int64_t left = file_ms(stream.medium) * BYTES_PER_MS - offset;
+  const int64_t copied = left < 0 ? 0 : left < size ? left : size;
+  for (int64_t i = 0; i < copied; i++) ((unsigned char *)bytes)[i] = byte_at(offset + i);
+  return copied;
+}
+
+static unsigned char byte_at(int64_t offset) {
+  return (unsigned char)((uint32_t)offset * BYTE_PATTERN >> 24);
 }

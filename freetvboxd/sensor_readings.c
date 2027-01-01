@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "output_format.h"
 #include "sensor_readings.h"
 
 #define BYTES_PER_GB 1e9
@@ -19,12 +20,6 @@
 #define SANE_LOWEST_CELSIUS 20
 #define SANE_HIGHEST_CELSIUS 150
 #define MONITOR_NAME_LIMIT 13
-#define HD_SYSTEM_720P_50HZ 5
-#define HD_SYSTEM_720P_60HZ 6
-#define HD_SYSTEM_1080I_50HZ 7
-#define HD_SYSTEM_1080P_50HZ 13
-#define HD_SYSTEM_2160P_50HZ 17
-#define HD_SYSTEM_2160P_60HZ 18
 #define HEALTH_LINE "self-assessment test result:"
 
 struct maker {
@@ -142,13 +137,14 @@ void tv_model_of(const char *maker_code, const char *monitor_name, char *out, si
 }
 
 int picture_hertz_of(int hd_system) {
-  if (hd_system == HD_SYSTEM_720P_50HZ) return 50;
-  if (hd_system == HD_SYSTEM_1080I_50HZ) return 50;
-  if (hd_system == HD_SYSTEM_1080P_50HZ) return 50;
-  if (hd_system == HD_SYSTEM_2160P_50HZ) return 50;
-  if (hd_system == HD_SYSTEM_720P_60HZ) return 60;
-  if (hd_system == HD_SYSTEM_2160P_60HZ) return 60;
-  return 0;
+  static const int hertz[] = {
+    [TV_SYSTEM_720P_50] = 50, [TV_SYSTEM_1080I_50] = 50, [TV_SYSTEM_1080P_50] = 50,
+    [TV_SYSTEM_720P_60] = 60, [TV_SYSTEM_1080I_60] = 60, [TV_SYSTEM_1080P_60] = 60,
+    [TV_SYSTEM_2160P_24] = 24, [TV_SYSTEM_2160P_25] = 25, [TV_SYSTEM_2160P_30] = 30,
+    [TV_SYSTEM_2160P_50] = 50, [TV_SYSTEM_2160P_60] = 60,
+  };
+  const int known = hd_system >= 0 && hd_system < (int)(sizeof hertz / sizeof hertz[0]);
+  return known ? hertz[hd_system] : 0;
 }
 
 int picture_lines_of(int height) {

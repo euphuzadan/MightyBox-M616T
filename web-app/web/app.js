@@ -11,6 +11,7 @@ import {forgetNewKeyAway, refreshAgents} from './agents.js'
 import {loadAppLogin, wireAppLogin} from './app-login.js'
 import {renderSettingsLock, wireSettingsLock} from './settings-lock.js'
 import {DESKTOP, isDesktop} from './desktop.js'
+import {createVolumeAnswer} from './volume-answer.js'
 import {closeGamepad, openGamepad, stopWatchingGame, watchGame, wireGamepad} from './gamepad.js'
 import {autoPadMode} from './gamepad-layouts.js'
 import {gamesSummary, renderGames, wireGamesSort} from './games-table.js'
@@ -491,15 +492,23 @@ const sendKey = async (button) => {
   navigator.vibrate?.(8)
   button.classList.add('sent')
   setTimeout(() => button.classList.remove('sent'), 160)
-  await postKey(button.dataset.key)
+  const key = button.dataset.key
+  await tapKey(key, () => postKey(key))
 }
+
+const tapKey = createVolumeAnswer({
+  ask: async () => (await api('GET', 'keys/answer')).answer,
+  tell: () => toast('The TV did not take the volume key'),
+})
 
 const postKey = async (name) => {
   try {
     await api('POST', `keys/${name}`)
+    return true
   } catch (error) {
-    if (error.status === 401) return showPairing()
-    toast(error.message)
+    if (error.status === 401) showPairing()
+    else toast(error.message)
+    return false
   }
 }
 

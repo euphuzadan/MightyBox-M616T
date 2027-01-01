@@ -450,6 +450,21 @@ test('an install with no series and no favourites never hides or deletes a fulle
   assert.deepEqual((await findKeptSets({shell, mac: MAC})).map((set) => set.id), [newer])
 })
 
+test('lists of the box that cannot be read stay, the recordings come back, and unread settings wait', async () => {
+  const {box, tvheadend, id} = await uninstalledAndReinstalled()
+  const loops = ['progress.txt', 'pinned.txt', 'favourites.txt'].map((name) => `${box.root}/${DATA}/${name}`)
+  for (const file of loops) {
+    fs.rmSync(file, {force: true})
+    fs.symlinkSync(file, file)
+  }
+  const across = await throughInstaller({shell: hostShell(box), client: tvheadend.client})
+  assert.deepEqual([across.kept.recordings, across.isUnread, across.kept.lost.settings], [1, true, true])
+  nextStart(box)
+  for (const file of loops) assert.ok(fs.lstatSync(file).isSymbolicLink(), file)
+  const [set] = await listKeptSets({shell: hostShell(box), mac: MAC})
+  assert.deepEqual([set.id, set.hasSettings], [id, true])
+})
+
 test('settings of an earlier install stay on the drive, are named, and come in later', async () => {
   const {box, tvheadend: first, id} = await uninstalledAndReinstalled()
   write(box.root, `${DATA}/favourites.txt`, 'new-nine\t9\t9HD Sydney\n')

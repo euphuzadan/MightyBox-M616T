@@ -283,6 +283,7 @@ static int write_bmp(const char *path) {
 
 #include "ring-checks.h"
 #include "row-rhythm-checks.h"
+#include "dialog-place-checks.h"
 
 static void settle(lv_display_t *display) {
   for (int i = 0; i < 40; i++) {
@@ -298,7 +299,10 @@ static void capture_after(lv_display_t *display, const char *directory, const ch
     fake_ms += 10;
     lv_timer_handler();
   }
-  if (advance_ms >= RHYTHM_SETTLE_MS) check_row_rhythm(name);
+  if (advance_ms >= RHYTHM_SETTLE_MS) {
+    check_row_rhythm(name);
+    check_dialog_places(name);
+  }
   lv_refr_now(display);
   char path[512];
   snprintf(path, sizeof path, "%s/%s.bmp", directory, name);
@@ -345,6 +349,7 @@ static void capture(lv_display_t *display, const char *directory, const char *na
   settle(display);
   expect_marks_whole(name, RING_SIDES_ALL);
   check_row_rhythm(name);
+  check_dialog_places(name);
   class_capture(name);
   char path[512];
   snprintf(path, sizeof path, "%s/%s.bmp", directory, name);
@@ -520,6 +525,10 @@ static void fill_weak_signal(struct ui_signal *signal) {
   signal->groups[signal->count++] = c44;
 }
 
+static void expect(int passed, const char *check);
+static void check_volume_words(lv_display_t *display, const char *directory);
+static int capture_volume_words(lv_display_t *display, const char *directory);
+static int text_shown(lv_obj_t *object, const char *text);
 static int words_shown(const char *text);
 
 static int status_checks;
@@ -1093,6 +1102,7 @@ static void check_still_there_in_kids(void);
 static void check_update_over_question(void);
 static void check_tv_over_games(void);
 static void check_phone_under_pip(void);
+static void check_live_button(void);
 static void check_pip_focus_border(lv_display_t *display, const char *directory);
 static int capture_pip_focus_border(lv_display_t *display, const char *directory);
 static void check_interrupted(void);
@@ -4219,6 +4229,14 @@ static void check_resolution_words(lv_display_t *display, const char *directory)
   expect(text_starts_shown(lv_screen_active(), "The picture is 720p now. Your TV lists 1080p too."),
     "a box with no choice says that the TV lists a sharper picture");
   capture(display, directory, "08rc-resolution-page-no-choice");
+  ui_set_resolution(UI_RESOLUTION_COUNT, "4K", "1080p");
+  expect(text_starts_shown(lv_screen_active(), "The picture is 4K now. Your TV lists 1080p too."),
+    "a box that Fetch left at 4K says so");
+  capture(display, directory, "08rc-resolution-page-4k");
+  ui_set_resolution(UI_RESOLUTION_COUNT, "4K", "");
+  expect(text_starts_shown(lv_screen_active(), "The picture is 4K now. Automatic uses"),
+    "without a list the page names no format of the TV");
+  capture(display, directory, "08rc-resolution-page-4k-no-list");
   ui_set_resolution(UI_RESOLUTION_AUTOMATIC, "1080p", "1080p");
 }
 
@@ -4243,6 +4261,10 @@ static void capture_resolution(lv_display_t *display, const char *directory) {
   open_settings_row(ROW_PICTURE, "Picture");
   focus_settings_row(ROW_RESOLUTION);
   capture(display, directory, "08rb-settings-resolution-row");
+  ui_set_resolution(UI_RESOLUTION_COUNT, "4K", "1080p");
+  expect(text_shown(lv_screen_active(), "4K"), "the Resolution row says 4K on a box that Fetch left at 4K");
+  capture(display, directory, "08rb-settings-resolution-row-4k");
+  ui_set_resolution(UI_RESOLUTION_AUTOMATIC, "1080p", "1080p");
   press(UI_KEY_OK, 1);
   expect_page_title("Resolution");
   capture(display, directory, "08rc-resolution-page");
@@ -10013,7 +10035,7 @@ static void clear_runner_course(struct runner_game *game) {
   game->platform_count = 0;
   game->cue_count = 0;
   memset(game->pickups, 0, sizeof game->pickups);
-  memset(&game->rope, 0, sizeof game->rope);
+  memset(game->ropes, 0, sizeof game->ropes);
   memset(game->flyers, 0, sizeof game->flyers);
   memset(&game->portal, 0, sizeof game->portal);
   game->forced_count = 0;
@@ -10104,16 +10126,16 @@ static int runner_passed_best(const struct runner_game *game) {
 }
 
 static int runner_holding(const struct runner_game *game) {
-  return game->rope.held;
+  return game->ropes[0].held;
 }
 
 static int runner_let_go(const struct runner_game *game) {
-  return game->rope.spent && !game->rope.held;
+  return game->ropes[0].spent && !game->ropes[0].held;
 }
 
 static int runner_rope_ahead(const struct runner_game *game) {
-  return game->rope.shown && !game->rope.spent && runner_press_due(game) &&
-    game->rope.back - RUNNER_X < 600.0f;
+  return game->ropes[0].shown && !game->ropes[0].spent && runner_press_due(game) &&
+    game->ropes[0].back - RUNNER_X < 600.0f;
 }
 
 static int runner_spring_lesson(const struct runner_game *game) {
@@ -10257,7 +10279,7 @@ static void report_rope_cost(lv_display_t *display, struct runner_game *game) {
   const struct runner_game held = *game;
   print_redraw("holding the rope", measure_redraw(display, runner_holding));
   *game = held;
-  game->rope.shown = 0;
+  game->ropes[0].shown = 0;
   print_redraw("on the same swing with the rope hidden", measure_redraw(display, runner_holding));
   const float angle = RUNNER_ROPE_SWING;
   const float across = RUNNER_ROPE_LENGTH * sinf(angle) + 6.0f;
@@ -10282,7 +10304,7 @@ static void capture_mock_rope(lv_display_t *display, const char *directory,
     game->next_bonus = 1000;
     const struct runner_game *view = game;
     for (int spent = 0; spent < 60000 && !runner_rope_ahead(view) && !view->over; spent += 20) {
-      if (runner_press_due(view) && !view->rope.shown) press(UI_KEY_OK, 1);
+      if (runner_press_due(view) && !view->ropes[0].shown) press(UI_KEY_OK, 1);
       run_for(20);
     }
     if (runner_rope_ahead(view)) break;
@@ -10296,7 +10318,7 @@ static void capture_mock_rope(lv_display_t *display, const char *directory,
   struct runner_game held = *game;
   report_rope_cost(display, game);
   *game = held;
-  while (game->rope.held && game->rope.phase < 0.62f) run_for(4);
+  while (game->ropes[0].held && game->ropes[0].phase < 0.62f) run_for(4);
   press(UI_KEY_OK, 1);
   capture_after(display, directory, "runner-mock-e3-rope", 160);
   *game = saved;
@@ -10836,7 +10858,7 @@ static void v3_climb_until(int (*reached)(const struct runner_game *), int limit
 }
 
 static int v3_let_go(const struct runner_game *game) {
-  return game->rope.spent && !game->rope.held && !game->grounded && game->carry > 0;
+  return game->ropes[0].spent && !game->ropes[0].held && !game->grounded && game->carry > 0;
 }
 
 static int v3_air_jumped(const struct runner_game *game) {
@@ -11126,8 +11148,7 @@ static void v3_mock_busy(lv_display_t *display, const char *directory,
   game->portal = (struct runner_portal){RUNNER_X + 130 + shift, RUNNER_RING_LOW,
     RUNNER_RING_LOW + RUNNER_PORTAL_LIFT, 1, 0};
   const float meets = RUNNER_X + 300 + shift;
-  game->rope = (struct runner_rope){meets + RUNNER_ROPE_LENGTH * sinf(RUNNER_ROPE_SWING),
-    -RUNNER_ROPE_SWING, meets, 0, 1, 0, 0};
+  game->ropes[0] = runner_rope_hung(meets, RUNNER_ROPE);
   for (int i = 0; i < 8; i++) {
     add_staged_chip(game, RUNNER_X + 460 + shift + 60.0f * (float)i, RUNNER_DECK_HIGH,
       RUNNER_YELLOW_CHIP);
@@ -17028,8 +17049,7 @@ static void stage_runner_art_course(struct runner_game *game, float shift) {
   game->portal = (struct runner_portal){RUNNER_X + 720 + shift, RUNNER_RING_LOW,
     RUNNER_RING_LOW + RUNNER_PORTAL_LIFT, 1, 0};
   const float meets = RUNNER_X + 250 + shift;
-  game->rope = (struct runner_rope){meets + RUNNER_ROPE_LENGTH * sinf(RUNNER_ROPE_SWING),
-    -RUNNER_ROPE_SWING, meets, 0, 1, 0, 0};
+  game->ropes[0] = runner_rope_hung(meets, RUNNER_ROPE);
   add_staged_chip(game, RUNNER_X + 190 + shift, 110, RUNNER_SHIELD_CHIP);
   for (int i = 0; i < 4; i++) {
     add_staged_chip(game, RUNNER_X + 380 + shift + 50.0f * (float)i, 160, RUNNER_YELLOW_CHIP);
@@ -21743,6 +21763,7 @@ static void check_recording_marks(lv_display_t *display, const char *directory);
 #include "panel-motion-checks.h"
 #include "design-checks.h"
 #include "no-channels-checks.h"
+#include "second-region-checks.h"
 
 int main(int argc, char **argv) {
   const char *directory = argc > 1 ? argv[1] : ".";
@@ -21790,7 +21811,9 @@ int main(int argc, char **argv) {
   if (getenv("FREETVBOX_LIVE_RECORD_MOCKUP")) return capture_live_record_mockup(display, directory);
   if (getenv("FREETVBOX_IP_ADDRESS")) return check_ip_address(display, directory) != 0;
   if (getenv("FREETVBOX_NO_CHANNELS")) return check_no_channels(display, directory);
+  if (getenv("FREETVBOX_SECOND_REGION")) return check_second_region(display, directory);
   if (getenv("FREETVBOX_SETTINGS_WORDS")) return check_settings_words(display, directory) != 0;
+  if (getenv("FREETVBOX_VOLUME_WORDS")) return capture_volume_words(display, directory);
   if (getenv("FREETVBOX_PIP_V2")) return capture_pip_v2(display, directory);
   if (getenv("FREETVBOX_PAUSE_HIDE")) return capture_pause_and_hide(display, directory);
   if (getenv("FREETVBOX_LIVE_INFO_ONLY")) return check_live_info(display, directory);
@@ -21885,6 +21908,15 @@ int main(int argc, char **argv) {
     capture_qr_boxes(display, directory);
     return failures ? 1 : 0;
   }
+  if (getenv("FREETVBOX_RESOLUTION")) {
+    load_samples();
+    ui_show_home();
+    ui_set_settings_handlers(&(struct ui_settings_handlers){.set_resolution = try_resolution,
+      .answer_resolution = answer_resolution});
+    go_to_rail(RAIL_SETTINGS);
+    capture_resolution(display, directory);
+    return failures ? 1 : 0;
+  }
   if (getenv("FREETVBOX_SETTINGS_RUN")) {
     capture_settings_run(display, directory);
     return failures ? 1 : 0;
@@ -21927,6 +21959,11 @@ int main(int argc, char **argv) {
   if (getenv("FREETVBOX_PIP_WATCH")) {
     load_samples();
     check_phone_under_pip();
+    return failures ? 1 : 0;
+  }
+  if (getenv("FREETVBOX_LIVE_BUTTON")) {
+    load_samples();
+    check_live_button();
     return failures ? 1 : 0;
   }
   if (getenv("FREETVBOX_PIP_FOCUS_BORDER")) return capture_pip_focus_border(display, directory);
@@ -22053,6 +22090,7 @@ int main(int argc, char **argv) {
   capture_help(display, directory, "05x-help-watching");
   ui_show_volume(45, 0);
   capture(display, directory, "05b-volume");
+  check_volume_words(display, directory);
   capture_pair(display, directory, "05c-pair");
   ui_handle_key(UI_KEY_BACK);
   expect_pair_closed("Back over live TV must close it and keep watching");
@@ -22171,6 +22209,7 @@ int main(int argc, char **argv) {
   check_key_guard();
   check_pages_over_games(display, directory);
   check_phone_under_pip();
+  check_live_button();
   check_pip_focus_border(display, directory);
   check_tv_over_games();
   check_still_there(display, directory);
@@ -22186,6 +22225,7 @@ int main(int argc, char **argv) {
   check_update_over_question();
   check_updating_over_game();
   check_rhythm_screens_seen();
+  expect(dialogs_seen > 0, "dialogs: the captures show dialogs");
   return radio_failures || live_info_failures || failures || paging_failures || scroll_failures || live_failures || voice_failures ||
     screensaver_failures || games_failures || wrap_failures || menu_title_failures ? 1 : 0;
 }
@@ -23300,9 +23340,11 @@ static void check_rail_hint_gap(lv_display_t *display, const char *directory) {
 #include "still-there-checks.h"
 #include "remote-pages-checks.h"
 #include "pip-watch-checks.h"
+#include "live-button-checks.h"
 #include "pip-border-checks.h"
 #include "record-checks.h"
 #include "interrupted-checks.h"
 #include "library-size-checks.h"
 #include "remote-setup-checks.h"
 #include "qr-checks.h"
+#include "volume-words-checks.h"

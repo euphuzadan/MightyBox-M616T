@@ -1164,6 +1164,10 @@ static void close_sheet(void) {
   sheet_kind = SHEET_NONE;
 }
 
+void ui_media_close_sheet(void) {
+  close_sheet();
+}
+
 void ui_media_cancel_waiting_start(void) {
   if (list_waiting && list_purpose != LIST_FOLDER) cancel_list();
   if (!ui_slideshow_showing() && !ui_slideshow_options_open()) ui_slideshow_close();

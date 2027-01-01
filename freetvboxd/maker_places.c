@@ -143,6 +143,7 @@ static const struct place_facts facts[MAKER_PLACE_COUNT] = {
   [MAKER_DISPLAY] = {"display", 228, HANDLE, {{DISPLAY_HANDLE, 0}, {HD_BUFFERS, 1}}},
   [MAKER_SD_DISPLAY] = {"sd_display", 232, HANDLE, {{SD_BUFFERS, 6}, {BOARD_END, 3}}},
   [MAKER_WINDOW] = {"window", 236, HANDLE, {{WINDOW_HANDLE, 0}, {BOARD_END, 6}}},
+  [MAKER_SYNC_CHANNEL] = {"sync_channel", 248, HANDLE, {{BOARD_END, 2}}},
   [MAKER_CLOCK] = {"clock", 252, HANDLE, {{BOARD_END, 1}, {CHANNEL_CLOSE, 3}}},
   [MAKER_VIDEO_DECODER] = {"video_decoder", 256, HANDLE, {{VIDEO_HANDLE, 0}, {DECODE_PLACES, 1}}},
   [MAKER_AUDIO_DECODER] = {"audio_decoder", 260, HANDLE, {{AUDIO_HANDLE, 0}, {DECODE_PLACES, 3}}},
@@ -162,6 +163,7 @@ static const struct place_facts facts[MAKER_PLACE_COUNT] = {
   [MAKER_AUDIO_PID] = {"audio_pid", 528, ANY, {{CHANNEL_FACTS, 12}}},
   [MAKER_AUDIO_CODEC] = {"audio_codec", 592, ANY, {{CHANNEL_FACTS, 13}}},
   [MAKER_PCR_PID] = {"pcr_pid", 1912, ANY, {{CHANNEL_FACTS, 6}}},
+  [MAKER_AUDIO_START] = {"audio_start", 348, ANY, {{CHANNEL_CLOSE, 6}}},
   [MAKER_EXTRA_WINDOW] = {"extra_window", 99904, HANDLE, {{THREE_D, 1}, {DECODER_CLOSE, 1}}},
   [MAKER_EXTRA_SD_WINDOW] = {"extra_sd_window", 99908, HANDLE, {{THREE_D, 4}}},
 };

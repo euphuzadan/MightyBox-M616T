@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <math.h>
 #include <string.h>
 #include "ui_runner_rules.h"
@@ -43,7 +44,32 @@
 #define ROPE_MEET_SECONDS 0.5f
 #define ROPE_CUE_SECONDS 0.1f
 #define ROPE_REACH 30.0f
-#define ROPE_SPAN (2.0f * RUNNER_ROPE_LENGTH * sinf(RUNNER_ROPE_SWING))
+#define ROPE_BEAT (2.0f * RUNNER_ROPE_LENGTH * sinf(RUNNER_ROPE_SWING))
+#define HIGH_ROPE_LENGTH 250.0f
+#define SHORT_SWING 0.55f
+#define PULL_IN_SPEED 400.0f
+#define FORECAST_REACH 27.0f
+#define FORECAST_STEPS 200
+#define LINK_REACH 220.0f
+#define LINK_SECONDS 0.2f
+#define NEXT_LINK_REACH 90.0f
+#define NEXT_LINK_SECONDS 0.22f
+#define HIGH_LINK_REACH 60.0f
+#define HIGH_LINK_SECONDS 0.375f
+#define HIGH_MEET_SECONDS 0.57f
+#define HIGH_AIR_JUMP_SECONDS 0.3f
+#define WALKWAY_FROM_ANCHOR 40.0f
+#define WALKWAY_LANDING 260.0f
+#define WALKWAY_OVER_CHASM 120.0f
+#define LAST_SWING 4
+#define LEAP_SECONDS 0.38f
+#define LEAP_TRAIL_CHIPS 4
+#define LEAP_TRAIL_STEP 0.09f
+#define MOST_LEAPS_IN_ROW 2
+#define ROPE_LANDING_STEPS 7
+#define NORMAL_ROPE_WEIGHT 1
+#define HARD_ROPE_WEIGHT 2
+#define NEVER INT_MAX
 #define ROPE_HANG (RUNNER_GROUND_Y - RUNNER_ROPE_TOP)
 #define PI 3.14159265f
 #define CHIP_INSET 3.0f
@@ -164,6 +190,16 @@ enum item {
   ITEM_SWOOPER,
   ITEM_ARC_LOW,
   ITEM_ARC_HIGH,
+  ITEM_HIGH_ROPE,
+  ITEM_HIGH_ROPE_LEDGE,
+  ITEM_HIGH_ROPE_CHASM,
+  ITEM_ROPE_PAIR,
+  ITEM_ROPE_PAIR_CHASM,
+  ITEM_ROPE_TRIPLE,
+  ITEM_ROPE_MIX,
+  ITEM_LEAP,
+  ITEM_LEAP_CHASM,
+  ITEM_LEAP_THEN_NEXT,
 };
 
 enum lesson {
@@ -181,6 +217,9 @@ enum lesson {
   LESSON_SWOOPER = 1 << 11,
   LESSON_ARC_LOW = 1 << 12,
   LESSON_ARC_HIGH = 1 << 13,
+  LESSON_HIGH_ROPE = 1 << 14,
+  LESSON_LINKED_ROPES = 1 << 15,
+  LESSON_LEAP = 1 << 16,
 };
 
 enum family {
@@ -192,6 +231,11 @@ struct phrase {
   int lesson;
   int count;
   uint8_t items[4];
+};
+
+struct rope_start {
+  int easy;
+  int hard;
 };
 
 struct span {
@@ -269,6 +313,29 @@ static const struct phrase phrases[] = {
   {7000, 0, 2, {ITEM_SWOOPER, ITEM_HIGH_FLYER}},
   {8000, 0, 2, {ITEM_ARC_HIGH, ITEM_LOW_FLYER}},
   {8000, 0, 2, {ITEM_LOW_FLYER, ITEM_ARC_LOW}},
+  {900, LESSON_HIGH_ROPE, 1, {ITEM_HIGH_ROPE}},
+  {1400, LESSON_LINKED_ROPES, 1, {ITEM_ROPE_PAIR}},
+  {1700, 0, 1, {ITEM_HIGH_ROPE_LEDGE}},
+  {2100, 0, 1, {ITEM_HIGH_ROPE_CHASM}},
+  {1900, 0, 1, {ITEM_ROPE_PAIR_CHASM}},
+  {2800, 0, 1, {ITEM_ROPE_TRIPLE}},
+  {3400, 0, 1, {ITEM_ROPE_MIX}},
+  {1800, LESSON_LEAP, 1, {ITEM_LEAP}},
+  {2300, 0, 1, {ITEM_LEAP_CHASM}},
+  {3100, 0, 1, {ITEM_LEAP_THEN_NEXT}},
+};
+
+static const struct rope_start rope_starts[] = {
+  [ITEM_HIGH_ROPE - ITEM_HIGH_ROPE] = {2200, 650},
+  [ITEM_HIGH_ROPE_LEDGE - ITEM_HIGH_ROPE] = {3800, 1100},
+  [ITEM_HIGH_ROPE_CHASM - ITEM_HIGH_ROPE] = {NEVER, 1400},
+  [ITEM_ROPE_PAIR - ITEM_HIGH_ROPE] = {3200, 900},
+  [ITEM_ROPE_PAIR_CHASM - ITEM_HIGH_ROPE] = {NEVER, 1300},
+  [ITEM_ROPE_TRIPLE - ITEM_HIGH_ROPE] = {NEVER, 1900},
+  [ITEM_ROPE_MIX - ITEM_HIGH_ROPE] = {NEVER, 2500},
+  [ITEM_LEAP - ITEM_HIGH_ROPE] = {3600, 1100},
+  [ITEM_LEAP_CHASM - ITEM_HIGH_ROPE] = {NEVER, 1600},
+  [ITEM_LEAP_THEN_NEXT - ITEM_HIGH_ROPE] = {NEVER, 2200},
 };
 
 #define PHRASE_COUNT ((int)(sizeof phrases / sizeof phrases[0]))
@@ -278,9 +345,15 @@ static void extend_course(struct runner_game *game);
 static int add_item(struct runner_game *game);
 static void choose_phrase(struct runner_game *game, int metres);
 static int phrase_fits(const struct runner_game *game, int index, int metres);
+static int phrase_from(int index);
+static int item_known(const struct runner_game *game, int item);
+static int leap_rests(const struct runner_game *game, int item);
+static int rope_item(int item);
+static int leap_item(int item);
 static int item_fits(const struct runner_game *game, int item);
 static void place_item(struct runner_game *game, int item, struct placing at);
 static void finish_phrase(struct runner_game *game, int metres, float speed);
+static void count_leaps(struct runner_game *game);
 static void take_forced_phrase(struct runner_game *game);
 static void start_zone(struct runner_game *game, int zone, float speed);
 static int pick_theme(struct runner_game *game, int zone);
@@ -305,6 +378,24 @@ static void add_ledge_stack(struct runner_game *game, struct placing at);
 static void add_stair(struct runner_game *game, struct placing at, int over_chasm);
 static void add_spring(struct runner_game *game, struct placing at, int item);
 static void add_rope(struct runner_game *game, struct placing at, int high);
+static struct runner_rope *hang_rope(struct runner_game *game, int slot, float meets,
+  enum runner_rope_kind kind);
+static void add_high_rope(struct runner_game *game, struct placing at, int item);
+static void add_walkway(struct runner_game *game, struct placing at, float x);
+static void add_high_ledge(struct runner_game *game, struct placing at, float opens, float end);
+static void add_double_jump_trail(struct runner_game *game, float takeoff, float speed);
+static void add_linked_ropes(struct runner_game *game, struct placing at, int item);
+static void close_linked_ropes(struct runner_game *game, const struct runner_rope *last,
+  float opens, float speed);
+static void add_leap_ropes(struct runner_game *game, struct placing at, int item);
+static void add_rope_after_leap(struct runner_game *game, struct runner_rope *second, float opens,
+  float speed);
+static void add_walkway_after_leap(struct runner_game *game, struct placing at,
+  const struct runner_rope *second, float opens);
+static void add_leap_trail(struct runner_game *game, struct flight leave);
+static float next_meets(const struct runner_rope *rope, float speed);
+static void add_link_trail(struct runner_game *game, const struct runner_rope *rope, float to,
+  float speed);
 static void add_chain(struct runner_game *game, struct placing at);
 static void add_deck_stair(struct runner_game *game, struct placing at, int down);
 static void add_flyer(struct runner_game *game, struct placing at, int kind, float phase);
@@ -325,9 +416,10 @@ static void add_deck(struct runner_game *game, struct placing at, float x, float
   float busy_from, int down);
 static float air_jump_landing(struct flight leave);
 static void add_busy_ground(struct runner_game *game, struct placing at, float from, float to);
-static void add_deck_chips(struct runner_game *game, float from, float to, int shield_metres);
+static void add_deck_chips(struct runner_game *game, float level, float from, float to,
+  int shield_metres);
 static void add_air_trail(struct runner_game *game, struct flight leave);
-static struct flight rope_let_go_flight(float anchor, float speed);
+static void add_air_jump_chip(struct runner_game *game, struct flight leave, float after);
 static int item_platforms(int item);
 static float item_start(const struct runner_game *game, float before);
 static void close_item(struct runner_game *game, float end, float after, float speed);
@@ -338,11 +430,24 @@ static void add_ledge_end_cue(struct runner_game *game, float end, float level, 
 static void add_arc(struct runner_game *game, struct arc arc, float speed, int shield_metres);
 static void add_ledge_trail(struct runner_game *game, float x, float width, float level,
   int shield_metres);
-static void add_rope_trail(struct runner_game *game);
+static void add_rope_trail(struct runner_game *game, const struct runner_rope *rope);
 static struct runner_pickup *add_pickup(struct runner_game *game, float x, float y, int kind);
 static int shield_due(const struct runner_game *game, int metres);
 static int upper_shield_due(const struct runner_game *game, int metres);
-static float rope_landing(float anchor, float speed);
+static float rope_landing(const struct runner_rope *rope, float phase, float speed);
+static float shortest_rope_landing(const struct runner_rope *rope, float speed);
+static struct flight rope_flight(const struct runner_rope *rope, float phase, float speed);
+static float rope_swing(const struct runner_rope *rope);
+static float rope_span(const struct runner_rope *rope);
+static int rope_shown(const struct runner_game *game);
+static struct runner_rope *held_rope(struct runner_game *game);
+static int rope_ready(const struct runner_rope *rope);
+static int rope_press_due(const struct runner_game *game, int needed);
+static int flies_to_rope(const struct runner_game *game);
+static const struct runner_rope *high_rope_ahead(const struct runner_game *game);
+static int flight_meets_rope(const struct runner_game *game, struct flight flight, float reach);
+static void place_free_rope(struct runner_rope *rope);
+static int rope_within(const struct runner_rope *rope, float height, float reach);
 static unsigned advance_step(struct runner_game *game, int ms);
 static void count_down(int *timer, int ms);
 static unsigned count_beam(int *timer, int ms, int duration_ms);
@@ -365,12 +470,15 @@ static unsigned take_off(struct runner_game *game, float speed);
 static int lands_soon(const struct runner_game *game);
 static int surface_under(const struct runner_game *game, float level, float ahead);
 static int ground_under(const struct runner_game *game, float ahead);
-static unsigned swing(struct runner_game *game, float seconds);
-static void sway_rope(struct runner_game *game, float seconds);
+static unsigned swing(struct runner_game *game, struct runner_rope *rope, float seconds);
+static void sway_ropes(struct runner_game *game, float seconds);
 static unsigned catch_rope(struct runner_game *game);
-static unsigned let_go(struct runner_game *game);
-static float rope_angle(float phase);
-static float rope_turn_rate(float phase, float speed);
+static unsigned hold_rope(struct runner_game *game, struct runner_rope *rope, float phase);
+static unsigned press_on_rope(struct runner_game *game, struct runner_rope *rope);
+static int may_let_go(const struct runner_game *game, const struct runner_rope *rope);
+static unsigned let_go(struct runner_game *game, struct runner_rope *rope);
+static float rope_angle(const struct runner_rope *rope, float phase);
+static float rope_turn_rate(const struct runner_rope *rope, float phase, float speed);
 static unsigned collide(struct runner_game *game);
 static int hits(const struct runner_game *game, const struct runner_hazard *hazard);
 static unsigned collect(struct runner_game *game);
@@ -434,7 +542,7 @@ void runner_start_phrases(struct runner_game *game, uint32_t seed, int metres, i
   game->platform_count = 0;
   game->cue_count = 0;
   memset(game->pickups, 0, sizeof game->pickups);
-  memset(&game->rope, 0, sizeof game->rope);
+  memset(game->ropes, 0, sizeof game->ropes);
   game->course_end = RUNNER_WIDTH;
   game->clear_from = RUNNER_WIDTH;
   game->item_end = RUNNER_WIDTH;
@@ -490,7 +598,8 @@ unsigned runner_press(struct runner_game *game) {
     game->running = 1;
     return 0;
   }
-  if (game->rope.held) return game->rope.phase < RUNNER_ROPE_HOLD ? 0 : let_go(game);
+  struct runner_rope *held = held_rope(game);
+  if (held) return press_on_rope(game, held);
   use_cue(game, cue_due(game, 0));
   use_cue(game, cue_due(game, 1));
   use_cue(game, bait_cue_due(game));
@@ -498,11 +607,12 @@ unsigned runner_press(struct runner_game *game) {
     if (game->grounded && spring_under(game)) return 0;
     return take_off(game, RUNNER_JUMP_SPEED);
   }
-  if (lands_soon(game)) {
+  const int reaches_rope = rope_press_due(game, 0) || rope_press_due(game, 1);
+  if (lands_soon(game) && !reaches_rope) {
     game->buffer_ms = RUNNER_BUFFER_MS;
     return 0;
   }
-  if (game->air_jumped) return 0;
+  if (game->air_jumped || flies_to_rope(game)) return 0;
   return take_off(game, RUNNER_AIR_JUMP_SPEED);
 }
 
@@ -557,17 +667,20 @@ int runner_start_lives(void) {
 }
 
 int runner_press_due(const struct runner_game *game) {
-  if (!game->running || game->over || game->respawn_ms > 0 || game->rope.held) return 0;
+  if (!game->running || game->over || game->respawn_ms > 0) return 0;
+  if (rope_press_due(game, 1)) return 1;
+  if (runner_rope_held(game)) return 0;
   return air_jump_due(game) || cue_due(game, 0) != NULL;
 }
 
 int runner_extra_due(const struct runner_game *game) {
-  if (!game->running || game->over || game->respawn_ms > 0 || game->rope.held) return 0;
-  return cue_due(game, 1) != NULL;
+  if (!game->running || game->over || game->respawn_ms > 0) return 0;
+  if (rope_press_due(game, 0)) return 1;
+  return !runner_rope_held(game) && cue_due(game, 1) != NULL;
 }
 
 int runner_bait_due(const struct runner_game *game) {
-  if (!game->running || game->over || game->respawn_ms > 0 || game->rope.held) return 0;
+  if (!game->running || game->over || game->respawn_ms > 0 || runner_rope_held(game)) return 0;
   return bait_cue_due(game) != NULL;
 }
 
@@ -614,12 +727,129 @@ static float weaving_height(const struct runner_game *game, const struct runner_
   return fmaxf(0, settled + share * share * (middle + weave));
 }
 
+const struct runner_rope *runner_rope_held(const struct runner_game *game) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    if (game->ropes[i].held) return &game->ropes[i];
+  }
+  return NULL;
+}
+
+const struct runner_rope *runner_rope_near(const struct runner_game *game) {
+  const struct runner_rope *held = runner_rope_held(game);
+  if (held) return held;
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    const struct runner_rope *rope = &game->ropes[i];
+    if (rope->shown && fabsf(rope->x - RUNNER_X) <= RUNNER_ROPE_LENGTH) return rope;
+  }
+  return NULL;
+}
+
+int runner_rope_swings_on(const struct runner_rope *rope) {
+  return rope->linked && !rope->leap && !game_difficulty_easy();
+}
+
+struct runner_rope runner_rope_hung(float meets, enum runner_rope_kind kind) {
+  struct runner_rope rope = {.back = meets, .shown = 1, .kind = (uint8_t)kind};
+  rope.angle = -rope_swing(&rope);
+  rope.x = meets + rope_span(&rope) / 2;
+  place_free_rope(&rope);
+  return rope;
+}
+
+float runner_rope_length(const struct runner_rope *rope) {
+  return rope->kind == RUNNER_HIGH_ROPE ? HIGH_ROPE_LENGTH : RUNNER_ROPE_LENGTH;
+}
+
 float runner_rope_end_x(const struct runner_rope *rope) {
-  return rope->x + sinf(rope->angle) * RUNNER_ROPE_LENGTH;
+  return rope->x + sinf(rope->angle) * runner_rope_length(rope);
 }
 
 float runner_rope_end_height(const struct runner_rope *rope) {
-  return ROPE_HANG - cosf(rope->angle) * RUNNER_ROPE_LENGTH;
+  return ROPE_HANG - cosf(rope->angle) * runner_rope_length(rope);
+}
+
+static float rope_swing(const struct runner_rope *rope) {
+  return rope->kind == RUNNER_ROPE ? RUNNER_ROPE_SWING : SHORT_SWING;
+}
+
+static float rope_span(const struct runner_rope *rope) {
+  return 2.0f * runner_rope_length(rope) * sinf(rope_swing(rope));
+}
+
+static int rope_shown(const struct runner_game *game) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    if (game->ropes[i].shown) return 1;
+  }
+  return 0;
+}
+
+static struct runner_rope *held_rope(struct runner_game *game) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    if (game->ropes[i].held) return &game->ropes[i];
+  }
+  return NULL;
+}
+
+static int rope_ready(const struct runner_rope *rope) {
+  return rope->phase >= RUNNER_ROPE_HOLD && rope->phase <= RUNNER_ROPE_LATEST;
+}
+
+static int rope_press_due(const struct runner_game *game, int needed) {
+  const struct runner_rope *held = runner_rope_held(game);
+  if (held) {
+    if (!runner_rope_swings_on(held) || held->needed != needed || !rope_ready(held)) return 0;
+    const struct flight leave = rope_flight(held, held->phase, runner_speed(game));
+    return flight_meets_rope(game, leave, FORECAST_REACH);
+  }
+  if (game->grounded || game->coyote_ms > 0 || game->air_jumped) return 0;
+  const struct runner_rope *high = high_rope_ahead(game);
+  if (!high || high->needed != needed || flies_to_rope(game)) return 0;
+  return flight_meets_rope(game, (struct flight){RUNNER_CENTRE, game->height,
+    RUNNER_AIR_JUMP_SPEED, course_speed(game)}, FORECAST_REACH);
+}
+
+static int flies_to_rope(const struct runner_game *game) {
+  return flight_meets_rope(game, (struct flight){RUNNER_CENTRE, game->height, game->rise,
+    course_speed(game)}, ROPE_REACH);
+}
+
+static const struct runner_rope *high_rope_ahead(const struct runner_game *game) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    const struct runner_rope *rope = &game->ropes[i];
+    if (rope->shown && !rope->spent && rope->kind == RUNNER_HIGH_ROPE) return rope;
+  }
+  return NULL;
+}
+
+static int flight_meets_rope(const struct runner_game *game, struct flight flight, float reach) {
+  const float seconds = STEP_MS / 1000.0f;
+  float moved = 0;
+  for (int step = 0; step < FORECAST_STEPS && flight.height > 0; step++) {
+    flight.rise -= RUNNER_GRAVITY * seconds;
+    flight.height += flight.rise * seconds;
+    moved += flight.across * seconds;
+    for (int i = 0; i < RUNNER_ROPES; i++) {
+      struct runner_rope rope = game->ropes[i];
+      if (!rope.shown || rope.spent || rope.held) continue;
+      rope.x -= moved;
+      rope.back -= moved;
+      place_free_rope(&rope);
+      if (rope_within(&rope, flight.height, reach) &&
+        rope.phase < RUNNER_ROPE_LET_GO) return 1;
+    }
+  }
+  return 0;
+}
+
+static void place_free_rope(struct runner_rope *rope) {
+  rope->phase = (RUNNER_CENTRE - rope->back) / rope_span(rope);
+  rope->angle = rope_angle(rope, rope->phase);
+}
+
+static int rope_within(const struct runner_rope *rope, float height, float reach) {
+  const float across = runner_rope_end_x(rope) - RUNNER_CENTRE;
+  const float up = runner_rope_end_height(rope) - (height + RUNNER_SIZE / 2);
+  return fabsf(across) <= reach && fabsf(up) <= reach;
 }
 
 static void add_first_hazard(struct runner_game *game) {
@@ -658,7 +888,7 @@ static int add_item(struct runner_game *game) {
 static void choose_phrase(struct runner_game *game, int metres) {
   for (int i = 0; i < PHRASE_COUNT; i++) {
     const int lesson = phrases[i].lesson;
-    if (!lesson || game->lessons & lesson || metres < phrases[i].from_metres) continue;
+    if (!lesson || game->lessons & lesson || metres < phrase_from(i)) continue;
     if (!phrase_fits(game, i, metres)) break;
     game->lessons |= lesson;
     game->phrase = i;
@@ -668,7 +898,8 @@ static void choose_phrase(struct runner_game *game, int metres) {
   int pool[PHRASE_COUNT * THEME_WEIGHT * (DENSE_WEIGHT_MOST + 1)];
   int count = 0;
   for (int i = 0; i < PHRASE_COUNT; i++) {
-    const int taught = !phrases[i].lesson || game->lessons & phrases[i].lesson;
+    const int taught = (!phrases[i].lesson || game->lessons & phrases[i].lesson) &&
+      item_known(game, phrases[i].items[0]) && !leap_rests(game, phrases[i].items[0]);
     if (!taught || !phrase_fits(game, i, metres) || i == game->last_phrase) continue;
     const int weight = phrase_weight(game, i, metres);
     for (int copy = 0; copy < weight; copy++) pool[count++] = i;
@@ -680,11 +911,46 @@ static void choose_phrase(struct runner_game *game, int metres) {
 
 static int phrase_fits(const struct runner_game *game, int index, int metres) {
   const struct phrase *phrase = &phrases[index];
-  if (metres < phrase->from_metres) return 0;
+  if (metres < phrase_from(index)) return 0;
   for (int i = 0; i < phrase->count; i++) {
     if (!item_fits(game, phrase->items[i])) return 0;
   }
   return 1;
+}
+
+static int phrase_from(int index) {
+  const struct phrase *phrase = &phrases[index];
+  if (phrase->items[0] < ITEM_HIGH_ROPE) return phrase->from_metres;
+  const struct rope_start *start = &rope_starts[phrase->items[0] - ITEM_HIGH_ROPE];
+  if (game_difficulty_easy()) return start->easy;
+  return game_difficulty_hard() ? start->hard : phrase->from_metres;
+}
+
+static int item_known(const struct runner_game *game, int item) {
+  if (item == ITEM_HIGH_ROPE_LEDGE || item == ITEM_HIGH_ROPE_CHASM) {
+    return game->lessons & LESSON_HIGH_ROPE;
+  }
+  if (item == ITEM_ROPE_PAIR_CHASM || item == ITEM_ROPE_TRIPLE) {
+    return game->lessons & LESSON_LINKED_ROPES;
+  }
+  if (item == ITEM_LEAP_CHASM) return game->lessons & LESSON_LEAP;
+  const int both = LESSON_HIGH_ROPE | LESSON_LINKED_ROPES;
+  if (item == ITEM_ROPE_MIX) return (game->lessons & both) == both;
+  const int all = both | LESSON_LEAP;
+  return item != ITEM_LEAP_THEN_NEXT || (game->lessons & all) == all;
+}
+
+static int leap_rests(const struct runner_game *game, int item) {
+  return leap_item(item) && game->leaps_in_row >= MOST_LEAPS_IN_ROW;
+}
+
+static int rope_item(int item) {
+  return item == ITEM_ROPE || item == ITEM_ROPE_HIGH || item == ITEM_ROPE_PAD ||
+    item >= ITEM_HIGH_ROPE;
+}
+
+static int leap_item(int item) {
+  return item >= ITEM_LEAP;
 }
 
 static int item_fits(const struct runner_game *game, int item) {
@@ -696,8 +962,7 @@ static int item_fits(const struct runner_game *game, int item) {
   const int room = decked ? 8 : 0;
   if (game->hazard_count > RUNNER_HAZARDS - 3 - room / 2) return 0;
   if (game->cue_count > RUNNER_CUES - 4 - room) return 0;
-  const int rope = item == ITEM_ROPE || item == ITEM_ROPE_HIGH || item == ITEM_ROPE_PAD;
-  if (rope && game->rope.shown) return 0;
+  if (rope_item(item) && rope_shown(game)) return 0;
   int springs = 0;
   for (int i = 0; i < game->hazard_count; i++) springs += game->hazards[i].kind == RUNNER_SPRING;
   const int spring = item >= ITEM_SPRING && item <= ITEM_SPRING_CHASM;
@@ -739,6 +1004,9 @@ static void place_item(struct runner_game *game, int item, struct placing at) {
   if (item == ITEM_ARC_HIGH) {
     add_flyer(game, at, RUNNER_ARC_FLYER, between(game, ARC_HIGH_EARLIEST, ARC_HIGH_LATEST));
   }
+  if (item >= ITEM_HIGH_ROPE && item <= ITEM_HIGH_ROPE_CHASM) add_high_rope(game, at, item);
+  if (item >= ITEM_ROPE_PAIR && item <= ITEM_ROPE_MIX) add_linked_ropes(game, at, item);
+  if (leap_item(item)) add_leap_ropes(game, at, item);
   if (item == ITEM_UP_PORTAL) add_up_portal(game, at, 0);
   if (item == ITEM_PORTAL_CHASM) add_up_portal(game, at, 1);
   if (item == ITEM_DECK_DOWN) add_deck_stair(game, at, 1);
@@ -751,7 +1019,14 @@ static void finish_phrase(struct runner_game *game, int metres, float speed) {
   game->course_end = game->item_end + rest * speed;
   game->joined = join ? game->joined + 1 : 0;
   game->last_phrase = game->phrase;
+  count_leaps(game);
   game->phrase = -1;
+}
+
+static void count_leaps(struct runner_game *game) {
+  if (game->last_phrase < 0) return;
+  const int item = phrases[game->last_phrase].items[0];
+  if (rope_item(item)) game->leaps_in_row = leap_item(item) ? game->leaps_in_row + 1 : 0;
 }
 
 static void take_forced_phrase(struct runner_game *game) {
@@ -790,6 +1065,8 @@ static int phrase_weight(const struct runner_game *game, int index, int metres) 
   const int zone = runner_zone_at(metres);
   const int dense = zone >= FIRST_DENSE_ZONE && phrase_all_presses(index);
   const int extra = DENSE_WEIGHT_STEP * (zone - FIRST_DENSE_ZONE + 1);
+  const int roped = phrases[index].items[0] >= ITEM_HIGH_ROPE;
+  if (roped) return (int)game_difficulty_pick(1, NORMAL_ROPE_WEIGHT, HARD_ROPE_WEIGHT);
   const int dense_weight = dense ? 1 + (extra < DENSE_WEIGHT_MOST ? extra : DENSE_WEIGHT_MOST) : 1;
   return (themed ? THEME_WEIGHT : 1) * dense_weight;
 }
@@ -817,6 +1094,8 @@ static int item_family(int item) {
   if (item == ITEM_LEDGE || item == ITEM_LEDGE_STACK || item == ITEM_STAIR) return FAMILY_HIGH;
   if (item == ITEM_SPRING_HIGH || item == ITEM_ROPE_HIGH) return FAMILY_HIGH;
   if (item == ITEM_DECK_STAIR || item == ITEM_ROPE_PAD) return FAMILY_HIGH;
+  if (item >= ITEM_HIGH_ROPE && item <= ITEM_HIGH_ROPE_CHASM) return FAMILY_HIGH;
+  if (item >= ITEM_ROPE_PAIR) return FAMILY_ISLANDS;
   if (flyer_item(item)) return FAMILY_FLYERS;
   if (item == ITEM_UP_PORTAL || item == ITEM_DECK_DOWN || item == ITEM_PORTAL_CHASM) {
     return FAMILY_PORTALS;
@@ -872,7 +1151,7 @@ static void add_bar(struct runner_game *game, struct placing at) {
 static int baited(struct runner_game *game, int metres) {
   if (metres < BAIT_FROM_METRES || phrases[game->phrase].count != 1) return 0;
   if (metres < BAIT_CALM_METRES && game->joined) return 0;
-  if (game->rope.shown || game->portal.shown) return 0;
+  if (rope_shown(game) || game->portal.shown) return 0;
   return (int)(next_random(game) % 100) < bait_share(metres);
 }
 
@@ -1058,14 +1337,12 @@ static void add_rope(struct runner_game *game, struct placing at, int high) {
   const float opens = item_start(game, LEAD_SLACK_SECONDS * speed);
   const float edge = opens + ROPE_EDGE_SECONDS * speed;
   const float meets = opens + window / 2 + ROPE_MEET_SECONDS * speed;
-  const float anchor = meets + RUNNER_ROPE_LENGTH * sinf(RUNNER_ROPE_SWING);
   const float width = chasm_width(speed);
   push_hazard(game, (struct runner_hazard){edge, width, RUNNER_CHASM, 0, 0});
   push_cue(game, (struct runner_cue){opens + ROPE_CUE_SECONDS * speed, window, 0, 0, 0});
-  game->rope = (struct runner_rope){anchor, -RUNNER_ROPE_SWING, meets, 0, 1, 0, 0};
-  sway_rope(game, 0);
-  const float lands = fmaxf(rope_landing(anchor, speed), edge + width);
-  add_rope_trail(game);
+  const struct runner_rope *rope = hang_rope(game, 0, meets, RUNNER_ROPE);
+  const float lands = fmaxf(rope_landing(rope, RUNNER_ROPE_LET_GO, speed), edge + width);
+  add_rope_trail(game, rope);
   if (!high) {
     close_item(game, lands, GROUND_MARGIN_SECONDS * speed, speed);
     return;
@@ -1076,6 +1353,165 @@ static void add_rope(struct runner_game *game, struct placing at, int high) {
   add_ledge_trail(game, high_x, high_end - high_x, RUNNER_LEDGE_HIGH, 0);
   const float edge_jump = climb_seconds(RUNNER_JUMP_SPEED, -RUNNER_LEDGE_HIGH);
   close_item(game, high_end, (edge_jump + GROUND_MARGIN_SECONDS) * speed, speed);
+}
+
+static struct runner_rope *hang_rope(struct runner_game *game, int slot, float meets,
+  enum runner_rope_kind kind) {
+  game->ropes[slot] = runner_rope_hung(meets, kind);
+  return &game->ropes[slot];
+}
+
+static void add_high_rope(struct runner_game *game, struct placing at, int item) {
+  const float speed = at.speed;
+  const float window = at.window * speed;
+  const float opens = item_start(game, LEAD_SLACK_SECONDS * speed);
+  const float takeoff = opens + window / 2;
+  struct runner_rope *rope = hang_rope(game, 0, takeoff + HIGH_MEET_SECONDS * speed,
+    RUNNER_HIGH_ROPE);
+  rope->needed = item == ITEM_HIGH_ROPE_CHASM;
+  push_cue(game, (struct runner_cue){opens, window, 0,
+    item == ITEM_HIGH_ROPE ? RUNNER_EXTRA_CUE : RUNNER_NEEDED_CUE, 0});
+  const float walkway_x = rope->x + WALKWAY_FROM_ANCHOR;
+  const float chasm_end = walkway_x + WALKWAY_OVER_CHASM;
+  if (item != ITEM_HIGH_ROPE) {
+    const float edge = opens + ROPE_EDGE_SECONDS * speed;
+    push_hazard(game, (struct runner_hazard){edge, chasm_end - edge, RUNNER_CHASM, 0, 0});
+  }
+  if (item == ITEM_HIGH_ROPE_LEDGE) add_high_ledge(game, at, opens, chasm_end);
+  add_double_jump_trail(game, takeoff, speed);
+  add_walkway(game, at, walkway_x);
+}
+
+static void add_high_ledge(struct runner_game *game, struct placing at, float opens, float end) {
+  const float board = climb_seconds(RUNNER_JUMP_SPEED, RUNNER_LEDGE_LOW) * at.speed;
+  const float x = opens + board - LEDGE_REACH;
+  push_platform(game, x, end + LEDGE_END_SLACK - x, RUNNER_LEDGE_LOW);
+}
+
+static void add_double_jump_trail(struct runner_game *game, float takeoff, float speed) {
+  static const float times[] = {0.14f, 0.26f, 0.38f, 0.48f};
+  const float jump = HIGH_AIR_JUMP_SECONDS;
+  const float jumps_at = RUNNER_JUMP_SPEED * jump - RUNNER_GRAVITY * jump * jump / 2;
+  for (size_t i = 0; i < sizeof times / sizeof times[0]; i++) {
+    const float after = times[i] - jump;
+    const float up = after < 0
+      ? RUNNER_JUMP_SPEED * times[i] - RUNNER_GRAVITY * times[i] * times[i] / 2
+      : jumps_at + RUNNER_AIR_JUMP_SPEED * after - RUNNER_GRAVITY * after * after / 2;
+    add_pickup(game, takeoff + times[i] * speed - RUNNER_PICKUP_SIZE / 2, up + LIFT,
+      RUNNER_YELLOW_CHIP);
+  }
+}
+
+static void add_walkway(struct runner_game *game, struct placing at, float x) {
+  const float speed = at.speed;
+  const float landing = x + WALKWAY_LANDING;
+  const float end = landing + DECK_FEWEST_CHIPS * TRAIL_SPACING + LEDGE_REACH;
+  push_platform(game, x, end - x, RUNNER_LEDGE_HIGH);
+  add_ledge_end_cue(game, end, RUNNER_LEDGE_HIGH, speed);
+  add_deck_chips(game, RUNNER_LEDGE_HIGH, landing, end - LEDGE_REACH, 0);
+  const float edge_jump = climb_seconds(RUNNER_JUMP_SPEED, -RUNNER_LEDGE_HIGH);
+  close_item(game, end, (edge_jump + GROUND_MARGIN_SECONDS) * speed, speed);
+}
+
+static void add_linked_ropes(struct runner_game *game, struct placing at, int item) {
+  const float speed = at.speed;
+  const float window = at.window * speed;
+  const int needed = item != ITEM_ROPE_PAIR;
+  const int high = item == ITEM_ROPE_MIX;
+  const int count = item == ITEM_ROPE_TRIPLE ? 3 : 2;
+  const float opens = item_start(game, LEAD_SLACK_SECONDS * speed);
+  const float takeoff = opens + window / 2;
+  const float cue = opens + (high ? 0 : ROPE_CUE_SECONDS * speed);
+  push_cue(game, (struct runner_cue){cue, window, 0,
+    needed ? RUNNER_NEEDED_CUE : RUNNER_EXTRA_CUE, 0});
+  if (high) add_double_jump_trail(game, takeoff, speed);
+  float meets = takeoff + (high ? HIGH_MEET_SECONDS : ROPE_MEET_SECONDS) * speed;
+  for (int i = 0; i < count; i++) {
+    struct runner_rope *rope = hang_rope(game, i, meets,
+      i ? RUNNER_NEXT_ROPE : high ? RUNNER_HIGH_ROPE : RUNNER_ROPE);
+    rope->needed = (uint8_t)needed;
+    rope->linked = i < count - 1;
+    add_rope_trail(game, rope);
+    meets = next_meets(rope, speed);
+    if (rope->linked) add_link_trail(game, rope, meets, speed);
+  }
+  close_linked_ropes(game, &game->ropes[count - 1], opens, speed);
+}
+
+static void close_linked_ropes(struct runner_game *game, const struct runner_rope *last,
+  float opens, float speed) {
+  const float lands = rope_landing(last, RUNNER_ROPE_LET_GO, speed);
+  if (last->needed) {
+    const float edge = opens + ROPE_EDGE_SECONDS * speed;
+    const float far = shortest_rope_landing(last, speed) - GROUND_MARGIN_SECONDS * speed;
+    push_hazard(game, (struct runner_hazard){edge, far - edge, RUNNER_CHASM, 0, 0});
+  }
+  close_item(game, lands, GROUND_MARGIN_SECONDS * speed, speed);
+}
+
+static void add_leap_ropes(struct runner_game *game, struct placing at, int item) {
+  const float speed = at.speed;
+  const float window = at.window * speed;
+  const int needed = item != ITEM_LEAP;
+  const float opens = item_start(game, LEAD_SLACK_SECONDS * speed);
+  push_cue(game, (struct runner_cue){opens + ROPE_CUE_SECONDS * speed, window, 0,
+    needed ? RUNNER_NEEDED_CUE : RUNNER_EXTRA_CUE, 0});
+  struct runner_rope *first = hang_rope(game, 0, opens + window / 2 + ROPE_MEET_SECONDS * speed,
+    RUNNER_ROPE);
+  first->needed = (uint8_t)needed;
+  first->linked = 1;
+  first->leap = 1;
+  const struct flight leave = rope_flight(first, RUNNER_ROPE_LET_GO, speed);
+  struct runner_rope *second = hang_rope(game, 1, leave.x + LEAP_SECONDS * leave.across,
+    RUNNER_HIGH_ROPE);
+  second->needed = (uint8_t)needed;
+  add_leap_trail(game, leave);
+  add_rope_trail(game, first);
+  if (item == ITEM_LEAP_THEN_NEXT) add_rope_after_leap(game, second, opens, speed);
+  else add_walkway_after_leap(game, at, second, opens);
+}
+
+static void add_rope_after_leap(struct runner_game *game, struct runner_rope *second, float opens,
+  float speed) {
+  second->linked = 1;
+  const float meets = next_meets(second, speed);
+  struct runner_rope *third = hang_rope(game, 2, meets, RUNNER_NEXT_ROPE);
+  third->needed = second->needed;
+  add_link_trail(game, second, meets, speed);
+  add_rope_trail(game, second);
+  add_rope_trail(game, third);
+  close_linked_ropes(game, third, opens, speed);
+}
+
+static void add_walkway_after_leap(struct runner_game *game, struct placing at,
+  const struct runner_rope *second, float opens) {
+  const float walkway_x = second->x + WALKWAY_FROM_ANCHOR;
+  const float edge = opens + ROPE_EDGE_SECONDS * at.speed;
+  if (second->needed) {
+    push_hazard(game, (struct runner_hazard){edge, walkway_x + WALKWAY_OVER_CHASM - edge,
+      RUNNER_CHASM, 0, 0});
+  }
+  add_walkway(game, at, walkway_x);
+}
+
+static void add_leap_trail(struct runner_game *game, struct flight leave) {
+  for (int i = 0; i < LEAP_TRAIL_CHIPS; i++) {
+    add_air_jump_chip(game, leave, LEAP_TRAIL_STEP * (float)i);
+  }
+}
+
+static float next_meets(const struct runner_rope *rope, float speed) {
+  if (rope->kind == RUNNER_HIGH_ROPE) return rope->x + HIGH_LINK_REACH + HIGH_LINK_SECONDS * speed;
+  if (rope->kind == RUNNER_NEXT_ROPE) return rope->x + NEXT_LINK_REACH + NEXT_LINK_SECONDS * speed;
+  return rope->x + LINK_REACH + LINK_SECONDS * speed;
+}
+
+static void add_link_trail(struct runner_game *game, const struct runner_rope *rope, float to,
+  float speed) {
+  const struct flight leave = rope_flight(rope, RUNNER_ROPE_LET_GO, speed);
+  const float seconds = (to - leave.x) / leave.across / 2;
+  const float up = leave.height + leave.rise * seconds - RUNNER_GRAVITY * seconds * seconds / 2;
+  add_pickup(game, (leave.x + to - RUNNER_PICKUP_SIZE) / 2, up + LIFT, RUNNER_YELLOW_CHIP);
 }
 
 static void add_deck_stair(struct runner_game *game, struct placing at, int down) {
@@ -1197,7 +1633,7 @@ static void add_down_portal(struct runner_game *game, float end, float speed) {
 static void add_rope_pad(struct runner_game *game, struct placing at) {
   add_rope(game, at, 0);
   const float speed = at.speed;
-  const struct flight leave = rope_let_go_flight(game->rope.x, speed);
+  const struct flight leave = rope_flight(&game->ropes[0], RUNNER_ROPE_LET_GO, speed);
   const float pad_x = leave.x + PAD_FROM_SECONDS * leave.across;
   const float pad_end = pad_x + PAD_SECONDS * speed;
   push_platform(game, pad_x, pad_end - pad_x, RUNNER_LEDGE_HIGH);
@@ -1231,7 +1667,7 @@ static void add_deck(struct runner_game *game, struct placing at, float x, float
   push_platform(game, x, end - x, RUNNER_DECK_HIGH);
   add_ledge_end_cue(game, end, RUNNER_DECK_HIGH, speed);
   const int shield = upper_shield_due(game, at.metres);
-  add_deck_chips(game, landing, end - LEDGE_REACH, shield ? at.metres : 0);
+  add_deck_chips(game, RUNNER_DECK_HIGH, landing, end - LEDGE_REACH, shield ? at.metres : 0);
   const float ring_room = (DOWN_PORTAL_FROM_END + DOWN_PORTAL_REST) * speed + RUNNER_RING_WIDTH;
   const float busy_to = down ? end - ring_room : end;
   if (down) add_down_portal(game, end, speed);
@@ -1259,7 +1695,8 @@ static void add_busy_ground(struct runner_game *game, struct placing at, float f
   }
 }
 
-static void add_deck_chips(struct runner_game *game, float from, float to, int shield_metres) {
+static void add_deck_chips(struct runner_game *game, float level, float from, float to,
+  int shield_metres) {
   const int fits = (int)((to - from) / TRAIL_SPACING);
   const int count = fits < DECK_MOST_CHIPS ? fits : DECK_MOST_CHIPS;
   const int slot = 1 + game->deck_slot;
@@ -1272,7 +1709,7 @@ static void add_deck_chips(struct runner_game *game, float from, float to, int s
     const float size = shield ? RUNNER_SHIELD_SIZE : RUNNER_PICKUP_SIZE;
     const int kind = shield ? RUNNER_SHIELD_CHIP : RUNNER_YELLOW_CHIP;
     struct runner_pickup *added = add_pickup(game, centre - size / 2,
-      RUNNER_DECK_HIGH + (RUNNER_SIZE - size) / 2, kind);
+      level + (RUNNER_SIZE - size) / 2, kind);
     if (!added || shield) continue;
     game->pickup_decks[added - game->pickups] = (uint8_t)slot;
     game->deck_left[slot]++;
@@ -1281,14 +1718,17 @@ static void add_deck_chips(struct runner_game *game, float from, float to, int s
 }
 
 static void add_air_trail(struct runner_game *game, struct flight leave) {
+  for (int i = 0; i < 2; i++) {
+    add_air_jump_chip(game, leave, AIR_TRAIL_FIRST + AIR_TRAIL_STEP * (float)i);
+  }
+}
+
+static void add_air_jump_chip(struct runner_game *game, struct flight leave, float after) {
   const float delay = AIR_TRAIL_DELAY;
   const float jumps_at = leave.height + leave.rise * delay - RUNNER_GRAVITY * delay * delay / 2;
-  for (int i = 0; i < 2; i++) {
-    const float after = AIR_TRAIL_FIRST + AIR_TRAIL_STEP * (float)i;
-    const float up = jumps_at + RUNNER_AIR_JUMP_SPEED * after - RUNNER_GRAVITY * after * after / 2;
-    const float centre = leave.x + leave.across * (delay + after);
-    add_pickup(game, centre - RUNNER_PICKUP_SIZE / 2, up + LIFT, RUNNER_YELLOW_CHIP);
-  }
+  const float up = jumps_at + RUNNER_AIR_JUMP_SPEED * after - RUNNER_GRAVITY * after * after / 2;
+  const float centre = leave.x + leave.across * (delay + after);
+  add_pickup(game, centre - RUNNER_PICKUP_SIZE / 2, up + LIFT, RUNNER_YELLOW_CHIP);
 }
 
 static float item_start(const struct runner_game *game, float before) {
@@ -1349,10 +1789,11 @@ static void add_ledge_trail(struct runner_game *game, float x, float width, floa
   if (metres) game->next_shield = next_shield_at(game, metres);
 }
 
-static void add_rope_trail(struct runner_game *game) {
+static void add_rope_trail(struct runner_game *game, const struct runner_rope *rope) {
   static const float phases[] = {0.35f, 0.55f, 0.75f};
   for (size_t i = 0; i < sizeof phases / sizeof phases[0]; i++) {
-    const struct runner_rope at = {game->rope.x, rope_angle(phases[i]), 0, 0, 1, 0, 0};
+    struct runner_rope at = *rope;
+    at.angle = rope_angle(rope, phases[i]);
     const float centre = runner_rope_end_x(&at);
     const float y = runner_rope_end_height(&at) - RUNNER_PICKUP_SIZE / 2;
     add_pickup(game, centre - RUNNER_PICKUP_SIZE / 2, y, RUNNER_YELLOW_CHIP);
@@ -1389,16 +1830,28 @@ static int next_shield_at(const struct runner_game *game, int metres) {
   return metres + SHIELD_METRES * (zone - 1) * (zone - 1) / 2;
 }
 
-static float rope_landing(float anchor, float speed) {
-  const struct flight leave = rope_let_go_flight(anchor, speed);
+static float rope_landing(const struct runner_rope *rope, float phase, float speed) {
+  const struct flight leave = rope_flight(rope, phase, speed);
   return leave.x + leave.across * climb_seconds(leave.rise, -leave.height);
 }
 
-static struct flight rope_let_go_flight(float anchor, float speed) {
-  const struct runner_rope at = {anchor, rope_angle(RUNNER_ROPE_LET_GO), 0, 0, 1, 0, 0};
-  const float turn = rope_turn_rate(RUNNER_ROPE_LET_GO, speed);
-  const float rise = fmaxf(0, RUNNER_ROPE_LENGTH * sinf(at.angle) * turn);
-  const float across = fmaxf(speed, RUNNER_ROPE_LENGTH * cosf(at.angle) * turn);
+static float shortest_rope_landing(const struct runner_rope *rope, float speed) {
+  float nearest = rope_landing(rope, RUNNER_ROPE_LET_GO, speed);
+  for (int step = 0; step < ROPE_LANDING_STEPS; step++) {
+    const float phase = RUNNER_ROPE_HOLD + (RUNNER_ROPE_LET_GO - RUNNER_ROPE_HOLD) *
+      (float)step / ROPE_LANDING_STEPS;
+    nearest = fminf(nearest, rope_landing(rope, phase, speed));
+  }
+  return nearest;
+}
+
+static struct flight rope_flight(const struct runner_rope *rope, float phase, float speed) {
+  struct runner_rope at = *rope;
+  at.angle = rope_angle(rope, phase);
+  const float length = runner_rope_length(rope);
+  const float turn = rope_turn_rate(rope, phase, speed);
+  const float rise = fmaxf(0, length * sinf(at.angle) * turn);
+  const float across = fmaxf(speed, length * cosf(at.angle) * turn);
   const float height = runner_rope_end_height(&at) - RUNNER_SIZE / 2;
   return (struct flight){runner_rope_end_x(&at), height, rise, across};
 }
@@ -1408,11 +1861,12 @@ static unsigned advance_step(struct runner_game *game, int ms) {
   count_down(&game->blinking_ms, ms);
   const float seconds = (float)ms / 1000.0f;
   unsigned events = 0;
-  if (game->rope.held) events |= swing(game, seconds);
+  struct runner_rope *held = held_rope(game);
+  if (held) events |= swing(game, held, seconds);
   else scroll(game, course_speed(game) * seconds);
   events |= count_metres(game);
-  if (!game->rope.held && !(events & RUNNER_LET_GO)) events |= move_runner(game, seconds);
-  sway_rope(game, seconds);
+  if (!held && !(events & RUNNER_LET_GO)) events |= move_runner(game, seconds);
+  sway_ropes(game, seconds);
   count_down(&game->coyote_ms, ms);
   count_down(&game->buffer_ms, ms);
   if (game->respawn_ms || game->over) return events;
@@ -1493,7 +1947,6 @@ static void scroll(struct runner_game *game, float distance) {
   }
   for (int i = 0; i < game->platform_count; i++) game->platforms[i].x -= distance;
   for (int i = 0; i < game->cue_count; i++) game->cues[i].x -= distance;
-  game->rope.x -= distance;
   game->zone_post -= distance;
   game->portal.x -= distance;
   if (game->portal.x + RUNNER_RING_WIDTH < BEHIND_FIELD) game->portal.shown = 0;
@@ -1502,8 +1955,12 @@ static void scroll(struct runner_game *game, float distance) {
     flyer->x -= distance;
     if (flyer->x + RUNNER_FLYER_SIZE < BEHIND_FIELD) flyer->shown = 0;
   }
-  game->rope.back -= distance;
-  if (game->rope.x + RUNNER_ROPE_LENGTH < BEHIND_FIELD) game->rope.shown = 0;
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    struct runner_rope *rope = &game->ropes[i];
+    rope->x -= distance;
+    rope->back -= distance;
+    if (rope->x + RUNNER_ROPE_LENGTH < BEHIND_FIELD) rope->shown = 0;
+  }
   game->course_end -= distance;
   game->clear_from -= distance;
   game->item_end -= distance;
@@ -1672,39 +2129,58 @@ static int ground_under(const struct runner_game *game, float ahead) {
   return 1;
 }
 
-static unsigned swing(struct runner_game *game, float seconds) {
-  struct runner_rope *rope = &game->rope;
+static unsigned swing(struct runner_game *game, struct runner_rope *rope, float seconds) {
   const float was = sinf(rope->angle);
-  rope->phase = fminf(rope->phase + seconds * runner_speed(game) / ROPE_SPAN, RUNNER_ROPE_LET_GO);
-  rope->angle = rope_angle(rope->phase);
-  scroll(game, RUNNER_ROPE_LENGTH * (sinf(rope->angle) - was));
+  const int swings_on = runner_rope_swings_on(rope);
+  rope->phase += seconds * runner_speed(game) / ROPE_BEAT;
+  if (!swings_on) rope->phase = fminf(rope->phase, RUNNER_ROPE_LET_GO);
+  if (rope->phase >= 2) {
+    rope->phase -= 2;
+    rope->swings++;
+  }
+  rope->angle = rope_angle(rope, rope->phase);
+  const float apart = runner_rope_end_x(rope) - RUNNER_CENTRE;
+  const float swung = runner_rope_length(rope) * (sinf(rope->angle) - was);
+  const float most = PULL_IN_SPEED * seconds;
+  scroll(game, swung + fmaxf(-most, fminf(most, apart - swung)));
   game->height = runner_rope_end_height(rope) - RUNNER_SIZE / 2;
-  if (rope->phase >= RUNNER_ROPE_LET_GO) return let_go(game);
+  const int swing_over = !swings_on && rope->phase >= RUNNER_ROPE_LET_GO;
+  if (swing_over || may_let_go(game, rope)) return let_go(game, rope);
   return 0;
 }
 
-static void sway_rope(struct runner_game *game, float seconds) {
-  struct runner_rope *rope = &game->rope;
-  if (!rope->shown || rope->held) return;
-  if (rope->spent) rope->phase += seconds * runner_speed(game) / ROPE_SPAN;
-  else rope->phase = (RUNNER_CENTRE - rope->back) / ROPE_SPAN;
-  rope->angle = rope_angle(rope->phase);
+static void sway_ropes(struct runner_game *game, float seconds) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    struct runner_rope *rope = &game->ropes[i];
+    if (!rope->shown || rope->held) continue;
+    if (!rope->spent) {
+      place_free_rope(rope);
+      continue;
+    }
+    rope->phase += seconds * runner_speed(game) / ROPE_BEAT;
+    rope->angle = rope_angle(rope, rope->phase);
+  }
 }
 
 static unsigned catch_rope(struct runner_game *game) {
-  struct runner_rope *rope = &game->rope;
-  if (!rope->shown || rope->held || rope->spent || game->grounded || game->respawn_ms) return 0;
-  const float across = runner_rope_end_x(rope) - RUNNER_CENTRE;
-  const float up = runner_rope_end_height(rope) - (game->height + RUNNER_SIZE / 2);
-  if (fabsf(across) > ROPE_REACH || fabsf(up) > ROPE_REACH) return 0;
-  const float reach = (RUNNER_CENTRE - rope->x) / RUNNER_ROPE_LENGTH;
-  const float limit = sinf(RUNNER_ROPE_SWING);
-  const float angle = asinf(fmaxf(-limit, fminf(limit, reach)));
-  const float phase = acosf(fmaxf(-1, fminf(1, -angle / RUNNER_ROPE_SWING))) / PI;
-  if (phase >= RUNNER_ROPE_LET_GO) return 0;
+  if (game->grounded || game->respawn_ms || runner_rope_held(game)) return 0;
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    struct runner_rope *rope = &game->ropes[i];
+    if (!rope->shown || rope->spent || !rope_within(rope, game->height, ROPE_REACH)) continue;
+    const float reach = (RUNNER_CENTRE - rope->x) / runner_rope_length(rope);
+    const float limit = sinf(rope_swing(rope));
+    const float angle = asinf(fmaxf(-limit, fminf(limit, reach)));
+    const float phase = acosf(fmaxf(-1, fminf(1, -angle / rope_swing(rope)))) / PI;
+    if (phase < RUNNER_ROPE_LET_GO) return hold_rope(game, rope, phase);
+  }
+  return 0;
+}
+
+static unsigned hold_rope(struct runner_game *game, struct runner_rope *rope, float phase) {
   rope->held = 1;
+  rope->swings = 1;
   rope->phase = phase;
-  rope->angle = angle;
+  rope->angle = rope_angle(rope, phase);
   game->height = runner_rope_end_height(rope) - RUNNER_SIZE / 2;
   game->rise = 0;
   game->air_jumped = 0;
@@ -1714,28 +2190,41 @@ static unsigned catch_rope(struct runner_game *game) {
   return RUNNER_CATCH;
 }
 
-static unsigned let_go(struct runner_game *game) {
-  struct runner_rope *rope = &game->rope;
-  const float turn = rope_turn_rate(rope->phase, runner_speed(game));
-  game->rise = fmaxf(0, RUNNER_ROPE_LENGTH * sinf(rope->angle) * turn);
-  game->carry = fmaxf(runner_speed(game), RUNNER_ROPE_LENGTH * cosf(rope->angle) * turn);
+static unsigned press_on_rope(struct runner_game *game, struct runner_rope *rope) {
+  if (!rope_ready(rope)) return 0;
+  rope->asked = 1;
+  return may_let_go(game, rope) ? let_go(game, rope) : 0;
+}
+
+static int may_let_go(const struct runner_game *game, const struct runner_rope *rope) {
+  if (!rope->asked && rope->swings < LAST_SWING) return 0;
+  if (rope->leap || !rope_ready(rope)) return 0;
+  return !rope->linked || flight_meets_rope(game, rope_flight(rope, rope->phase,
+    runner_speed(game)), FORECAST_REACH);
+}
+
+static unsigned let_go(struct runner_game *game, struct runner_rope *rope) {
+  const struct flight leave = rope_flight(rope, rope->phase, runner_speed(game));
+  game->rise = leave.rise;
+  game->carry = leave.across;
   game->fell = game->height;
   rope->held = 0;
   rope->spent = 1;
-  return RUNNER_LET_GO;
+  const int jumps = rope->leap && rope->asked;
+  return RUNNER_LET_GO | (jumps ? take_off(game, RUNNER_AIR_JUMP_SPEED) : 0);
 }
 
-static float rope_angle(float phase) {
-  return -RUNNER_ROPE_SWING * cosf(PI * phase);
+static float rope_angle(const struct runner_rope *rope, float phase) {
+  return -rope_swing(rope) * cosf(PI * phase);
 }
 
-static float rope_turn_rate(float phase, float speed) {
-  return RUNNER_ROPE_SWING * PI * sinf(PI * phase) * speed / ROPE_SPAN;
+static float rope_turn_rate(const struct runner_rope *rope, float phase, float speed) {
+  return rope_swing(rope) * PI * sinf(PI * phase) * speed / ROPE_BEAT;
 }
 
 static unsigned pass_portal(struct runner_game *game) {
   struct runner_portal *portal = &game->portal;
-  if (!portal->shown || portal->used || game->rope.held) return 0;
+  if (!portal->shown || portal->used || runner_rope_held(game)) return 0;
   const struct span across = {RUNNER_X + HIT_INSET, RUNNER_X + HIT_INSET + RUNNER_HIT_SIZE};
   const struct span up = {game->height + HIT_INSET, game->height + HIT_INSET + RUNNER_HIT_SIZE};
   const struct span ring_across = {portal->x, portal->x + RUNNER_RING_WIDTH};
@@ -1750,6 +2239,7 @@ static unsigned pass_portal(struct runner_game *game) {
 }
 
 static unsigned meet_flyers(struct runner_game *game) {
+  if (runner_rope_held(game)) return 0;
   const struct span across = {RUNNER_X + HIT_INSET, RUNNER_X + HIT_INSET + RUNNER_HIT_SIZE};
   const struct span up = {game->height + HIT_INSET, game->height + HIT_INSET + RUNNER_HIT_SIZE};
   for (int i = 0; i < RUNNER_FLYERS; i++) {
@@ -1779,7 +2269,7 @@ static unsigned meet_flyers(struct runner_game *game) {
 }
 
 static unsigned collide(struct runner_game *game) {
-  if (game->blinking_ms > 0 || game->rope.held) return 0;
+  if (game->blinking_ms > 0 || runner_rope_held(game)) return 0;
   for (int i = 0; i < game->hazard_count; i++) {
     if (hits(game, &game->hazards[i])) return lose_life(game, RUNNER_CRASH);
   }
@@ -1930,8 +2420,9 @@ static void clear_landing(struct runner_game *game) {
   }
   const struct span ring = {game->portal.x, game->portal.x + RUNNER_RING_WIDTH};
   if (overlaps(ring, cleared)) game->portal.shown = 0;
-  struct runner_rope *rope = &game->rope;
-  if (rope->shown && overlaps(rope_reach(rope), cleared)) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    struct runner_rope *rope = &game->ropes[i];
+    if (!rope->shown || !overlaps(rope_reach(rope), cleared)) continue;
     rope->shown = 0;
     rope->held = 0;
     rope->spent = 1;
@@ -1953,14 +2444,15 @@ static float item_reach(const struct runner_game *game, struct span cleared) {
     const struct span spot = {platform->x, platform->x + platform->width};
     if (overlaps(spot, cleared)) right = fmaxf(right, spot.right);
   }
-  const struct runner_rope *rope = &game->rope;
   for (int i = 0; i < game->cue_count; i++) {
     const struct runner_cue *cue = &game->cues[i];
     const struct span spot = {cue->x, cue->x + cue->width};
     if (overlaps(spot, cleared)) right = fmaxf(right, spot.right + CUE_ITEM_SECONDS * speed);
   }
-  const struct span hanging = rope_reach(rope);
-  if (rope->shown && overlaps(hanging, cleared)) right = fmaxf(right, hanging.right);
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    const struct span hanging = rope_reach(&game->ropes[i]);
+    if (game->ropes[i].shown && overlaps(hanging, cleared)) right = fmaxf(right, hanging.right);
+  }
   return right;
 }
 
@@ -1975,12 +2467,12 @@ static const struct runner_cue *cue_due(const struct runner_game *game, int extr
     if (RUNNER_CENTRE < cue->x || RUNNER_CENTRE >= cue->x + cue->width) continue;
     if (cue->extra == RUNNER_AIR_CUE) {
       const int airborne = !game->grounded && !game->coyote_ms && !game->air_jumped;
-      if (airborne && !game->rope.held) return cue;
+      if (airborne && !runner_rope_held(game)) return cue;
       continue;
     }
     const float off = fabsf(game->height - cue->level);
     const int on_level = game->grounded ? off < 0.5f : game->coyote_ms > 0 && off < 20.0f;
-    if (on_level && !game->rope.held) return cue;
+    if (on_level && !runner_rope_held(game)) return cue;
   }
   return NULL;
 }

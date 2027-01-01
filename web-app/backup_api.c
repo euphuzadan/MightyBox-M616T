@@ -1,4 +1,3 @@
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -9,6 +8,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "../freetvboxd/folder_reader.h"
 #include "backup_api.h"
 #include "backup_format.h"
 #include "booking_turn.h"
@@ -87,6 +87,7 @@ static int write_staged(const char *name, const char *text);
 static int sync_folder(const char *path);
 static int empty_folder(const char *path, int depth);
 static int restart_box(int client, struct restored_series *series);
+static int box_file_reads(const char *name);
 static char *read_box_file(const char *name);
 static void read_version(char *out, size_t size);
 static cJSON *tvheadend_json(const char *path);
@@ -113,11 +114,15 @@ int backup_api_route(int client, const struct http_request *request,
 
 static int send_backup(int client) {
   struct box_state box;
-  char *files[] = {read_box_file("settings.conf"), read_box_file("favourites.txt"),
-    read_box_file("hidden-channels.txt"), read_box_file("recording-priority.txt"),
-    read_box_file("remote-keys.txt"), read_box_file("remote-buttons"),
-    read_box_file("streams.json")};
-  const int unread = read_box(&box) || !files[0];
+  static const char *const names[] = {"settings.conf", "favourites.txt", "hidden-channels.txt",
+    "recording-priority.txt", "remote-keys.txt", "remote-buttons", "streams.json"};
+  char *files[sizeof names / sizeof names[0]];
+  int unread = 0;
+  for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+    files[i] = read_box_file(names[i]);
+    unread |= !files[i] || !box_file_reads(names[i]);
+  }
+  unread |= read_box(&box);
   char version[32];
   read_version(version, sizeof version);
   const time_t now = time(NULL);
@@ -263,7 +268,7 @@ static int restore_backup(int client, const cJSON *backup) {
 static int restore_on_box(int client, const cJSON *backup, const struct box_state *box,
   struct restored_series *series) {
   list_left_out(backup, series);
-  if (!series->links || restore_rules(backup, box, series) || stage(backup, box, series)) {
+  if (!box_file_reads("settings.conf") || !series->links || restore_rules(backup, box, series) || stage(backup, box, series)) {
     empty_staging();
     return fail(client, 502, "The restore did not finish. Try again");
   }
@@ -456,19 +461,23 @@ static int empty_staging(void) {
 
 static int empty_folder(const char *path, int depth) {
   const int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-  DIR *folder = fd >= 0 && depth < FOLDER_DEPTH_LIMIT ? fdopendir(fd) : NULL;
+  struct folder_reader *folder = fd >= 0 && depth < FOLDER_DEPTH_LIMIT
+    ? folder_open_descriptor(fd)
+    : NULL;
   if (!folder && fd >= 0) close(fd);
   if (!folder) return 1;
+  struct folder_entry entry;
   int failed = 0;
-  for (struct dirent *entry; (entry = readdir(folder));) {
-    if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+  int found;
+  while ((found = folder_next(folder, &entry)) > 0) {
+    if (!strcmp(entry.name, ".") || !strcmp(entry.name, "..")) continue;
     char child[PATH_LIMIT * 2];
-    snprintf(child, sizeof child, "%s/%s", path, entry->d_name);
+    snprintf(child, sizeof child, "%s/%s", path, entry.name);
     if (!unlink(child)) continue;
     failed |= empty_folder(child, depth + 1) || rmdir(child);
   }
-  closedir(folder);
-  return failed;
+  folder_close(folder);
+  return failed || found < 0;
 }
 
 static int write_staged(const char *name, const char *text) {
@@ -511,6 +520,18 @@ static int restart_box(int client, struct restored_series *series) {
   cJSON_AddItemToObject(json, "series_kept", series->kept);
   series->left_out = series->switched_off = series->kept = NULL;
   return reply_json(client, json);
+}
+
+static int box_file_reads(const char *name) {
+  char path[PATH_LIMIT];
+  char part[512];
+  box_path(name, path, sizeof path);
+  FILE *file = fopen(path, "r");
+  if (!file) return errno == ENOENT;
+  while (fread(part, 1, sizeof part, file) == sizeof part) continue;
+  const int reads = !ferror(file);
+  fclose(file);
+  return reads;
 }
 
 static char *read_box_file(const char *name) {

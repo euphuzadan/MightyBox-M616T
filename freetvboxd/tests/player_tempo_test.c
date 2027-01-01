@@ -320,7 +320,7 @@ static void test_restart_leaves_normal_clock(void) {
   tick(4);
   box.position_ms = 0;
   sample_position(0);
-  restart_recording_here();
+  restart_recording_here("old_end");
   expect(box.clock == 1, "a restart in place starts with a normal clock");
 }
 

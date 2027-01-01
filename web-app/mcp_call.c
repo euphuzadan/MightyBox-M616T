@@ -86,7 +86,8 @@ static const struct refusal refusals[] = {
     "skip."},
   {"cannot_pause", "This cannot pause now. Radio, streams, and live TV before it is stored cannot "
     "pause."},
-  {"no_volume", "The TV did not take the volume key. Its HDMI control may be off."},
+  {"no_volume", "The TV did not take the volume key. Some TVs refuse it, or their HDMI "
+    "control is off. Ask the person to use the remote of the TV."},
   {"key_refused", "The remote key is refused on this screen. Use another action, or ask the person "
     "to use the remote."},
   {"wrong_key", "This key was removed. The person can make a new one in the web app."},

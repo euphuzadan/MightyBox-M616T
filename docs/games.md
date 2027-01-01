@@ -1,11 +1,11 @@
 ---
 title: Games
-description: Built-in games, local and network libraries, controllers and save options in the MightyBox RC3 source preview.
+description: Built-in games, local and network libraries, controllers and save options in the MightyBox RC4 source preview.
 ---
 
 # Games
 
-> **MightyBox RC3 is a [source preview](preview.md).** These controls describe the code and existing development installations. Keep your current box unchanged during review. Screenshots and game examples come from the upstream Freetvbox guide.
+> **MightyBox RC4 is a [source preview](preview.md).** These controls describe the code and existing development installations. Keep your current box unchanged during review. Screenshots and game examples come from the upstream Freetvbox guide.
 
 MightyBox includes six games you can play with the remote. Choose [Snake](#snake), [Tennis](#tennis), [Bricks](#bricks), [Runner](#runner), [Mini golf](#mini-golf) or [Racer](#racer). For classic console games, the TV has separate tabs for [Your games](#your-games) and [Network](#network-library).
 
@@ -57,6 +57,10 @@ Jump the gaps and obstacles, grab the chips and run as far as you can.
 ![Runner: a robot jumps a gap towards a row of gold chips, with a steel girder and a city at dusk behind.](/screens/game-runner-detailed.png)
 
 Press OK or Up to jump, and press it again in the air to jump higher. The lines of chips show you the safe way.
+
+Jump into a rope to swing across a gap. Later in a run, some ropes hang so high that you need the second jump to reach them. Others lead to the next rope. On Easy, you let go by yourself at the right moment. On Normal and Hard, press OK on the way up to let go. If you wait, you keep swinging and let go by yourself after a few swings.
+
+When the next rope is too far away to reach, the chips show the jump you need. You let go of the first rope by yourself, then press OK in the air to jump to the next one.
 
 ## Mini golf
 

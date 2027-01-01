@@ -181,7 +181,7 @@ const macOsOf = (darwin) => {
 const MAX_FILE_BYTES = 1024 * 1024
 const KEPT_FILES = 20
 const MAX_PENDING = 50
-const COPY_LIMIT = 18000
+export const COPY_LIMIT = 40000
 const OWN_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/
 const OWN_FILE = /^\d{4}-\d\d-\d\d-\d{6}-[a-z-]+\.log$/
 

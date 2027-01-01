@@ -48,9 +48,10 @@ export const measureCopies = async ({tunings, tuners, readAll}) => {
     .map(([frequency, replies]) => [frequency, qualityOf(replies)]))
 }
 
-export const scanRecord = ({at, plan, readings, decisions}) => ({
+export const scanRecord = ({at, plan, readings, decisions, tidy}) => ({
   at,
   by: 'installer',
+  tidy,
   frequencies: [
     ...decisions,
     ...plan.filter(({frequency}) => decisions.every((made) => made.frequency !== frequency))
@@ -64,7 +65,7 @@ const tuningOf = (tunings, {frequency}) => tunings.find((tuning) => tuning.frequ
 
 const isBad = (reply) => !reply.locked || reply.errors !== 0
 
-const hasIds = ({onid, tsid}) => Boolean(onid || tsid) && tsid !== UNKNOWN_ID
+export const hasIds = ({onid, tsid}) => Boolean(onid || tsid) && tsid !== UNKNOWN_ID
 
 const qualityOf = (replies) => {
   const locked = replies.filter((reply) => reply.locked)

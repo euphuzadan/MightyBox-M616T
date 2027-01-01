@@ -11,6 +11,8 @@
 
 #define CLEAN_REBOOT_MARK "UPDATE clean reboot: "
 #define BOOT_MARK "UPDATE boot: "
+#define WATCHDOG_REASON "watchdog"
+#define DISK_REASON "; disk reboot "
 #define VERDICT_PLANNED "planned"
 #define VERDICT_UNPLANNED "unplanned"
 #define VERDICT_CLEARED "cleared"
@@ -27,9 +29,11 @@ static const struct boot_cause_paths box_paths = {
 };
 
 static boot_cause_healthy_fn healthy_source;
+static int stop_was_planned;
 
 static void *watch_health(void *argument);
 static const char *find_mark(const char *line, size_t length, const char *mark);
+static int text_holds(const char *text, size_t length, const char *wanted);
 static char *read_tail(const char *path);
 static int append_line(const char *path, const char *text);
 static void read_verdict(const char *path, char *out, size_t size);
@@ -59,18 +63,44 @@ enum boot_cause boot_cause_from_log(const char *log, char *reason, size_t size) 
   return cause;
 }
 
+int boot_cause_log_tells_plan(const char *log) {
+  int planned = 0;
+  int crashed = 0;
+  for (const char *line = log; line && *line;) {
+    const char *end = strchr(line, '\n');
+    const size_t length = end ? (size_t)(end - line) : strlen(line);
+    const char *clean = find_mark(line, length, CLEAN_REBOOT_MARK);
+    if (clean) {
+      const char *reason = clean + strlen(CLEAN_REBOOT_MARK);
+      const size_t size = (size_t)(line + length - reason);
+      const int by_watchdog = size >= strlen(WATCHDOG_REASON) &&
+        !strncmp(reason, WATCHDOG_REASON, strlen(WATCHDOG_REASON));
+      crashed |= by_watchdog;
+      planned |= !by_watchdog && !text_holds(reason, size, DISK_REASON);
+    } else if (find_mark(line, length, BOOT_MARK)) {
+      planned = crashed = 0;
+    }
+    if (!end) break;
+    line = end + 1;
+  }
+  return planned && !crashed;
+}
+
 enum boot_cause boot_cause_note(const struct boot_cause_paths *paths) {
+  stop_was_planned = 0;
   char verdict[VERDICT_TEXT];
   read_verdict(paths->verdict, verdict, sizeof verdict);
   if (verdict[0]) return strcmp(verdict, VERDICT_PLANNED) ? BOOT_CAUSE_UNPLANNED : BOOT_CAUSE_PLANNED;
   char *log = read_tail(paths->update_log);
   char reason[BOOT_CAUSE_REASON_TEXT];
   enum boot_cause cause = boot_cause_from_log(log, reason, sizeof reason);
+  const int told_plan = boot_cause_log_tells_plan(log);
   free(log);
   char line[LINE_TEXT];
   if (cause == BOOT_CAUSE_PLANNED) snprintf(line, sizeof line, BOOT_MARK "after clean reboot for %s", reason);
   else snprintf(line, sizeof line, BOOT_MARK "not after a clean reboot");
   if (append_line(paths->update_log, line)) cause = BOOT_CAUSE_UNPLANNED;
+  stop_was_planned = told_plan && cause == BOOT_CAUSE_PLANNED;
   write_verdict(paths->verdict, cause == BOOT_CAUSE_PLANNED ? VERDICT_PLANNED : VERDICT_UNPLANNED);
   return cause;
 }
@@ -97,6 +127,10 @@ enum boot_cause boot_cause_note_box(void) {
   const enum boot_cause cause = boot_cause_note(&box_paths);
   printf("FREETVBOXD BOOT_CAUSE %s\n", cause == BOOT_CAUSE_PLANNED ? VERDICT_PLANNED : VERDICT_UNPLANNED);
   return cause;
+}
+
+int boot_cause_stop_was_planned(void) {
+  return stop_was_planned;
 }
 
 void boot_cause_start(boot_cause_healthy_fn healthy) {
@@ -128,6 +162,14 @@ static const char *find_mark(const char *line, size_t length, const char *mark) 
     if (starts_word && !strncmp(line + at, mark, mark_length)) return line + at;
   }
   return NULL;
+}
+
+static int text_holds(const char *text, size_t length, const char *wanted) {
+  const size_t wanted_length = strlen(wanted);
+  for (size_t at = 0; at + wanted_length <= length; at++) {
+    if (!strncmp(text + at, wanted, wanted_length)) return 1;
+  }
+  return 0;
 }
 
 static char *read_tail(const char *path) {

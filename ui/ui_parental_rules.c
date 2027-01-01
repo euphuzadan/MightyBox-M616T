@@ -17,7 +17,7 @@ static int find(const struct ui_unlocks *unlocks, const char *key);
 
 int ui_parental_active(const struct ui_parental *parental) {
   if (!parental->pin_set) return 0;
-  return parental->limit != UI_LIMIT_NONE || parental->unrated_needs_pin ||
+  return parental->unread || parental->limit != UI_LIMIT_NONE || parental->unrated_needs_pin ||
     parental->blocked_count > 0;
 }
 
@@ -33,7 +33,7 @@ enum ui_rating ui_rating_limit_highest(enum ui_rating_limit limit) {
 enum ui_lock_reason ui_parental_reason(const struct ui_parental *parental,
   struct ui_watch_subject subject) {
   if (!ui_parental_active(parental)) return UI_LOCK_NONE;
-  if (subject.blocked) return UI_LOCK_CHANNEL;
+  if (subject.blocked || parental->unread) return UI_LOCK_CHANNEL;
   if (subject.radio) return UI_LOCK_NONE;
   if (subject.rating == UI_RATING_NONE) {
     return parental->unrated_needs_pin ? UI_LOCK_UNRATED : UI_LOCK_NONE;
@@ -53,7 +53,7 @@ enum ui_lock_reason ui_parental_stream_reason_at(const struct ui_parental *paren
   if (!ui_parental_active(parental) || !ui_pin_needed_at(&parental->hours, minute_of_day)) {
     return UI_LOCK_NONE;
   }
-  if (blocked) return UI_LOCK_CHANNEL;
+  if (blocked || parental->unread) return UI_LOCK_CHANNEL;
   return radio ? UI_LOCK_NONE : UI_LOCK_UNRATED;
 }
 

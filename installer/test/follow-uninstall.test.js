@@ -10,14 +10,14 @@ const MAC = '0c:56:5c:00:00:01'
 const WIFI = '0c:56:5c:8b:21:d4'
 const HOST = '192.168.1.40'
 
-const answer = ({mac = MAC, home = true, done = '', started = true, live = true, level = 'a', requested = true, screen = true, files = null,
+const answer = ({mac = MAC, home = true, done = '', started = true, live = true, level = 'a', requested = true, screen = true, files = null, booted = null,
   start = INSTALLED, runlevel = 4, second = {start, runlevel}, title = 'Uninstalling Freetvbox',
   text = 'Stage 4 of 9: deleting Freetvbox files. Don\'t unplug the box.'} = {}) => [
   `MEMCONFIG=${start}`, `RUNLEVEL=${runlevel}`, null, `MEMCONFIG=${second.start}`,
   `RUNLEVEL=${second.runlevel}`, null].map((line) => line ? `start ${line}` : 'start end')
   .concat(home ? 'home yes' : 'home no', `mac ${mac}`,
     ...(files ? [`files ${files}`] : []),
-    ...(home ? ['installed yes'] : []),
+    ...(booted ? [`running start ${booted}`] : []), ...(home ? ['installed yes'] : []),
     ...(home && requested ? [`requested ${level} 1765000000`, `done ${done}`, 'failures 0',
       `started ${started ? 'yes' : 'no'}`, ...(screen ? [title, text] : [])] : []), ...(live ? ['live yes'] : []),
     'state complete')
@@ -66,6 +66,14 @@ test('cable: the box is set to start Fetch and its Freetvbox folder is gone', as
   assert.deepEqual(seen.stages, ['fetch'])
   assert.ok(seen.details.includes('Deleting Freetvbox files'))
   assert.ok(seen.passwords.every((password) => password === 'secret'))
+})
+
+test('a request that waits on a box that never starts Freetvbox ends the wait at once, and a normal one does not', async () => {
+  const waiting = (booted) => answer({started: false, live: false, booted})
+  const {result, at: after} = await follow({answers: [waiting('rw runlevel=4 HYBROAD_SECURE_BOOT')]})
+  assert.equal(result.outcome, 'stopped')
+  assert.ok(after < 30000, `${after} ms`)
+  assert.equal((await follow({answers: [waiting(`rw runlevel=4 ${STOCK}`)]})).result.outcome, 'silent')
 })
 
 test('cable: the box restarts after the start setting was read', async () => {

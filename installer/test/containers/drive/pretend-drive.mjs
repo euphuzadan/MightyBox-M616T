@@ -1,5 +1,6 @@
 import '../only-in-container.mjs'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import {execFileSync, spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
@@ -22,7 +23,7 @@ export const tool = (command) => execFileSync('/bin/bash', ['-c', `set -e -o pip
   {encoding: 'utf8', env: {PATH: TOOLS}, stdio: ['ignore', 'pipe', 'pipe']}).trim()
 
 export const makeImage = ({bytes = SMALL, build = () => {}} = {}) => {
-  const image = `/var/tmp/drive-${process.pid}-${folder++}.img`
+  const image = `/var/tmp/drive-${os.hostname()}-${process.pid}-${folder++}.img`
   fs.writeFileSync(image, '')
   fs.truncateSync(image, Math.floor(bytes / 512) * 512)
   build(image)
@@ -75,7 +76,7 @@ export const attach = ({image, bus = SATA, name = 'sda', cmdline = SERVICE_MODE,
     const log = fs.existsSync(`${WORK_DIR}/log`) ? fs.readFileSync(`${WORK_DIR}/log`, 'utf8') : ''
     const readAgain = log.split('\n').filter((line) => line.startsWith('AGAIN'))
     if (readAgain.length) console.log(readAgain.join('; '), 'size now', tool(`blockdev --getsz ${device.node}`),
-      tool('losetup -a'), tool('dmesg | grep loop | tail -12'))
+      tool('losetup -a'), tool('dmesg | grep loop | tail -12 || true'))
     spawnSync('/bin/bash', ['-c', `umount ${WORK_DIR}/mount; rm -rf ${WORK_DIR}/mount; sync`],
       {env: {PATH: TOOLS}})
     device.close()
@@ -166,7 +167,7 @@ export const setUp = async ({image, shims, layout}) => {
 }
 
 export const withBadPart = ({from, length}) => ({loop, id}) => {
-  const name = `drive-${process.pid}-${id}`
+  const name = `drive-${os.hostname()}-${process.pid}-${id}`
   const sectors = Number(tool(`blockdev --getsz ${loop}`))
   const after = from + length
   const table = [from && `0 ${from} ${linearFor32Bit({loop, start: 0})}`, `${from} ${length} error 0000000`,

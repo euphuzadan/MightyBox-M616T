@@ -5,7 +5,7 @@ description: What Reset settings clears, what it keeps, and how to set up the bo
 
 # Reset settings
 
-> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 If you've changed so much that you'd rather start over, reset the settings. You keep your recordings, channels and Wi-Fi, but you'll have to choose your settings and favourites and pair your phones again.
 

@@ -1,6 +1,6 @@
 #include "ui_internal.h"
 
-#define CARD_WIDTH ui_px(560)
+#define CARD_WIDTH MENU_DIALOG_WIDTH
 #define CARD_PAD ui_px(24)
 #define INNER_WIDTH (CARD_WIDTH - 2 * CARD_PAD)
 #define ROW_HEIGHT ui_px(52)
@@ -27,6 +27,7 @@ void ui_confirm_create(lv_obj_t *screen) {
   lv_obj_set_style_bg_color(card, lv_color_hex(COLOUR_SURFACE_2), 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(card, ui_px(6), 0);
+  lv_obj_center(card);
   title_label = build_line(ui_fonts.section, COLOUR_TEXT_1);
   detail_label = build_line(ui_fonts.meta, COLOUR_TEXT_2);
   lv_obj_set_style_pad_bottom(detail_label, ui_px(10), 0);
@@ -43,9 +44,6 @@ void ui_confirm_show(const struct ui_confirm *question) {
   style_rows();
   lv_obj_remove_flag(tint, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(tint);
-  lv_obj_update_layout(card);
-  lv_obj_set_pos(card, CONTENT_X + (CONTENT_WIDTH - CARD_WIDTH) / 2,
-    CONTENT_Y + (CONTENT_HEIGHT - RECORDINGS_RAISE - lv_obj_get_height(card)) / 2);
 }
 
 int ui_confirm_open(void) {

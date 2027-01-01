@@ -263,7 +263,7 @@ after(async () => {
 const scannedChannels = async (box) => {
   await startRecorder(box)
   const network = await tvh.ensureNetwork({client, freetvboxdUrl: 'http://127.0.0.1:9990',
-    frequencies: Object.keys(MUXES).map(Number)})
+    tunings: Object.keys(MUXES).map((frequency) => ({frequency: Number(frequency), bandwidth: 7}))})
   await tvh.scanUntilDone({client, networkUuid: network.uuid, pollMs: 1000})
   await tvh.mapChannels({client})
   const channels = await grid('channel/grid')

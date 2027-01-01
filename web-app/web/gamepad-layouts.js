@@ -15,6 +15,14 @@ export const layoutFor = (system) => {
 export const retroMask = (pressed) =>
   [...pressed].reduce((mask, id) => mask | (1 << RETRO_BUTTONS.indexOf(id)), 0)
 
+export const opensLink = ({code, target}) => code === 'Enter' && Boolean(target.closest?.('a[href]'))
+
+export const sourceUrl = (version) => /^\d+\.\d+\.\d+$/.test(version ?? '')
+  ? `${RELEASES}/tag/v${version}`
+  : RELEASES
+
+const RELEASES = 'https://github.com/furey/freetvbox/releases'
+
 export const autoPadMode = ({wasPlaying, playing, padMode, openedFrom}) => {
   const started = playing === true && wasPlaying !== true
   const ended = playing === false && wasPlaying === true

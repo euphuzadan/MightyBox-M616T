@@ -61,13 +61,16 @@ export const SETTING_SECTIONS = [
   ]},
   {group: 'picture-and-sound', title: 'Picture', rows: [
     {name: 'resolution', label: 'Resolution', tvOnly: true, choices: [
-      ['automatic', 'Automatic'], ['1080p', '1080p'], ['1080i', '1080i'], ['720p', '720p']]},
+      ['automatic', 'Automatic'], ['1080p', '1080p'], ['1080i', '1080i'], ['720p', '720p'],
+      ['2160p', '4K'], ['unchosen', 'Not chosen']]},
+    {name: 'resolution_now', label: 'Picture now', tvOnly: true, onlyWhenKnown: true, choices: [
+      ['4k', '4K'], ['1080p', '1080p'], ['1080i', '1080i'], ['720p', '720p'], ['other', 'Other']]},
     {name: 'four_three', label: '4:3 programmes',
       note: 'For older programmes made for square TVs. Widescreen programmes stay the same.',
       choices: [['bars', 'Black bars at the sides'], ['fill', 'Fill the screen'],
         ['stretch', 'Stretch']]},
     {name: 'picture_rate', label: 'Picture rate', tvOnly: true,
-      choices: [[50, '50 Hz'], [60, '60 Hz']]},
+      choices: [24, 25, 30, 50, 60].map((hertz) => [hertz, `${hertz} Hz`])},
     {name: 'pip_focus_border', label: 'Show picture in picture focus border',
       note: 'The teal border shows which picture has the sound. When this is off, only the ' +
         'sound icon shows it.'},

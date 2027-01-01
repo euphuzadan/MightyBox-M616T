@@ -128,6 +128,27 @@ test('the first bring-in is not done while something from the last install did n
   assert.equal(await marks({brought: true}), true)
 })
 
+test('settings from a file or from Fetch count as back at once, also when kept recordings did not come', async () => {
+  const marks = async (source, isBrought = true) => {
+    const ran = []
+    const shell = {upload: async () => {}, run: async (command) => {
+      ran.push(command)
+      return {code: 0, output: ''}
+    }}
+    const say = () => {}
+    await bringAcross({shell, client: {call: async () => ({entries: []})},
+      ui: {title: say, info: say, warn: say, line: say, table: say, step: async (label, action) => action()},
+      restoreKept: async () => ({brought: false, failed: true}),
+      restoreFile: async () => ({brought: isBrought, failed: !isBrought}), readPlan: async () => ({...fetchPlan(), favourites: []}),
+      chosen: {answers: {source, 'restore-recordings': true, 'import-settings': true}, sources: SOURCES}})
+    assert.ok(!ran.some((command) => /date > .*fetch-import/.test(command)))
+    return ran.some((command) => command.includes(`echo ${source} >>`) && command.includes('kept-restored'))
+  }
+  assert.equal(await marks('file'), true)
+  assert.equal(await marks('fetch'), true)
+  assert.equal(await marks('file', false), false)
+})
+
 test('an update brings nothing, and a later install never imports from Fetch twice', async () => {
   const update = await bring({answers: null})
   assert.deepEqual([update.across, update.did], [null, []])

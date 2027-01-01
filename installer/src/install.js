@@ -2,15 +2,17 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import {openShell} from './telnet.js'
 import * as box from './box.js'
-import {installedMemconfig, stripOurTokens, validateOriginal, fallbackAddressOf, hasOurTokens}
-  from './memconfig.js'
+import {installedMemconfig, stripOurTokens, validateOriginal, fallbackAddressOf, hasOurTokens,
+  skipsMemorySetting, NO_MEMORY_SETTING, SETTING_NOT_USED} from './memconfig.js'
+import {BACK_IN_SERVICE_MODE, NOT_ANSWERING, backInServiceMode, whereIsBox} from './back-in-service-mode.js'
 import {randomPassword, sha512Crypt} from './passwords.js'
 import {loadBoxState, saveBoxState, boxDirectory, knownBoxes} from './state.js'
 import {openSshShell, knownHostsFileFor} from './ssh.js'
 import {isNoSignal, noSignal, searchUntilAnswered} from './no-signal.js'
 import {noSignalPage} from './no-signal-words.js'
 import {playTrialVideo} from './welcome-trial.js'
-import {isWaitingForChannels} from './waiting-import.js'
+import {UNTESTED_WITHOUT_TV} from './tv-choice.js'
+import {isWaitingForChannels, waitingImport} from './waiting-import.js'
 import {connectOverSsh} from './ssh-check.js'
 import {boxRestarted, confirmOrAsk, isDecided, noReplyStop} from './ssh-stop.js'
 import {isSavedBox, openSilentBox, waitForSilentBox} from './silent-box.js'
@@ -31,12 +33,15 @@ import {installGameArt} from './game-art.js'
 import {copyFiles, createCopy} from './fast-copy.js'
 import {installWelcomeVideo} from './welcome-video.js'
 import {snapshotFetchData} from './fetch-import.js'
+import {FETCH_UNREAD, SOME_UNREAD, isFetchAllUnread} from './source-choice.js'
 import {readFetchTimezone} from './fetch-settings.js'
+import {withLibraryFacts} from './library-facts.js'
 import {boxAdminLogin} from './admin-login.js'
 import {showLoginReport} from './login-report.js'
 import {isFreetvboxPrompt, neighbourMac, passwordForBox} from './box-login.js'
 import {pairComputer} from './computer-pairing.js'
 import {SCAN_RECORD_FILE, measureCopies, scanRecord} from './channel-copies.js'
+import {noTidy, tidyChannels} from './channel-tidy.js'
 import {findSignals, readSignal, readTogether} from './weak-channels.js'
 import {showProgress} from './search-progress.js'
 import {ensureSshKey} from './ssh-key.js'
@@ -52,8 +57,9 @@ import {tidyComputerCopies} from './kept.js'
 import {askSources} from './ask-sources.js'
 import {bringAcross} from './bring-across.js'
 import {installSourcesOn} from './install-choices.js'
-import {readBootFacts} from './boot-facts.js'
-import {areOlderCopies, canGoBackToFetch, isSetForFetchWithMemory, settingsChanged}
+import {NAMED, NOT_READ, bootProgramNamesSetting, readBootFacts} from './boot-facts.js'
+import {DRIVE_NEEDED, areOlderCopies, canGoBackToFetch, driveNeeded, hasNoMemorySetting, hasUnusedSetting,
+  isSetForFetchWithMemory, returnPlan, settingsChanged}
   from './fetch-return.js'
 import {showBootSplash, splashShown, BOOT_SPLASH_FILE} from './boot-splash.js'
 import {makeFailureReport, remoteCommand, saveFailureReport} from './failure-report.js'
@@ -66,10 +72,12 @@ import {recorderId} from './recorder-id.js'
 import {isBoxMac} from './reach-network.js'
 import {requireSameBox, sameMac} from './same-box.js'
 import {nameComputerCommand} from './computer-name.js'
-import {BRING_IN_PHASE, RECORDING_PHASE, usualMinutes} from './phases.js'
-import {forgetUnfinishedInstall} from './unfinished-install.js'
+import {backUpEnvironment} from './env-backup.js'
+import {BRING_IN_PHASE, RECORDING_PHASE, SCAN_PHASE, usualMinutes} from './phases.js'
+import {forgetRestartAsked, isRestartStillNeeded} from './restart-asked.js'
+import {forgetUnfinishedInstall, noteForThisBox} from './unfinished-install.js'
 import {rememberWifiMac} from './wifi-proof.js'
-import {findPhoenixSigns, phoenixNotice, requireStickOut} from './phoenix-dvr.js'
+import {findPhoenixSigns, phoenixNotice, requireStickOut, startedWithStick} from './phoenix-dvr.js'
 import {agreeInTerminal, inspectDrive, setUpDrive} from './drive-setup.js'
 import {DRIVE_GUIDE} from './drive-words.js'
 
@@ -104,11 +112,12 @@ const keepBoxGoing = async ({shell, work}) => {
 
 const installOver = async ({host, expected, ui, options, look, payload, fetchImpl, shell,
   restarts, status, readNewest}) => {
-  const facts = await ui.step('Check the box', async () => {
+  const checkThisBox = () => ui.step('Check the box', async () => {
     const seen = await look({shell, onReadingDrive: () => ui.info(READING_DRIVE)})
     requireSameBox({expected, mac: seen.mac})
     return seen
-  }).catch((error) => {
+  })
+  const facts = await withLibraryFacts({shell, ui, compat: compatFiles(payload), work: checkThisBox}).catch((error) => {
     shell.close?.()
     throw error
   })
@@ -121,6 +130,7 @@ const installOver = async ({host, expected, ui, options, look, payload, fetchImp
     shell.close?.()
   }
   requireInstallable(assessment)
+  const startFacts = readApart({ui, open: () => shell.openAnother()})
   await requireStickOut({signs: facts.phoenix, ui, ignore: options.ignorePhoenixStick})
     .catch((error) => {
       shell.close?.()
@@ -150,12 +160,16 @@ const installOver = async ({host, expected, ui, options, look, payload, fetchImp
     shell.close?.()
     throw error
   })
+  const withoutTv = chosen?.withoutTv ?? options.withoutTv ?? false
+  if (assessment.decision.verdict === 'install-trial') showTrialRule({ui, withoutTv: chosen?.withoutTv})
   if (!await ui.confirm('Install Freetvbox on this box?')) {
     shell.close()
     return {cancelled: true, isDriveReady: hasNewDrive}
   }
-  return holdTvDuring({shell, work: (tvHold) => installConfirmed({host, ui, options, payload,
-    shell, facts, assessment, trial, tvHold, chosen, restarts})})
+  await options.onAgreed?.({mac: facts.mac, chosen, isUpdate: runsFreetvbox(facts)})
+  return holdTvDuring({shell, work: (tvHold) => installConfirmed({host, ui, payload,
+    options: {...options, withoutTv},
+    shell, facts, assessment, trial, tvHold, chosen, restarts, startFacts})})
 }
 
 export const chosenSources = async ({shell, ui, facts, options}) => {
@@ -164,9 +178,9 @@ export const chosenSources = async ({shell, ui, facts, options}) => {
     () => installSourcesOn({shell, mac: facts.mac}))
   const sources = {...found, isInstalled: Boolean(facts.installed),
     ...(options.skipImport && {fetch: null})}
-  if (found.isUnread) ui.warn('Some recordings or settings on the hard drive couldn\'t be read. ' +
-    'They stay where they are.')
-  return askSources({ui, sources, backup: options.backup})
+  if (found.isUnread || found.isFetchUnread) ui.warn(isFetchAllUnread(sources) ? FETCH_UNREAD : SOME_UNREAD)
+  const last = ui.interactive() ? await noteForThisBox({mac: facts.mac, isInstalled: facts.installed}) : null
+  return askSources({ui, sources, backup: options.backup, withoutTv: options.withoutTv, last})
 }
 
 export const READING_DRIVE = 'Reading the hard drive to see if anything is on it. This can take ' +
@@ -184,15 +198,16 @@ export const prepareDrive = async ({shell, ui, facts, agree = agreeInTerminal,
   return true
 }
 
-const installConfirmed = async ({host, ui, options, payload, shell, facts, assessment, trial,
-  tvHold, chosen, restarts}) => {
+const installConfirmed = async ({host, ui, options, payload, shell, facts, assessment: checked, trial,
+  tvHold, chosen, restarts, startFacts}) => {
   const secrets = await ui.step('Save the box details and logins on this computer',
     () => prepareSecrets({facts}))
   if (facts.legacyHome) {
     await ui.step('Copy settings from the old mighty folder', () => adoptLegacyHome({shell}))
   }
-  await ui.step('Back up the boot settings on the box', () => backUpOnBox({shell, facts}))
-  await ui.step('Save a copy of the Fetch settings on the box', () => snapshotFetchData({shell}))
+  await ui.step('Back up the boot settings on the box', () => backUpOnBox({shell, facts, ui}))
+  await ui.step('Save a copy of the Fetch settings on the box',
+    () => saveFetchCopy({shell, facts, ui}))
   await ui.step('Copy Freetvbox to the box', async () => {
     await uploadPayload({shell, payload, facts, secrets, ui})
     await shell.run(nameComputerCommand({dataDir: dataDirOf(facts)}))
@@ -201,6 +216,8 @@ const installConfirmed = async ({host, ui, options, payload, shell, facts, asses
   await ui.step('Set the Freetvbox start-up picture', () => setStartUpPicture({shell, facts, ui}))
   const needsCommit = await ui.step('Set the boot settings (undone at next boot until confirmed)',
     () => writePendingBootSettings({shell, facts}))
+  if (!needsCommit) ui.note?.('The boot settings were set already, so nothing was written.')
+  const assessment = {...checked, beforeRestart: await startFacts.take()}
   restarts.areHeld = false
   await ui.step('Restart the box', () => restartBox({shell}))
   const trialRun = {}
@@ -222,7 +239,6 @@ const installConfirmed = async ({host, ui, options, payload, shell, facts, asses
   const adminClient = tvh.createClient({url: tvhUrl, username: tvh.ADMIN_USERNAME,
     password: secrets.tvheadendPassword, loginSource: secrets.loginSource})
   const isWithoutTv = !summary.channels
-  const waitsForImport = isWithoutTv && isWaitingForChannels(chosen)
   if (isWithoutTv) ui.skipPhase?.(BRING_IN_PHASE)
   const across = await bringAcross({shell: reader, client: adminClient, ui, mac: facts.mac,
     chosen: isWithoutTv ? null : chosen})
@@ -247,9 +263,44 @@ const installConfirmed = async ({host, ui, options, payload, shell, facts, asses
   const remoteLearnt = await readRemoteLearnt({address, secrets})
   const welcomeWaits = Boolean(welcome?.copied) && restartWanted
   return {address, wifiAddress, remoteLearnt, welcomeWaits, tvhUrl, mac: facts.mac, secrets, summary,
-    across, isWithoutTv, waitsForImport, needsTvTest: summary.isWithoutSignal && trial,
-    fileWaits: isWithoutTv && chosen?.answers.source === 'file',
+    across, isWithoutTv, ...waitingImport(isWithoutTv ? chosen : null),
+    needsTvTest: summary.isWithoutSignal && trial,
     stateDirectory: boxDirectory(facts.mac)}
+}
+
+export const readApart = ({ui, open, limitMs = START_FACTS_MS, lastWaitMs = LAST_WAIT_MS}) => {
+  const run = {second: null, isOver: false}
+  const close = () => {
+    run.isOver = true
+    const closing = run.second?.cut ?? run.second?.close
+    closing?.()
+  }
+  const read = async () => {
+    run.second = await open()
+    if (run.isOver) return close()
+    return readBootFacts(run.second)
+  }
+  const reading = within({work: read(), ms: limitMs, isIdle: true}).finally(close).catch(notReadLine)
+  return {take: async () => {
+    const lines = await within({work: reading, ms: lastWaitMs}).catch(notReadLine)
+    close()
+    lines.forEach((line) => ui.note?.(`Before the restart: ${line}`))
+    return lines
+  }}
+}
+
+const notReadLine = ({message}) => [`Not read: ${message}`]
+
+const START_FACTS_MS = 60000
+const LAST_WAIT_MS = 2000
+
+const within = ({work, ms, isIdle = false}) => {
+  let timer
+  const late = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('the box took too long')), ms)
+    if (isIdle) timer.unref()
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
 export const trialResultOf = ({tv, recording, isWithoutSignal = false}) => {
@@ -262,7 +313,7 @@ export const trialResultOf = ({tv, recording, isWithoutSignal = false}) => {
 
 const TRIAL_WORDS = {
   passed: 'The trial boot passed.',
-  'passed-without-tv': 'Freetvbox started and played a video. TV was not tested, because there was no signal.',
+  'passed-without-tv': 'Freetvbox started and played a video. TV was not tested, because the box has no TV channels.',
   failed: 'Not every part of the trial worked. Freetvbox stays on the box, because it was there before.',
 }
 
@@ -313,13 +364,18 @@ const runFirstBoot = async ({ui: givenUi, facts, secrets, payload, options, host
     () => installVoiceKit({shell: session, source: updateSource,
       updateKeyHex: kitKeyOf(payload)}))
   const video = payload.welcome['welcome.ts']
+  const skipped = {isSkipped: false}
   const found = await searchUntilAnswered({
     ui,
     withoutTv: options.withoutTv,
+    hasChannels: async () => await tvh.countChannels({client: admin()}) > 0,
     search: () => searchChannels({ui, trialRun, address, options, facts, secrets, tvhUrl, timezone}),
-    prepare: async () => {
+    prepare: async ({isSkipped = false} = {}) => {
+      skipped.isSkipped = isSkipped
+      if (isSkipped) ui.skipPhase?.(SCAN_PHASE)
       if (trial && !video) throw noSignal()
-      await ui.step('Finish the TVHeadend set-up without a signal',
+      await ui.step(isSkipped ? 'Finish the TVHeadend set-up without TV channels'
+        : 'Finish the TVHeadend set-up without a signal',
         () => finishTvheadendSetup({shell: trialRun.session, client: admin()}))
       return {channels: await tvh.countChannels({client: admin()})}
     },
@@ -329,7 +385,8 @@ const runFirstBoot = async ({ui: givenUi, facts, secrets, payload, options, host
   })
   const summary = found
     ? await proveTv({ui, summary: found, client: admin, trialRun, address, tvHold, trial, options, facts})
-    : await proveWithoutTv({ui, client: admin(), trialRun, address, tvHold, trial, video, payload, facts})
+    : await proveWithoutTv({ui, client: admin(), trialRun, address, tvHold, trial, video, payload, facts,
+      ...skipped})
   if (needsCommit && trial) await confirm()
   return {address, session: trialRun.session, summary: {...summary, alpine}}
 }
@@ -355,13 +412,14 @@ const searchChannels = async ({ui, trialRun, address, options, facts, secrets, t
   const {tunings, weakFrequencies, faintFrequencies, readings} = await ui.step('Find TV channels on each frequency (takes 2 to 5 minutes)',
     () => findMultiplexes({shell, address, region: options.region, tuners: facts.tuners, ui}))
   const plan = frequencyPlan(options.region)
-  const {decisions, ...summary} = await ui.step('Set up TVHeadend and scan channels',
+  const {decisions, tidy, ...summary} = await ui.step('Set up TVHeadend and scan channels',
     () => setUpTvheadend({tvhUrl, tunings, weakFrequencies, faintFrequencies, secrets, timezone, ui,
       measure: (copies) => measureCopies({tuners: facts.tuners || 1,
         tunings: tunings.filter(({frequency}) => copies.includes(frequency)),
-        readAll: (together) => readTogether({shell, tunings: together})})}))
+        readAll: (together) => readTogether({shell, tunings: together})}),
+      tidy: () => tidyChannels({shell, readings})}))
   await keepScanRecord({shell, record: scanRecord({at: Math.floor(Date.now() / 1000), plan,
-    readings, decisions})})
+    readings, decisions, tidy})})
   return summary
 }
 
@@ -385,10 +443,12 @@ const proveTv = async ({ui, summary: found, client, trialRun, address, tvHold, t
   return summary
 }
 
-const proveWithoutTv = async ({ui, client, trialRun, address, tvHold, trial, video, payload, facts}) => {
+const proveWithoutTv = async ({ui, client, trialRun, address, tvHold, trial, video, payload, facts,
+  isSkipped = false}) => {
   const summary = {isWithoutSignal: true, weakGroups: [], channels: await tvh.countChannels({client})}
   if (trial) {
-    summary.tv = await ui.step('Play a test video', () => playTrialVideo({shell: trialRun.session,
+    summary.tv = await ui.step(isSkipped ? 'Play a test video without TV channels'
+      : 'Play a test video', () => playTrialVideo({shell: trialRun.session,
       client, ui, video, receiver: receiverOf(payload), address, tvHold, trialRun,
       mustPlay: !runsFreetvbox(facts)}))
     summary.tv.forEach((part) => ui.info(partLine(part)))
@@ -523,7 +583,8 @@ export const failTrial = async ({error, ui, facts, assessment, trialRun, revert 
   if (session) await showTunerLog({shell: session, ui})
   if (runsFreetvbox(facts)) throw error
   const reverted = await putBack({ui, facts, session, revert})
-  throw trialStopped({reverted, factoryVersion: facts.identity.factoryVersion, cause, report})
+  throw trialStopped({reverted, factoryVersion: facts.identity.factoryVersion, cause, report,
+    isInServiceMode: (error.code ?? error.cause?.code) === BACK_IN_SERVICE_MODE})
 }
 
 export const stopWithoutSignal = async ({ui, facts, assessment, trialRun, revert = revertTrial}) => {
@@ -542,7 +603,8 @@ const putBack = async ({ui, facts, session, revert}) => session
 
 const reportFailure = async ({shell, ui, assessment, ...failure}) => {
   try {
-    const report = await makeFailureReport({shell, fingerprint: assessment.fingerprint, ...failure})
+    const report = await makeFailureReport({shell, fingerprint: assessment.fingerprint,
+      beforeRestart: assessment.beforeRestart, ...failure})
     return await saveFailureReport({report})
   } catch (error) {
     ui.warn(`The report could not be saved: ${error.message}`)
@@ -561,17 +623,19 @@ export const showTunerLog = async ({shell, ui}) => {
 
 const TUNER_LOG_LINES = 400
 
-export const trialStopped = ({reverted, report = null, ...details}) => withAdvice(
+export const trialStopped = ({reverted, report = null, isInServiceMode = false, ...details}) => withAdvice(
   Object.assign(new Error(trialFailureMessage(details)), {code: reverted ? TRIAL_REVERTED : TRIAL_FAILED}),
-  trialAdvice({reverted, reportFile: report}))
+  trialAdvice({reverted, reportFile: report, isInServiceMode}))
 
-const trialAdvice = ({reverted, reportFile}) => {
+const trialAdvice = ({reverted, reportFile, isInServiceMode}) => {
   const report = reportFile
     ? `Add this file to a bug report: ${reportFile}. It holds no passwords, serial number or MAC ` +
       'address.'
     : 'Run "freetvbox fingerprint" and add its output to a bug report.'
-  return `${whereItIsNow(reverted)} ${report}`
+  return `${isInServiceMode ? IN_SERVICE_MODE_NOW : whereItIsNow(reverted)} ${report}`
 }
+
+const IN_SERVICE_MODE_NOW = 'The box is in Service Mode now. The installer files stay on it but do not run.'
 
 const whereItIsNow = (reverted) => {
   if (!reverted) {
@@ -827,21 +891,32 @@ export const checkBox = async ({shell, onReadingDrive, inspect = inspectDrive}) 
   const identity = await requireFetchMighty({shell, environment: environment.values,
     tuners: described.tuners})
   const storage = await box.checkStorage(shell)
-  const original = await requireMemorySetting({shell, described, environment})
   const phoenix = await findPhoenixSigns({shell, environment: environment.values})
+  const original = await requireMemorySetting({shell, described, environment, phoenix})
   if (!storage.ok) storage.drive = await driveToSetUp({shell, storage, phoenix, onReadingDrive, inspect,
     isInstalled: described.installed})
   const home = await box.checkPersistentHome(shell)
   if (!home.ok) throw new Error('The box\'s settings partition (/root) is not writable.')
   const fetchTimezone = await readFetchTimezone({shell})
-  const existing = await shell.run(`[ -e ${box.DATA_DIR} ] && echo DATA; ` +
-    `[ -e ${box.INSTALL_DIR} ] && echo HOME; true`)
+  const existing = await shell.run(existingCommand())
   return {...described, firmware, hashes, identity, storage, phoenix, environment: environment.values,
-    original, fetchTimezone, dataExisted: /DATA/.test(existing.output),
-    homeExisted: /HOME/.test(existing.output)}
+    original, fetchTimezone, dataExisted: !/^NO_DATA$/m.test(existing.output),
+    homeExisted: !/^NO_HOME$/m.test(existing.output)}
 }
 
-const requireMemorySetting = async ({shell, described, environment}) => {
+export const existingCommand = ({root = ''} = {}) => [[box.DATA_DIR, 'NO_DATA'], [box.INSTALL_DIR, 'NO_HOME']]
+  .map(([folder, word]) => {
+    const [, parent, name] = /^(.*)\/([^/]+)$/.exec(`${root}${folder}`)
+    return `[ ! -e ${parent}/${name} ] && [ -z "$(ls -al ${parent} 2>&1 >/dev/null)" ] && ` +
+      `ls -a ${parent} | grep -Fxq .. && ! ls -a ${parent} | grep -Fxq ${name} && echo ${word}`
+  }).join('; ') + '; true'
+
+const requireMemorySetting = async ({shell, described, environment, phoenix}) => {
+  const cmdline = described.cmdline || (await box.describeBox(shell)).cmdline
+  if (!cmdline) throw startNotRead()
+  if (hasUnusedSetting({cmdline, copies: environment.copies})) {
+    throw await unusedSettingStop({shell, described: {...described, cmdline}, environment, phoenix})
+  }
   const saved = await loadBoxState(described.mac)
   const original = saved?.originalMemconfig || await originalOnBox(shell) ||
     stripOurTokens(environment.values.MEMCONFIG || '')
@@ -849,9 +924,65 @@ const requireMemorySetting = async ({shell, described, environment}) => {
     await canGoBackToFetch({shell, found: described})
   if (!environment.copiesMatch && !isOlder) throw differentCopies(environment)
   const problem = validateOriginal(original)
-  if (!problem) return original
-  throw await memorySettingStop({shell, problem, olderBox: isOlder ? {mac: described.mac} : null})
+  const isUnused = skipsMemorySetting(cmdline)
+  if (isUnused && phoenix?.stick) throw startedWithStick()
+  if (isUnused && phoenix?.startUpSetting && !(original && problem)) {
+    const canReturn = await canGoBackToFetch({shell, found: described})
+    throw await startedByPhoenixSetting({shell, olderBox: canReturn ? {mac: described.mac, isPhoenix: true} : null})
+  }
+  if (problem) {
+    throw await memorySettingStop({shell, problem, olderBox: isOlder ? {mac: described.mac} : null})
+  }
+  if (!isUnused) {
+    await forgetRestartAsked(described.mac)
+    return original
+  }
+  const canReturn = areOlderCopies(environment.copies) && await canGoBackToFetch({shell, found: described})
+  throw await memorySettingStop({shell, problem: NO_MEMORY_SETTING,
+    olderBox: canReturn ? {mac: described.mac, ...(saved?.originalMemconfig && {hadSetting: true})} : null})
 }
+
+const unusedSettingStop = async ({shell, described, environment, phoenix}) => {
+  if (phoenix?.stick) return startedWithStick()
+  const {problem, work} = await returnPlan({shell, found: described}).catch((error) => ({problem: error}))
+  const hasFiles = described.installed || work === 'folder'
+  const named = hasFiles && !phoenix?.startUpSetting ? null : await bootProgramNamesSetting(shell)
+  if (named === NAMED && environment.copiesMatch && await isRestartStillNeeded({shell, mac: described.mac})) {
+    return notUsedYet(shell)
+  }
+  if (named === NOT_READ) return startNotRead()
+  const olderBox = problem ? null : {mac: described.mac, ...(hasFiles && {hasFiles: true})}
+  if (phoenix?.startUpSetting) {
+    return startedByPhoenixSetting({shell, olderBox: olderBox && {...olderBox, isPhoenix: true}})
+  }
+  if (problem?.code === DRIVE_NEEDED) return hardDriveNeeded(shell)
+  if (problem && !environment.copiesMatch) return differentCopies(environment)
+  return memorySettingStop({shell, problem: SETTING_NOT_USED, olderBox})
+}
+
+const startedByPhoenixSetting = async ({shell, olderBox}) => withAdvice(
+  Object.assign(new Error('This box started without its memory setting (MEMCONFIG), and it has a ' +
+    'PhoenixDVR start-up setting.'), {code: 'memory-setting', olderBox, boxDetails: await readBootFacts(shell)}),
+  phoenixStopAdvice({host: shell.host, canReturn: Boolean(olderBox)}))
+
+export const phoenixStopAdvice = ({host, canReturn}) =>
+  'Nothing was changed. Freetvbox can\'t go on this box yet. To use PhoenixDVR again, switch the box off, put its ' +
+    `USB stick back and switch the box on.${canReturn ? ' To go back to the Fetch software, leave the stick ' +
+      `out and run "freetvbox start-fetch ${host}".` : ''} To get help, run "freetvbox doctor ` +
+    '<address>" and add its output to a bug report.'
+
+const hardDriveNeeded = async (shell) => Object.assign(driveNeeded({tryAgain: 'Switch the box off and on ' +
+  'at the wall. Wait until the TV shows Service Mode, then run install again.'}),
+{code: 'memory-setting', boxDetails: await readBootFacts(shell)})
+
+const startNotRead = () => withAdvice(new Error('The installer couldn\'t read how the box started.'),
+  'Nothing was changed. Run install again.')
+
+const notUsedYet = async (shell) => withAdvice(
+  Object.assign(new Error('Freetvbox can\'t go on this box until it restarts (MEMCONFIG boot setting).'),
+    {code: 'memory-setting', boxDetails: await readBootFacts(shell)}),
+  'Nothing was changed. Switch the box off and on at the wall. Wait until the TV shows Service ' +
+    'Mode, then run install again.')
 
 export const driveToSetUp = async ({shell, storage, phoenix, onReadingDrive, inspect,
   isInstalled = false}) => {
@@ -880,13 +1011,15 @@ const differentCopies = ({copies}) => copies.some(isSetForFetchWithMemory) ? set
 const memorySettingStop = async ({shell, problem, olderBox}) => withAdvice(
   Object.assign(new Error(problem), {code: 'memory-setting', olderBox,
     boxDetails: await readBootFacts(shell)}),
-  olderBox ? olderBoxAdvice(shell)
+  olderBox ? olderBoxAdvice({host: shell.host, ...olderBox})
     : 'Nothing was changed. To help add support for this box, run "freetvbox doctor <address>" ' +
       'and add its output to a bug report.')
 
-export const olderBoxAdvice = ({host = '<address>'} = {}) => 'Nothing was changed. An update from ' +
-  'Fetch may add the setting, but this is untested. To start the Fetch software again, run ' +
-  `"freetvbox start-fetch ${host}". The command then lists the next steps.`
+export const olderBoxAdvice = ({host = '<address>', hasFiles = false} = {}) =>
+  `Nothing was changed. We recommend going back to Fetch. To do that, run "freetvbox start-fetch ${host}".` +
+  `${hasFiles ? ' That also removes the files that an earlier install left on the box.' : ''} ` +
+  'A future update from Fetch may close Service Mode. If that happens, you won\'t be able to install ' +
+  'Freetvbox later.'
 
 const storageProblem = ({storage, phoenix, isInstalled = false}) => storage.reason === 'full'
   ? withAdvice(new Error(`The hard drive has only ${storage.freeGb.toFixed(1)} GB free; at least ` +
@@ -949,13 +1082,13 @@ const showUntestedWarning = ({ui, assessment}) => {
   ui.warn(`Freetvbox has not been tested on factory version ` +
     `${assessment.identity.factoryVersion}. The model, chip and libraries passed the ` +
     'checks, but some features can fail.')
-  if (assessment.decision.verdict === 'install-trial') {
-    ui.info('The first start is a trial. The installer keeps the new boot settings only if ' +
-      'Freetvbox starts, records 30 seconds, and plays live TV and the recording. If not, the box goes back ' +
-      'to Service Mode with the Fetch software.')
-  }
   ui.line()
 }
+
+const showTrialRule = ({ui, withoutTv}) => ui.info(withoutTv ? UNTESTED_WITHOUT_TV
+  : 'The first start is a trial. The installer keeps the new boot settings only if ' +
+    'Freetvbox starts, records 30 seconds, and plays live TV and the recording. If not, the box goes back ' +
+    'to Service Mode with the Fetch software.')
 
 const prepareSecrets = async ({facts}) => {
   const saved = await loadBoxState(facts.mac) || {}
@@ -968,15 +1101,16 @@ const prepareSecrets = async ({facts}) => {
   return {rootPassword, tvheadendPassword: saved.tvheadendPassword, keyFile}
 }
 
-const backUpOnBox = async ({shell, facts}) => {
-  const directory = `${box.INSTALL_DIR}/backup`
-  await shell.run(`mkdir -p ${directory}`)
-  for (const partition of box.ENV_PARTITIONS) {
-    const name = path.basename(partition)
-    const {code} = await shell.run(`[ -f ${directory}/${name}.img ] || dd if=${partition} ` +
-      `of=${directory}/${name}.img 2>/dev/null`)
-    if (code !== 0) throw new Error(`Could not back up ${partition}.`)
-  }
+export const saveFetchCopy = async ({shell, facts, ui}) => snapshotFetchData({shell, ui})
+  .catch(async (error) => {
+    if (error.code !== 'drive-full') throw error
+    const storage = await box.checkStorage(shell)
+    throw storage.reason === 'full'
+      ? storageProblem({storage, phoenix: facts.phoenix, isInstalled: runsFreetvbox(facts)}) : error
+  })
+
+const backUpOnBox = async ({shell, facts, ui}) => {
+  await backUpEnvironment({shell, ui})
   await shell.upload({data: Buffer.from(facts.original), path: `${box.INSTALL_DIR}/memconfig.original`})
 }
 
@@ -1093,8 +1227,16 @@ const waitForBox = async ({mac, previousHost, phoenix, isKept = false, seconds =
     if (match) return match.host
     await sleep(5000)
   }
-  if (await isStillSilent({host: previousHost})) throw stillSilent()
-  throw withAdvice(new Error(`The box did not come back within ${seconds / 60} minutes.`),
+  throw await notBack({mac, previousHost, phoenix, isKept, seconds})
+}
+
+export const notBack = async ({mac, previousHost, phoenix, isKept, seconds,
+  isSilent = isStillSilent, locate = whereIsBox}) => {
+  if (await isSilent({host: previousHost})) return stillSilent()
+  const place = await locate({mac})
+  if (place === BACK_IN_SERVICE_MODE) return backInServiceMode()
+  return withAdvice(new Error(place ? NOT_ANSWERING
+    : `The box did not come back within ${seconds / 60} minutes.`),
     notBackAdvice({phoenix, isKept}))
 }
 
@@ -1212,7 +1354,7 @@ const findMultiplexes = async ({shell, address, region, tuners, ui}) => {
 }
 
 export const setUpTvheadend = async ({tvhUrl, tunings, weakFrequencies = [], faintFrequencies = [],
-  secrets, timezone, ui, measure}) => {
+  secrets, timezone, ui, measure, tidy = noTidy}) => {
   const client = tvh.createClient({url: tvhUrl, username: tvh.ADMIN_USERNAME,
     password: secrets.tvheadendPassword, loginSource: secrets.loginSource})
   await tvh.configureBasics({client, timezone})
@@ -1226,10 +1368,18 @@ export const setUpTvheadend = async ({tvhUrl, tunings, weakFrequencies = [], fai
       await tvh.removeEmptyMuxes({client, networkUuid: network.uuid})
       throw noSignal()
     })
-  const channels = await tvh.mapChannels({client})
-  await tvh.waitForNumbers({client, networkUuid: network.uuid})
+  const {status, isDone, hasBlocked} = await tidy()
+  const listedByBox = isDone || hasBlocked ? await tvh.countChannels({client}) : 0
+  const channels = listedByBox || await mapHere({client, networkUuid: network.uuid})
   return {multiplexes: settled.kept.length, removedDuplicates: settled.removed, channels,
-    weakGroups: settled.weakGroups, faintGroups: settled.faintGroups, decisions: settled.decisions}
+    weakGroups: settled.weakGroups, faintGroups: settled.faintGroups, decisions: settled.decisions,
+    tidy: status}
+}
+
+const mapHere = async ({client, networkUuid}) => {
+  const channels = await tvh.mapChannels({client})
+  await tvh.waitForNumbers({client, networkUuid})
+  return channels
 }
 
 const readerShell = async ({session, address, secrets}) => secrets.keyFile

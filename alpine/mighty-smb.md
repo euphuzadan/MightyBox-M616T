@@ -1,6 +1,6 @@
 # Optional SMB client
 
-**For an existing development installation only.** These steps install software as root. Keep your current box unchanged when reviewing the RC3 source.
+**For an existing development installation only.** These steps install software as root. Keep your current box unchanged when reviewing the RC4 source.
 
 The default Alpine bootstrap and HTTPS build need no changes. To enable SMB,
 copy `mighty-smb.c` and `install-mighty-smb.sh` from this directory into the

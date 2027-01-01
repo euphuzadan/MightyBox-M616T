@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <stddef.h>
 #include <fcntl.h>
@@ -13,6 +12,7 @@
 #include <unistd.h>
 #include "directory_names.h"
 #include "disk_flush.h"
+#include "folder_reader.h"
 #include "reset_settings.h"
 #include "storage_cleanup.h"
 #include "tvheadend_logins_rules.h"
@@ -59,6 +59,9 @@ static const struct reset_file files[] = {
   {"settings-lock", RESET_CLEARED},
   {"relay-routes.conf", RESET_CLEARED},
   {"settings.conf", RESET_CLEARED},
+  {"settings.conf.unread", RESET_CLEARED},
+  {"settings.conf.unread2", RESET_CLEARED},
+  {"settings.conf.unread3", RESET_CLEARED},
   {"stream-logos/", RESET_CLEARED},
   {"streams.json", RESET_CLEARED},
   {"streams.json.damaged", RESET_CLEARED},
@@ -91,6 +94,8 @@ static const struct reset_file files[] = {
   {"channel-scan-install.json", RESET_KEPT},
   {"channel-scan-last.json", RESET_KEPT},
   {"channel-scan.known", RESET_KEPT},
+  {"channel-scan.offered", RESET_KEPT},
+  {"channel-scan.move", RESET_KEPT},
   {"channel-scan.running", RESET_KEPT},
   {"chip-watchdog.disabled", RESET_KEPT},
   {"chip-watchdog.enabled", RESET_KEPT},
@@ -130,6 +135,7 @@ static const struct reset_file files[] = {
   {"network.last-restart", RESET_KEPT},
   {"network.last-start", RESET_KEPT},
   {"pinned.txt", RESET_KEPT},
+  {"pip-beside.txt", RESET_KEPT},
   {"player-restarts", RESET_KEPT},
   {"progress.txt", RESET_KEPT},
   {"recorded-episodes.txt", RESET_KEPT},
@@ -267,18 +273,17 @@ int reset_settings_take_unfinished(void) {
 }
 
 int reset_settings_end_sessions(const char *proc_directory, void (*end)(pid_t pid)) {
-  DIR *folder = opendir(proc_directory);
+  struct folder_reader *folder = folder_open(proc_directory);
   if (!folder) return 0;
   int ended = 0;
-  for (const char *name; (name = next_directory_name(folder));) {
-    if (!isdigit((unsigned char)name[0])) continue;
-    const pid_t pid = (pid_t)atoi(name);
+  for (struct folder_entry entry; folder_next(folder, &entry) > 0;) {
+    if (!isdigit((unsigned char)entry.name[0])) continue;
+    const pid_t pid = (pid_t)atoi(entry.name);
     if (!holds_session(proc_directory, pid)) continue;
     end(pid);
     ended++;
   }
-  if (errno) printf("FREETVBOXD RESET SESSION_SCAN_FAILED errno=%d\n", errno);
-  closedir(folder);
+  folder_close(folder);
   return ended;
 }
 
@@ -407,19 +412,21 @@ static int on_another_disk(int folder, const char *name, uint64_t device) {
 }
 
 static int empty_folder(int folder, uint64_t device) {
-  DIR *entries = fdopendir(folder);
+  struct folder_reader *entries = folder_open_descriptor(folder);
   if (!entries) {
     const int error = errno;
     close(folder);
     return not_cleared("folder", error);
   }
+  struct folder_entry entry;
   int failed = 0;
-  for (const char *name; (name = next_directory_name(entries));) {
-    if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
-    failed |= remove_child(folder, name, device);
+  int found;
+  while ((found = folder_next(entries, &entry)) > 0) {
+    if (!strcmp(entry.name, ".") || !strcmp(entry.name, "..")) continue;
+    failed |= remove_child(folder, entry.name, device);
   }
-  if (errno) failed |= not_cleared("folder", errno);
-  closedir(entries);
+  if (found < 0) failed |= not_cleared("folder", errno);
+  folder_close(entries);
   return failed;
 }
 

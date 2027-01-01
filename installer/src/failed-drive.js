@@ -1,14 +1,16 @@
 import {openShell} from './telnet.js'
 import {passwordForBox} from './box-login.js'
 import * as box from './box.js'
-import {stripOurTokens, validateOriginal, hasOurTokens, fallbackAddressOf, HOOK_PATH}
+import {stripOurTokens, validateOriginal, hasOurTokens, fallbackAddressOf, skipsMemorySetting, HOOK_PATH}
   from './memconfig.js'
 import {loadBoxState, knownBoxes} from './state.js'
-import {hasNoMemorySetting, isSetForFetchWithMemory, returnProblem, settingsChanged}
+import {hasNoMemorySetting, hasUnusedSetting, isSetForFetchWithMemory, settingsChanged}
   from './fetch-return.js'
-import {restartIntoFetch} from './back-to-fetch.js'
+import {readyToReturn, restartIntoFetch} from './back-to-fetch.js'
 import {requireFetchMighty} from './install.js'
-import {OLDER_BOX, STILL_IN_SERVICE_MODE, olderBoxSteps} from './older-box-words.js'
+import {loadPayload} from './payload.js'
+import {STILL_IN_SERVICE_MODE, olderBoxWords} from './older-box-words.js'
+import {STICK_MESSAGE, phoenixSigns, requireNoStick} from './phoenix-dvr.js'
 import {withAdvice} from './ui.js'
 
 export const RUNLEVELS = {fetch: '1', serviceMode: '4'}
@@ -19,20 +21,28 @@ export const LATEST_SAFE_UPTIME = 480
 export const HUNG_MOUNT_UPTIME = 120
 
 export const startFetch = async ({host, ui, options = {}, open = openShell,
-  readBoxes = knownBoxes, readState = loadBoxState, timing = {}}) => {
+  readBoxes = knownBoxes, readState = loadBoxState, readPayload = loadPayload,
+  onStart = () => {}, onStage,
+  timing = {}}) => {
   const {shell, facts} = await ui.step('Connect to the box and wait until it\'s ready for ' +
     'the change', () => reachWaitingBox({host, open, readBoxes, ...timing}))
   try {
     const runlevel = options.serviceMode ? RUNLEVELS.serviceMode : RUNLEVELS.fetch
     const saved = await readState(facts.mac)
     const copies = await readCopies({shell})
-    if (isOlderBox({copies, facts, saved, options})) return await startOlderBox({shell, ui, facts, options})
+    if (await isOlderBox({shell, copies, facts, saved, options}) ||
+      await canLeaveUnusedSetting({shell, copies, facts, options})) {
+      return await startOlderBox({shell, ui, facts, saved, copies, options, readPayload, onStart, onStage})
+    }
     if (hasChangedStart({copies, facts, saved})) throw settingsChanged()
+    if (await hasLostSetting({shell, copies, facts, saved, options})) throw installPutsItBack(shell)
     const original = originalOf({copies, onBox: facts.original,
       onComputer: saved?.originalMemconfig})
+    await requireNoStick({shell, stop: stickAtDeadDrive})
     showPlan({ui, facts, runlevel})
     if (options.dryRun) return {dryRun: true}
     if (!await ui.confirm('Change the boot settings and restart the box?')) return {cancelled: true}
+    onStart({isOlderBox: false})
     await ui.step('Check that the box can save the change', () => prepareForWrite({shell}))
     await ui.step('Put the original boot settings back',
       () => writeBootSettings({shell, original, runlevel, ...timing}))
@@ -43,34 +53,53 @@ export const startFetch = async ({host, ui, options = {}, open = openShell,
   }
 }
 
-export const showOlderBoxSteps = ({ui}) => {
+export const showOlderBoxEnd = ({ui}) => {
   ui.info('The box restarts with the Fetch software.')
   ui.info(STILL_IN_SERVICE_MODE)
-  ui.title('What to do next')
-  olderBoxSteps({installAgain: 'Run "freetvbox install" again.'})
-    .forEach((step, index) => ui.info(`${index + 1}. ${step}`))
-  ui.info('If it stops with the same message, the update didn’t help. Run "freetvbox doctor ' +
-    '<address>" and add its output to a bug report.')
 }
 
-const isOlderBox = ({copies, facts, saved, options}) => copies.every(hasNoMemorySetting) &&
-  !hasSavedOriginal({facts, saved}) && !options.serviceMode
+const isOlderBox = async ({shell, copies, facts, saved, options}) => {
+  if (!copies.every(hasNoMemorySetting) || facts.original || options.serviceMode) return false
+  return !saved?.originalMemconfig || skipsMemorySetting((await box.describeBox(shell)).cmdline)
+}
+
+const hasLostSetting = async ({shell, copies, facts, saved, options}) => {
+  if (!copies.every(hasNoMemorySetting) || facts.hooked || facts.original || options.serviceMode) return false
+  const {cmdline} = await box.describeBox(shell)
+  return Boolean(saved?.originalMemconfig && cmdline?.trim()) && !skipsMemorySetting(cmdline)
+}
+
+const installPutsItBack = ({host = '<address>'}) => withAdvice(
+  new Error('The memory setting (MEMCONFIG) is gone from this box, but this computer has a copy.'),
+  `${NOTHING_CHANGED} Run "freetvbox install ${host}". It puts the setting back. To go back to Fetch after ` +
+    `that, run "freetvbox uninstall ${host}".`)
+
+const canLeaveUnusedSetting = async ({shell, copies, facts, options}) => {
+  if (options.serviceMode || facts.hooked || copies.some(hasNoMemorySetting)) return false
+  const found = await box.describeBox(shell)
+  return hasUnusedSetting({cmdline: found.cmdline, copies}) && !(await readyToReturn({shell, found})).problem
+}
 
 const hasChangedStart = ({copies, facts, saved}) => !facts.hooked &&
   !hasSavedOriginal({facts, saved}) && copies.some(isSetForFetchWithMemory)
 
 const hasSavedOriginal = ({facts, saved}) => Boolean(facts.original || saved?.originalMemconfig)
 
-const startOlderBox = async ({shell, ui, facts, options}) => {
+const startOlderBox = async ({shell, ui, facts, saved, copies, options, readPayload, onStart, onStage}) => {
   const found = await box.describeBox(shell)
   const {values: environment} = await box.readEnvironment(shell)
   await requireFetchMighty({shell, environment, tuners: found.tuners})
-  const problem = await returnProblem({shell, found})
+  const {problem, hasFiles} = await readyToReturn({shell, found})
   if (problem) throw problem
-  showOlderPlan({ui, facts})
+  await requireNoStick({shell})
+  const isPhoenix = Boolean(phoenixSigns({environment})?.startUpSetting)
+  const hadSetting = Boolean(saved?.originalMemconfig) && copies.every(hasNoMemorySetting)
+  showOlderPlan({ui, facts, words: {hasFiles, isPhoenix, hadSetting}})
   if (options.dryRun) return {dryRun: true}
   if (!await ui.confirm('Go back to the Fetch software and restart the box?')) return {cancelled: true}
-  await ui.step('Set the box to start the Fetch software', () => restartIntoFetch({shell, mac: facts.mac}))
+  onStart({isOlderBox: true})
+  await ui.step('Set the box to start the Fetch software',
+    () => restartIntoFetch({shell, mac: facts.mac, ui, readPayload, onStage}))
   return {mac: facts.mac, serviceMode: false, isOlderBox: true}
 }
 
@@ -280,10 +309,12 @@ const ensureValue = async ({shell, name, value, pauseMs}) => {
   }
 }
 
+export const PART_WAY = 'Leave the box on and run the command again. If the TV shows the factory test screen, ' +
+  'add the address next to "IP" on that screen to the command.'
+
 const stoppedPartWay = (error) => withAdvice(
   new Error(`The boot settings are not confirmed: ${error.message}`),
-  'Leave the box on and run the command again. If the TV shows the factory test screen, add the ' +
-  'address next to "IP" on that screen to the command.')
+  PART_WAY)
 
 const restart = ({shell}) => shell.run('setsid sh -c "sleep 2; reboot; sleep 60; reboot -n -f" ' +
   '</dev/null >/dev/null 2>&1 &').catch(() => {})
@@ -301,18 +332,23 @@ const showPlan = ({ui, facts, runlevel}) => {
   ui.line()
 }
 
-const showOlderPlan = ({ui, facts}) => {
+const showOlderPlan = ({ui, facts, words: {hasFiles, ...kind}}) => {
+  const words = olderBoxWords({hasFiles, ...kind})
   ui.title('Go back to the Fetch software')
   ui.table([
     ['MAC address', facts.mac],
-    ['Change', 'the box starts the Fetch software and not Service Mode; no file is deleted'],
+    ['Change', `the box starts the Fetch software and not Service Mode; ${hasFiles
+      ? 'the files of the earlier install are removed' : 'no file is deleted'}`],
   ])
   ui.line()
-  ui.info(OLDER_BOX.reason)
-  ui.info(`${OLDER_BOX.hope}. ${OLDER_BOX.doubt}`)
-  ui.info(OLDER_BOX.risk)
+  ui.info(words.reason)
+  ui.info(words.until)
+  ui.info(words.risk)
   ui.line()
 }
+
+const stickAtDeadDrive = () => withAdvice(new Error(STICK_MESSAGE),
+  `${NOTHING_CHANGED} Take the stick out of the box, then run the command again.`)
 
 const refusalFor = (state) => state === 'working'
   ? withAdvice(new Error('The hard drive in this box works at the moment.'),

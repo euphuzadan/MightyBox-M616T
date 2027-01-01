@@ -7,6 +7,7 @@
 #define PARENTAL_BLOCKED_LIMIT 200
 
 void parental_load(const char *path);
+int parental_read_again(void);
 enum ui_rating_limit parental_limit(void);
 int parental_set_limit(enum ui_rating_limit limit);
 int parental_unrated_needs_pin(void);

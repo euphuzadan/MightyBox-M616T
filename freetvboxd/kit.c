@@ -1,5 +1,7 @@
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,11 +10,15 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "disk_flush.h"
+#include "folder_reader.h"
 #include "kit.h"
+#include "monotonic.h"
 #include "sha256.h"
 #include "updates.h"
 
+#ifndef ALPINE_ROOT
 #define ALPINE_ROOT "/tmp/sda1/freetvbox/alpine"
+#endif
 #define TAG_NAME "kit.tag"
 #define PROGRAM_MODE 0755
 #define DATA_MODE 0644
@@ -20,7 +26,14 @@
 #define PATH_TEXT 256
 #define TAG_TEXT 64
 #define SPACE_MARGIN_BYTES (64LL * 1024 * 1024)
-#define RETRY_SECONDS (10 * 60)
+#define ASIDE_SUFFIX "-old"
+#define TAG_READ_ERROR_LIMIT 3
+#ifndef KIT_RETRY_SECONDS
+#define KIT_RETRY_SECONDS (10 * 60)
+#endif
+#ifndef KIT_RETRY_DOUBLINGS
+#define KIT_RETRY_DOUBLINGS 7
+#endif
 #ifndef KIT_CLOCK_WAIT_SECONDS
 #define KIT_CLOCK_WAIT_SECONDS (2 * 60)
 #endif
@@ -28,22 +41,61 @@
 #define KIT_CLOCK_POLL_SECONDS 5
 #endif
 
+enum file_check {
+  FILE_GOOD,
+  FILE_WRONG,
+  FILE_UNREADABLE,
+};
+
+enum install_result {
+  INSTALL_DONE,
+  INSTALL_FAILED,
+  INSTALL_REJECTED,
+};
+
+static int take_installed(struct kit_download *download);
+static int begin_download(struct kit_download *download);
 static void *download_thread(void *argument);
 static int wait_for_clock(const struct kit_download *download);
-static void finish(struct kit_download *download, int failed);
-static int install(struct kit_download *download);
-static int fail(const struct kit_download *download, const char *reason);
+static void finish(struct kit_download *download, enum install_result result);
+static void retry_later(struct kit_download *download, int rejections);
+static enum install_result install(struct kit_download *download);
+static enum install_result install_beside(struct kit_download *download, const struct kit *kit);
+static enum install_result repair_installed(struct kit_download *download, const struct kit *kit);
+static enum install_result replace_file(struct kit_download *download,
+  const struct update_file *file);
+static int make_folder(const char *path);
+static int tag_unreadable(const struct kit_download *download);
+static void keep_good_files(const struct kit_download *download, const struct kit *kit);
+static int worth_keeping(const struct kit_download *download, const struct kit *kit,
+  const char *name);
+static int put_in_place(const struct kit_download *download);
+static void restore_aside(const struct kit_download *download);
+static enum install_result fail(const struct kit_download *download, const char *reason);
 static int read_descriptor(struct kit_download *download,
   const uint8_t key[ED25519_PUBLIC_KEY_BYTES], struct kit *kit);
 static int fetch_files(struct kit_download *download, const struct kit *kit);
+static void seed_files(const struct kit_download *download, const struct kit *kit);
+static int file_incoming(const struct kit_download *download, const struct update_file *file);
+static long bytes_to_fetch(const struct kit_download *download, const struct kit *kit);
 static int seed_file(const struct kit_download *download, const struct update_file *file);
-static int verify_files(struct kit_download *download, const struct kit *kit);
-static int enough_space(const struct kit_download *download, const struct kit *kit);
+static int link_good_file(const struct kit_download *download, const char *folder,
+  const struct update_file *file);
+static int fetch_file(const struct kit_download *download, const struct update_file *file);
+static enum install_result verify_files(const struct kit_download *download,
+  const struct kit *kit);
+static enum install_result verify_incoming(const struct kit_download *download,
+  const struct update_file *file);
+static enum file_check check_file(const struct kit_download *download, const char *path,
+  const struct update_file *file);
+static int enough_space(const struct kit_download *download, long bytes);
 static int write_tag(const struct kit_download *download);
 static int installed(const struct kit_download *download);
+static int installed_tag_matches(const struct kit_download *download);
 static int read_tag(const struct kit_download *download, char *tag, size_t size);
 static int has_files(const struct kit_download *download);
 static void incoming_directory(const struct kit_download *download, char *out, size_t size);
+static void aside_directory(const struct kit_download *download, char *out, size_t size);
 static void incoming_path(const struct kit_download *download, const char *name, char *out,
   size_t size);
 static void installed_path(const struct kit_download *download, const char *name, char *out,
@@ -52,28 +104,16 @@ static char *read_file(const char *path, size_t limit, size_t *size);
 static void set_state(struct kit_download *download, enum kit_state next);
 
 void kit_start(struct kit_download *download) {
+  restore_aside(download);
   set_state(download, installed(download) ? KIT_READY : KIT_MISSING);
   printf("FREETVBOXD %s %s\n", download->label, kit_state_name(kit_state(download)));
 }
 
 void kit_request(struct kit_download *download) {
-  pthread_mutex_lock(&download->lock);
-  const int idle = download->state == KIT_MISSING || download->state == KIT_FAILED;
-  pthread_mutex_unlock(&download->lock);
-  if (idle && installed(download)) {
-    set_state(download, KIT_READY);
-    return;
-  }
-  pthread_mutex_lock(&download->lock);
-  const int retry_due = download->state == KIT_FAILED &&
-    time(NULL) - download->failed_at >= RETRY_SECONDS;
-  const int wanted = download->state == KIT_MISSING || retry_due;
-  if (wanted) download->state = KIT_DOWNLOADING;
-  pthread_mutex_unlock(&download->lock);
-  if (!wanted) return;
+  if (take_installed(download) || !begin_download(download)) return;
   pthread_t thread;
   if (pthread_create(&thread, NULL, download_thread, download)) {
-    set_state(download, KIT_FAILED);
+    finish(download, INSTALL_FAILED);
     return;
   }
   pthread_detach(thread);
@@ -81,7 +121,7 @@ void kit_request(struct kit_download *download) {
 
 void kit_request_now(struct kit_download *download) {
   pthread_mutex_lock(&download->lock);
-  if (download->state == KIT_FAILED) download->failed_at = 0;
+  download->retry_at_ms = 0;
   pthread_mutex_unlock(&download->lock);
   kit_request(download);
 }
@@ -89,9 +129,9 @@ void kit_request_now(struct kit_download *download) {
 int kit_install_now(struct kit_download *download) {
   set_state(download, KIT_DOWNLOADING);
   printf("FREETVBOXD %s DOWNLOAD %s\n", download->label, download->spec->tag);
-  const int failed = install(download);
-  finish(download, failed);
-  return failed;
+  const enum install_result result = install(download);
+  finish(download, result);
+  return result != INSTALL_DONE;
 }
 
 enum kit_state kit_state(struct kit_download *download) {
@@ -127,14 +167,23 @@ int kit_percent(struct kit_download *download) {
   return percent > 99 ? 99 : percent;
 }
 
-int kit_remove(struct kit_download *download) {
+void kit_reject_installed(struct kit_download *download) {
   pthread_mutex_lock(&download->lock);
-  const int downloading = download->state == KIT_DOWNLOADING;
-  if (!downloading) download->state = KIT_MISSING;
+  const int rejecting = download->state == KIT_READY;
+  if (rejecting) {
+    download->state = KIT_FAILED;
+    download->installed_rejected = 1;
+    download->rejections++;
+    retry_later(download, download->rejections);
+  }
   pthread_mutex_unlock(&download->lock);
-  if (downloading) return -1;
-  printf("FREETVBOXD %s REMOVED\n", download->label);
-  return kit_remove_tree(download->directory);
+  if (rejecting) printf("FREETVBOXD %s DAMAGED\n", download->label);
+}
+
+void kit_accept_installed(struct kit_download *download) {
+  pthread_mutex_lock(&download->lock);
+  if (download->state == KIT_READY) download->rejections = 0;
+  pthread_mutex_unlock(&download->lock);
 }
 
 int kit_remove_tree(const char *path) {
@@ -154,6 +203,27 @@ int kit_remove_tree(const char *path) {
 const char *kit_state_name(enum kit_state state) {
   static const char *const names[] = {"missing", "downloading", "ready", "failed"};
   return names[state];
+}
+
+static int take_installed(struct kit_download *download) {
+  pthread_mutex_lock(&download->lock);
+  const int idle = download->state == KIT_MISSING || download->state == KIT_FAILED;
+  const int looking = idle && !download->installed_rejected;
+  pthread_mutex_unlock(&download->lock);
+  if (!looking || !installed(download)) return 0;
+  pthread_mutex_lock(&download->lock);
+  if (download->state != KIT_DOWNLOADING) download->state = KIT_READY;
+  pthread_mutex_unlock(&download->lock);
+  return 1;
+}
+
+static int begin_download(struct kit_download *download) {
+  pthread_mutex_lock(&download->lock);
+  const int retry_due = download->state == KIT_FAILED && monotonic_ms() >= download->retry_at_ms;
+  const int wanted = download->state == KIT_MISSING || retry_due;
+  if (wanted) download->state = KIT_DOWNLOADING;
+  pthread_mutex_unlock(&download->lock);
+  return wanted;
 }
 
 static void *download_thread(void *argument) {
@@ -178,41 +248,173 @@ static int wait_for_clock(const struct kit_download *download) {
   return 0;
 }
 
-static void finish(struct kit_download *download, int failed) {
-  if (!failed) printf("FREETVBOXD %s INSTALLED\n", download->label);
+static void finish(struct kit_download *download, enum install_result result) {
+  if (result == INSTALL_DONE) printf("FREETVBOXD %s INSTALLED\n", download->label);
   pthread_mutex_lock(&download->lock);
-  download->state = failed ? KIT_FAILED : KIT_READY;
+  download->state = result == INSTALL_DONE ? KIT_READY : KIT_FAILED;
   download->downloading_known = 0;
-  if (failed) download->failed_at = time(NULL);
+  if (result == INSTALL_REJECTED) download->rejections++;
+  if (result == INSTALL_DONE && !download->installed_rejected) download->rejections = 0;
+  if (result == INSTALL_DONE) download->installed_rejected = 0;
+  else retry_later(download, result == INSTALL_REJECTED ? download->rejections : 0);
   pthread_mutex_unlock(&download->lock);
 }
 
-static int install(struct kit_download *download) {
+static void retry_later(struct kit_download *download, int rejections) {
+  const int repeats = rejections > 1 ? rejections - 1 : 0;
+  const int doublings = repeats < KIT_RETRY_DOUBLINGS ? repeats : KIT_RETRY_DOUBLINGS;
+  download->retry_at_ms = monotonic_ms() + ((int64_t)KIT_RETRY_SECONDS * 1000 << doublings);
+}
+
+static enum install_result install(struct kit_download *download) {
+  if (tag_unreadable(download) && ++download->tag_read_errors <= TAG_READ_ERROR_LIMIT) {
+    return fail(download, "disk");
+  }
   uint8_t key[ED25519_PUBLIC_KEY_BYTES];
   if (updates_read_kit_key(key)) return fail(download, "key");
   char incoming[PATH_TEXT];
   incoming_directory(download, incoming, sizeof incoming);
-  if (kit_remove_tree(incoming) || mkdir(incoming, 0755)) return fail(download, "folder");
+  if (make_folder(incoming)) return fail(download, "folder");
   struct kit kit;
   if (read_descriptor(download, key, &kit)) return fail(download, "descriptor");
-  if (!enough_space(download, &kit)) return fail(download, "space");
+  keep_good_files(download, &kit);
+  return installed_tag_matches(download) ? repair_installed(download, &kit)
+    : install_beside(download, &kit);
+}
+
+static enum install_result install_beside(struct kit_download *download, const struct kit *kit) {
+  seed_files(download, kit);
+  if (!enough_space(download, bytes_to_fetch(download, kit))) return fail(download, "space");
   pthread_mutex_lock(&download->lock);
-  download->downloading = kit;
+  download->downloading = *kit;
   download->downloading_known = 1;
   pthread_mutex_unlock(&download->lock);
-  if (fetch_files(download, &kit) || verify_files(download, &kit)) return fail(download, "files");
-  if (write_tag(download)) return fail(download, "tag");
-  disk_flush(incoming);
-  if (kit_remove_tree(download->directory) || rename(incoming, download->directory)) {
-    return fail(download, "move");
+  if (fetch_files(download, kit)) return fail(download, "files");
+  const enum install_result verified = verify_files(download, kit);
+  if (verified != INSTALL_DONE) {
+    fail(download, "files");
+    return verified;
   }
-  disk_flush(download->directory);
+  if (write_tag(download)) return fail(download, "tag");
+  char incoming[PATH_TEXT];
+  incoming_directory(download, incoming, sizeof incoming);
+  if (disk_flush(incoming)) return fail(download, "flush");
+  return put_in_place(download) ? fail(download, "move") : INSTALL_DONE;
+}
+
+static enum install_result repair_installed(struct kit_download *download,
+  const struct kit *kit) {
+  enum install_result worst = INSTALL_DONE;
+  for (int i = 0; i < kit->file_count; i++) {
+    char path[PATH_TEXT];
+    installed_path(download, kit->files[i].name, path, sizeof path);
+    if (check_file(download, path, &kit->files[i]) == FILE_GOOD) continue;
+    const enum install_result result = replace_file(download, &kit->files[i]);
+    if (result == INSTALL_FAILED) return result;
+    if (result == INSTALL_REJECTED) worst = result;
+  }
+  if (worst != INSTALL_DONE) return worst;
+  char incoming[PATH_TEXT];
+  incoming_directory(download, incoming, sizeof incoming);
+  kit_remove_tree(incoming);
+  return INSTALL_DONE;
+}
+
+static enum install_result replace_file(struct kit_download *download,
+  const struct update_file *file) {
+  if (!file_incoming(download, file)) seed_file(download, file);
+  if (!file_incoming(download, file)) {
+    if (!enough_space(download, file->bytes)) return fail(download, "space");
+    if (fetch_file(download, file)) return fail(download, "files");
+  }
+  const enum install_result verified = verify_incoming(download, file);
+  if (verified != INSTALL_DONE) {
+    fail(download, "files");
+    return verified;
+  }
+  char incoming[PATH_TEXT];
+  char path[PATH_TEXT];
+  incoming_path(download, file->name, incoming, sizeof incoming);
+  installed_path(download, file->name, path, sizeof path);
+  if (disk_flush(incoming)) return fail(download, "flush");
+  if (rename(incoming, path) || disk_flush(path)) return fail(download, "move");
+  printf("FREETVBOXD %s REPLACED=%s\n", download->label, file->name);
+  return INSTALL_DONE;
+}
+
+static int tag_unreadable(const struct kit_download *download) {
+  char path[PATH_TEXT];
+  installed_path(download, TAG_NAME, path, sizeof path);
+  FILE *file = fopen(path, "r");
+  if (!file) return errno != ENOENT;
+  fgetc(file);
+  const int failed = ferror(file);
+  fclose(file);
+  return failed;
+}
+
+static int make_folder(const char *path) {
+  if (!mkdir(path, 0755)) return 0;
+  DIR *folder = opendir(path);
+  if (folder) return closedir(folder);
+  return kit_remove_tree(path) || mkdir(path, 0755);
+}
+
+static void keep_good_files(const struct kit_download *download, const struct kit *kit) {
+  char incoming[PATH_TEXT];
+  incoming_directory(download, incoming, sizeof incoming);
+  struct folder_reader *folder = folder_open(incoming);
+  if (!folder) return;
+  struct folder_entry entry;
+  while (folder_next(folder, &entry) > 0) {
+    if (worth_keeping(download, kit, entry.name)) continue;
+    char path[PATH_TEXT + NAME_MAX];
+    snprintf(path, sizeof path, "%s/%s", incoming, entry.name);
+    kit_remove_tree(path);
+  }
+  folder_close(folder);
+}
+
+static int worth_keeping(const struct kit_download *download, const struct kit *kit,
+  const char *name) {
+  if (!strcmp(name, ".") || !strcmp(name, "..")) return 1;
+  if (!strcmp(name, download->spec->descriptor_name)) return 1;
+  if (!strcmp(name, download->spec->signature_name)) return 1;
+  for (int i = 0; i < kit->file_count; i++) {
+    if (strcmp(name, kit->files[i].name)) continue;
+    char path[PATH_TEXT];
+    incoming_path(download, name, path, sizeof path);
+    return check_file(download, path, &kit->files[i]) == FILE_GOOD;
+  }
   return 0;
 }
 
-static int fail(const struct kit_download *download, const char *reason) {
+static int put_in_place(const struct kit_download *download) {
+  char incoming[PATH_TEXT];
+  char aside[PATH_TEXT];
+  incoming_directory(download, incoming, sizeof incoming);
+  aside_directory(download, aside, sizeof aside);
+  if (kit_remove_tree(aside)) return -1;
+  if (rename(download->directory, aside) && errno != ENOENT) return -1;
+  if (rename(incoming, download->directory)) {
+    rename(aside, download->directory);
+    return -1;
+  }
+  if (!disk_flush(download->directory)) kit_remove_tree(aside);
+  return 0;
+}
+
+static void restore_aside(const struct kit_download *download) {
+  char aside[PATH_TEXT];
+  aside_directory(download, aside, sizeof aside);
+  if (access(aside, F_OK)) return;
+  if (!access(download->directory, F_OK)) kit_remove_tree(aside);
+  else if (errno == ENOENT) rename(aside, download->directory);
+}
+
+static enum install_result fail(const struct kit_download *download, const char *reason) {
   printf("FREETVBOXD %s FAILED %s\n", download->label, reason);
-  return -1;
+  return INSTALL_FAILED;
 }
 
 static int read_descriptor(struct kit_download *download,
@@ -239,53 +441,90 @@ static int read_descriptor(struct kit_download *download,
 
 static int fetch_files(struct kit_download *download, const struct kit *kit) {
   for (int i = 0; i < kit->file_count; i++) {
-    if (seed_file(download, &kit->files[i])) continue;
-    if (updates_fetch_release_file(download->chroot_incoming, download->spec->tag,
-      kit->files[i].name, kit->files[i].bytes)) {
-      printf("FREETVBOXD %s FETCH_FAILED=%s\n", download->label, kit->files[i].name);
-      return -1;
-    }
+    if (file_incoming(download, &kit->files[i])) continue;
+    if (fetch_file(download, &kit->files[i])) return -1;
   }
   return 0;
 }
 
-static int seed_file(const struct kit_download *download, const struct update_file *file) {
-  if (!download->seed_directory) return 0;
-  char seed[PATH_TEXT];
-  snprintf(seed, sizeof seed, "%s/%s", download->seed_directory, file->name);
-  char digest[2 * SHA256_BYTES + 1];
+static int fetch_file(const struct kit_download *download, const struct update_file *file) {
+  if (!updates_fetch_release_file(download->chroot_incoming, download->spec->tag, file->name,
+    file->bytes)) return 0;
+  printf("FREETVBOXD %s FETCH_FAILED=%s\n", download->label, file->name);
+  return -1;
+}
+
+static void seed_files(const struct kit_download *download, const struct kit *kit) {
+  for (int i = 0; i < kit->file_count; i++) seed_file(download, &kit->files[i]);
+}
+
+static int file_incoming(const struct kit_download *download, const struct update_file *file) {
+  char path[PATH_TEXT];
+  incoming_path(download, file->name, path, sizeof path);
+  return access(path, F_OK) == 0;
+}
+
+static long bytes_to_fetch(const struct kit_download *download, const struct kit *kit) {
   long bytes = 0;
-  if (sha256_file_hex(seed, digest, &bytes) || bytes != file->bytes ||
-    strcmp(digest, file->sha256)) return 0;
+  for (int i = 0; i < kit->file_count; i++) {
+    if (!file_incoming(download, &kit->files[i])) bytes += kit->files[i].bytes;
+  }
+  return bytes;
+}
+
+static int seed_file(const struct kit_download *download, const struct update_file *file) {
+  return link_good_file(download, download->directory, file) ||
+    (download->seed_directory && link_good_file(download, download->seed_directory, file));
+}
+
+static int link_good_file(const struct kit_download *download, const char *folder,
+  const struct update_file *file) {
+  char seed[PATH_TEXT];
+  snprintf(seed, sizeof seed, "%s/%s", folder, file->name);
+  if (check_file(download, seed, file) != FILE_GOOD) return 0;
   char incoming[PATH_TEXT];
   incoming_path(download, file->name, incoming, sizeof incoming);
   return link(seed, incoming) == 0;
 }
 
-static int verify_files(struct kit_download *download, const struct kit *kit) {
+static enum install_result verify_files(const struct kit_download *download,
+  const struct kit *kit) {
   for (int i = 0; i < kit->file_count; i++) {
-    const struct update_file *file = &kit->files[i];
-    char path[PATH_TEXT];
-    incoming_path(download, file->name, path, sizeof path);
-    char digest[2 * SHA256_BYTES + 1];
-    long bytes = 0;
-    const mode_t mode = download->spec->data_only ? DATA_MODE : PROGRAM_MODE;
-    if (sha256_file_hex(path, digest, &bytes) || bytes != file->bytes ||
-      strcmp(digest, file->sha256) || chmod(path, mode)) {
-      printf("FREETVBOXD %s FILE_REJECTED=%s\n", download->label, file->name);
-      return -1;
-    }
+    const enum install_result result = verify_incoming(download, &kit->files[i]);
+    if (result != INSTALL_DONE) return result;
   }
-  return 0;
+  return INSTALL_DONE;
 }
 
-static int enough_space(const struct kit_download *download, const struct kit *kit) {
+static enum install_result verify_incoming(const struct kit_download *download,
+  const struct update_file *file) {
+  char path[PATH_TEXT];
+  incoming_path(download, file->name, path, sizeof path);
+  const enum file_check found = check_file(download, path, file);
+  if (found == FILE_GOOD) return INSTALL_DONE;
+  printf("FREETVBOXD %s FILE_REJECTED=%s\n", download->label, file->name);
+  if (found == FILE_UNREADABLE) return INSTALL_FAILED;
+  unlink(path);
+  return INSTALL_REJECTED;
+}
+
+static enum file_check check_file(const struct kit_download *download, const char *path,
+  const struct update_file *file) {
+  char digest[2 * SHA256_BYTES + 1];
+  long bytes = 0;
+  if (sha256_file_hex(path, digest, &bytes)) return FILE_UNREADABLE;
+  if (bytes != file->bytes || strcmp(digest, file->sha256)) return FILE_WRONG;
+  return chmod(path, download->spec->data_only ? DATA_MODE : PROGRAM_MODE)
+    ? FILE_UNREADABLE : FILE_GOOD;
+}
+
+static int enough_space(const struct kit_download *download, long bytes) {
   char incoming[PATH_TEXT];
   incoming_directory(download, incoming, sizeof incoming);
   struct statvfs disk;
   if (statvfs(incoming, &disk)) return 0;
   const long long free_bytes = (long long)disk.f_bavail * (long long)disk.f_frsize;
-  return free_bytes > 2LL * kit_bytes(kit) + SPACE_MARGIN_BYTES;
+  return free_bytes > bytes + SPACE_MARGIN_BYTES;
 }
 
 static int write_tag(const struct kit_download *download) {
@@ -298,9 +537,12 @@ static int write_tag(const struct kit_download *download) {
 }
 
 static int installed(const struct kit_download *download) {
+  return installed_tag_matches(download) && has_files(download);
+}
+
+static int installed_tag_matches(const struct kit_download *download) {
   char tag[TAG_TEXT];
-  if (read_tag(download, tag, sizeof tag) || strcmp(tag, download->spec->tag)) return 0;
-  return has_files(download);
+  return !read_tag(download, tag, sizeof tag) && !strcmp(tag, download->spec->tag);
 }
 
 static int read_tag(const struct kit_download *download, char *tag, size_t size) {
@@ -329,6 +571,10 @@ static int has_files(const struct kit_download *download) {
 
 static void incoming_directory(const struct kit_download *download, char *out, size_t size) {
   snprintf(out, size, "%s%s", ALPINE_ROOT, download->chroot_incoming);
+}
+
+static void aside_directory(const struct kit_download *download, char *out, size_t size) {
+  snprintf(out, size, "%s%s" ASIDE_SUFFIX, ALPINE_ROOT, download->chroot_incoming);
 }
 
 static void incoming_path(const struct kit_download *download, const char *name, char *out,

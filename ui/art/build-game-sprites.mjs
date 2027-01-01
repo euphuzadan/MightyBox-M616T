@@ -22,7 +22,7 @@ const CELLS = {
     ...frames('shock', 4), ...frames('hero-white', 3),
     ...['chest', 'limb', 'helmet', 'visor', 'bolt', 'nut', 'chip', 'spark']
       .flatMap(piece => frames(`debris-${piece}`, 8)), 'shield-mark', 'runner-life',
-    'runner-life-used', 'runner-unlimited'],
+    'runner-life-used', 'runner-unlimited', 'hero-hang'],
   snake: ['snake-life', 'snake-life-used', 'snake-rival', 'snake-bumper', 'snake-bumper-used',
     ...['electric', 'fire', 'stone'].flatMap(fenceCells), 'snake-unlimited'],
   tennis: ['tennis-smash', 'tennis-smash-used', 'tennis-ball', 'tennis-unlimited'],

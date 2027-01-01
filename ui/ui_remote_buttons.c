@@ -294,6 +294,7 @@ static int open_choice(const struct ui_button_choice *choice) {
     ui_open_search();
     return 1;
   }
+  if (choice->place == UI_BUTTON_LIVE_TV && ui_return_to_live()) return 1;
   ui_open_place(opens[choice->place]);
   return 1;
 }

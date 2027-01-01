@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {askSources, typedPath} from '../src/ask-sources.js'
+import {askSources, readBackupOption, typedPath} from '../src/ask-sources.js'
 import {answersFor, answersOf, choicesOfLastTime, firstSource, sourceNote, sourceRows} from '../src/source-choice.js'
+import {TV_CHOICES} from '../src/tv-choice.js'
 import {renderedWords} from './source-words.js'
 
 const lastInstall = {recordings: 12, savedOn: '21 December 2026, 9:40 pm', savedAt: 200e3,
@@ -11,16 +12,23 @@ const none = {lastInstall: null, fetch: null, file: null}
 const all = {...none, lastInstall, fetch}
 const backup = {name: 'a.json', backup: {saved_at: 100}}
 
-const terminal = ({yes = false, no = [], picks = [], typed = []} = {}) => {
+const isTvQuestion = (options) => options[0].startsWith(TV_CHOICES[0].title)
+
+const terminal = ({yes = false, no = [], picks = [], typed = [], tv = 0} = {}) => {
   const asked = []
   const said = []
+  const tvAsked = []
   const say = (text) => said.push(text)
-  return {asked, said, title: say, info: say, warn: say, interactive: () => !yes,
+  return {asked, said, tvAsked, title: say, info: say, warn: say, interactive: () => !yes,
     confirm: async (question, key, {isYes}) => {
       asked.push(question)
       return isYes && !no.includes(key)
     },
     choose: async (_question, options, first) => {
+      if (isTvQuestion(options)) {
+        tvAsked.push(options)
+        return tv
+      }
       asked.push(options)
       return yes || !picks.length ? first : picks.shift()
     },
@@ -169,4 +177,152 @@ test('the choices of last time come back, with every no', () => {
   assert.equal(last({source: 'last-install'}).source, null)
   assert.equal(last({source: 'file'}).source, null)
   assert.deepEqual(choicesOfLastTime({sources, unfinished: null}), {source: null, ticks: {}})
+})
+
+test('without TV channels, nothing else is asked, and what waits is said and kept', async () => {
+  const ui = terminal({tv: 1})
+  const chosen = await askSources({ui, sources: {...none, fetch, hasChannels: false}})
+  assert.deepEqual([chosen.withoutTv, ui.tvAsked.length, ui.asked], [true, 1, []])
+  assert.deepEqual([chosen.answers.source, chosen.answers['import-recordings']], ['fetch', true])
+  const said = ui.said.join(' ')
+  assert.match(said, /Your Fetch recordings and settings stay on the hard drive\. When you connect an aerial/)
+  assert.match(said, /freetvbox bring-in <address>/)
+  const file = await askSources({ui: terminal(), sources: {...none, fetch}, backup, withoutTv: true})
+  assert.deepEqual([file.withoutTv, file.answers.source, file.backup], [true, 'file', backup])
+})
+
+test('a box with nothing to bring in has no words about it', async () => {
+  const ui = terminal({tv: 1})
+  await askSources({ui, sources: none})
+  assert.doesNotMatch(ui.said.join(' '), /stay|bring-in/)
+})
+
+test('without TV channels, Fetch data that cannot be read still waits on the hard drive', async () => {
+  const ui = terminal({tv: 1})
+  await askSources({ui, sources: {...none, isFetchUnread: true}})
+  assert.match(ui.said.join(' '), /Your Fetch recordings and settings stay on the hard drive\. .*bring-in/)
+})
+
+test('--without-tv needs no answer, and --yes alone still finds channels', async () => {
+  const flagged = terminal()
+  assert.equal((await askSources({ui: flagged, sources: none, withoutTv: true})).withoutTv, true)
+  const yes = terminal({yes: true, tv: 1})
+  assert.equal((await askSources({ui: yes, sources: none})).withoutTv, undefined)
+  assert.deepEqual([flagged.tvAsked, yes.tvAsked], [[], []])
+})
+
+test('the question about TV is never there for a box that has channels, nor for a later bring-in', async () => {
+  for (const more of [{hasChannels: true}, {isInstalled: true}, {isLater: true, isInstalled: true}]) {
+    for (const withoutTv of [false, true]) {
+      const ui = terminal({tv: 1})
+      const chosen = await askSources({ui, sources: {...all, ...more}, withoutTv})
+      assert.deepEqual([ui.tvAsked, chosen.withoutTv], [[], undefined])
+    }
+  }
+  const stopped = terminal({tv: 1})
+  assert.equal((await askSources({ui: stopped, sources: {...all, isInstalled: true, hasChannels: false}})).withoutTv, true)
+})
+
+const lastTime = (answers, more = {}) => ({last: {action: 'install', answers, backupFile: null, withoutTv: false, ...more}})
+
+test('the choices of an install that stopped are the first answers of the next one', async () => {
+  const ui = terminal({typed: []})
+  const answers = {source: 'fetch', 'restore-recordings': false, 'import-recordings': true, 'import-series': false}
+  const chosen = await askSources({ui, sources: all, ...lastTime(answers)})
+  assert.deepEqual([chosen.answers.source, chosen.answers['restore-recordings'], chosen.answers['import-series'],
+    chosen.answers['import-favourites']], ['fetch', false, false, true])
+  assert.match(ui.said[0], /^The last install didn’t finish\. .*press Enter to keep your choice from last time\.$/)
+})
+
+test('no TV from last time is the first answer, and an answer that no longer fits is dropped', async () => {
+  const ui = terminal()
+  const firsts = []
+  const {choose} = ui
+  ui.choose = async (question, options, first) => {
+    firsts.push(first)
+    return isTvQuestion(options) ? first : choose(question, options, first)
+  }
+  const again = await askSources({ui, sources: all, ...lastTime({source: 'fresh'}, {withoutTv: true})})
+  assert.deepEqual([firsts, again.withoutTv, again.answers.source], [[1], true, 'fresh'])
+  const gone = await askSources({ui: terminal(), sources: {...all, lastInstall: null},
+    ...lastTime({source: 'last-install'})})
+  assert.equal(gone.answers.source, 'fetch')
+})
+
+test('the backup file from last time is offered again, or named when it is gone', async () => {
+  const last = lastTime({source: 'file'}, {backupFile: '/saved/a.json'})
+  const ui = terminal()
+  const chosen = await askSources({ui, sources: all, ...last, readFile: async () => ({...backup, file: '/saved/a.json'})})
+  assert.deepEqual([chosen.answers.source, chosen.backup.file], ['file', '/saved/a.json'])
+  assert.ok(ui.asked.includes('Press Enter to use a.json, or type the path of another backup file: '))
+  const missing = terminal()
+  const without = await askSources({ui: missing, sources: all, ...last,
+    readFile: async () => { throw Object.assign(new Error('x'), {code: 'ENOENT'}) }})
+  assert.deepEqual([without.answers.source, without.backup], ['last-install', null])
+  assert.ok(missing.said.includes('The backup file from last time can’t be read: /saved/a.json'))
+})
+
+test('Enter keeps the settings on the box once they came back, with an older set or the old file still there', async () => {
+  const settled = {...all, isInstalled: true, isSettled: true, hasChannels: false}
+  const file = {readFile: async () => ({...backup, file: '/saved/a.json'})}
+  for (const [answers, more] of [[{source: 'last-install'}, {}], [{source: 'fetch'}, {}],
+    [{source: 'file'}, {backupFile: '/saved/a.json'}]]) {
+    const ui = terminal()
+    const chosen = await askSources({ui, sources: settled, ...file,
+      ...lastTime({...answers, 'restore-recordings': false}, more)})
+    assert.deepEqual([chosen.answers.source, chosen.backup, chosen.answers['restore-recordings']],
+      ['fresh', null, false], answers.source)
+    assert.doesNotMatch(ui.said.join(' '), /press Enter to keep/)
+    const noTv = await askSources({ui: terminal({tv: 1}), sources: settled, ...file, ...lastTime(answers, more)})
+    assert.deepEqual([noTv.withoutTv, noTv.answers.source], [true, 'fresh'], answers.source)
+  }
+  const earlier = await askSources({ui: terminal(), sources: {...all, isInstalled: true}, ...lastTime({source: 'last-install'})})
+  assert.equal(earlier.answers.source, 'last-install')
+})
+
+test('a choice whose settings did not come back yet stays the first answer, also on a box with settings', async () => {
+  const settled = {...all, lastInstall: {...lastInstall, id: '2'}, isInstalled: true, isSettled: true, hasChannels: false}
+  const file = {readFile: async () => ({...backup, file: '/saved/a.json'})}
+  const again = async ({sources = settled, answers, ...more}) => {
+    const ui = terminal()
+    const chosen = await askSources({ui, sources, ...file, ...lastTime(answers, more)})
+    return [chosen.answers.source, ui.said.some((line) => /press Enter to keep/.test(line))]
+  }
+  const last = {source: 'last-install'}
+  assert.deepEqual(await again({answers: last, settingsCame: false, installId: '2'}), ['last-install', true])
+  assert.deepEqual(await again({answers: {source: 'file'}, settingsCame: false, backupFile: '/saved/a.json'}), ['file', true])
+  for (const isSettled of [true, false]) {
+    assert.deepEqual(await again({sources: {...settled, isSettled}, answers: {source: 'file'}, settingsCame: true,
+      backupFile: '/saved/a.json'}), ['fresh', false])
+  }
+  const newer = {...settled, lastInstall: {...lastInstall, id: '3', earlier: [{...lastInstall, id: '2'}]}}
+  assert.deepEqual(await again({sources: newer, answers: last, settingsCame: false, installId: '2'}), ['earlier-2', true])
+  assert.deepEqual(await again({sources: {...settled, lastInstall: {...lastInstall, id: '1'}}, answers: last,
+    settingsCame: false, installId: '2'}), ['fresh', false])
+})
+
+test('"press Enter to keep your choice" shows only when Enter keeps it', async () => {
+  const said = async (more) => {
+    const ui = terminal()
+    await askSources({ui, sources: all, ...lastTime({source: 'last-install'}), ...more})
+    return ui.said.some((line) => line.includes('press Enter to keep'))
+  }
+  assert.equal(await said({}), true)
+  assert.equal(await said({withoutTv: true}), false)
+  assert.equal(await said({backup}), false)
+  assert.equal(await said({sources: {...all, lastInstall: null}}), false)
+  assert.equal(await said({...lastTime({source: 'fetch'}), sources: {...none, fetch}}), true)
+})
+
+test('a wrong --backup path stops in plain words, on each system', async () => {
+  const stop = (code, more) => readBackupOption({file: '/x.json', ...more,
+    readFile: async () => { throw Object.assign(new Error(`${code}: open '/x.json'`), {code}) }})
+    .then(assert.fail, ({message, advice}) => `${message} ${advice}`)
+  assert.equal(await stop('ENOENT'),
+    'There’s no file at that path. Nothing was changed. Check the path after --backup.')
+  assert.match(await stop('EACCES'), /^The file at that path can’t be read\./)
+  const read = (file, platform) => readBackupOption({file, platform, home: '/home/x', readFile: async (at) => at})
+  assert.equal(await read('~/a.json', 'linux'), '/home/x/a.json')
+  assert.equal(await read('~\\a.json', 'win32'), '/home/x/a.json')
+  assert.equal(await read('~\\a.json', 'darwin'), '~\\a.json')
 })

@@ -1,6 +1,6 @@
 #include "ui_media_internal.h"
 
-#define SHEET_WIDTH ui_px(560)
+#define SHEET_WIDTH MENU_DIALOG_WIDTH
 #define SHEET_PAD ui_px(24)
 #define SHEET_LINE (SHEET_WIDTH - 2 * SHEET_PAD)
 #define ROW_HEIGHT ui_px(52)
@@ -26,7 +26,6 @@ static void build_bar(void);
 static void build_row(struct sheet_row *row);
 static void fill_row(struct sheet_row *row, const char *text, const char *value);
 static void style_rows(void);
-static void place_card(int screen_centred);
 static void show(lv_obj_t *object, int shown);
 
 void ui_media_sheet_create(lv_obj_t *screen) {
@@ -36,6 +35,7 @@ void ui_media_sheet_create(lv_obj_t *screen) {
   lv_obj_set_style_bg_color(card, lv_color_hex(COLOUR_SURFACE_2), 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(card, ui_px(6), 0);
+  lv_obj_center(card);
   title_label = build_line(ui_fonts.section, COLOUR_TEXT_1);
   detail_label = build_line(ui_fonts.meta, COLOUR_TEXT_2);
   lv_obj_set_style_pad_bottom(detail_label, ui_px(10), 0);
@@ -58,7 +58,6 @@ void ui_media_sheet_show(const struct ui_media_sheet *sheet, int row) {
   style_rows();
   lv_obj_remove_flag(tint, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(tint);
-  place_card(sheet->screen_centred);
 }
 
 void ui_media_sheet_hide(void) {
@@ -136,14 +135,6 @@ static void style_rows(void) {
       lv_obj_set_style_text_color(lv_obj_get_child(rows[i].value, part), text, 0);
     }
   }
-}
-
-static void place_card(int screen_centred) {
-  lv_obj_update_layout(card);
-  const int height = lv_obj_get_height(card);
-  const int x = screen_centred ? (SCREEN_WIDTH - SHEET_WIDTH) / 2
-    : CONTENT_X + (CONTENT_WIDTH - SHEET_WIDTH) / 2;
-  lv_obj_set_pos(card, x, CONTENT_Y - RECORDINGS_RAISE + (RECORDINGS_PANEL_HEIGHT - height) / 2);
 }
 
 static void show(lv_obj_t *object, int shown) {

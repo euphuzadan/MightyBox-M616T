@@ -34,6 +34,7 @@ static void test_file_with_no_lock_line(void);
 static void test_pin_comes_back(void);
 static void test_round_trip(void);
 static void test_damaged_files_stay_closed(void);
+static void test_unreadable_files_stay_closed(void);
 static void test_power_cut_while_open(void);
 static void test_power_cut_after_leaving(void);
 static void test_standby_is_saved(void);
@@ -78,6 +79,7 @@ int main(void) {
   set_pin(1);
   test_round_trip();
   test_damaged_files_stay_closed();
+  test_unreadable_files_stay_closed();
   test_power_cut_while_open();
   test_power_cut_after_leaving();
   test_standby_is_saved();
@@ -367,6 +369,59 @@ static void test_damaged_files_stay_closed(void) {
   write_file(rules_file, "opens=1\n");
   restart();
   expect(phase_at(12, 1, 1) == UI_KIDS_OPEN, "damaged", "a damaged open file means the kids menu");
+}
+
+static void hide_file(const char *path) {
+  char kept[300];
+  snprintf(kept, sizeof kept, "%s.kept", path);
+  expect(!rename(path, kept) && !symlink(path, path), "unreadable", "the file does not open");
+}
+
+static void show_file(const char *path) {
+  char kept[300];
+  snprintf(kept, sizeof kept, "%s.kept", path);
+  rename(kept, path);
+}
+
+static void test_unreadable_files_stay_closed(void) {
+  start(UI_KIDS_FROM_MENU);
+  hide_file(rules_file);
+  restart();
+  expect(kids_menu_chosen() && phase_at(12, 1, 1) != UI_KIDS_FULL_MENU, "unreadable",
+    "the full menu does not open");
+  kids_menu_forget_channel(KIDS_CHANNEL);
+  show_file(rules_file);
+  kids_menu_saved_copy(&rules);
+  expect(kids_menu_replace(&rules) != 0, "unreadable",
+    "choices made without the file are not saved over it");
+  kids_menu_saved_copy(&rules);
+  expect(rules.opens == UI_KIDS_FROM_MENU && ui_kids_channel_chosen(&rules, KIDS_CHANNEL),
+    "unreadable", "the choices of the family are back");
+  expect(!kids_menu_replace(&rules), "unreadable", "the next save works");
+  hide_file(rules_file);
+  restart();
+  phase_at(12, 1, 1);
+  show_file(rules_file);
+  kids_menu_leave();
+  kids_menu_saved_copy(&rules);
+  expect(rules.opens == UI_KIDS_FROM_MENU && phase_at(12, 1, 1) == UI_KIDS_FULL_MENU,
+    "unreadable", "leaving with the PIN reads the file again");
+  hide_file(rules_file);
+  restart();
+  kids_menu_saved_copy(&rules);
+  rules.opens = UI_KIDS_OFF;
+  expect(!kids_menu_replace(&rules), "unreadable", "a file that never reads can be replaced");
+  restart();
+  expect(phase_at(12, 1, 1) == UI_KIDS_FULL_MENU, "unreadable", "the new choice stays");
+  char kept[300];
+  snprintf(kept, sizeof kept, "%s.kept", rules_file);
+  unlink(kept);
+  start(UI_KIDS_FROM_MENU);
+  kids_menu_open();
+  hide_file(open_file);
+  restart();
+  expect(phase_at(12, 1, 1) == UI_KIDS_OPEN, "unreadable", "an open kids menu stays open");
+  show_file(open_file);
 }
 
 static void test_power_cut_while_open(void) {

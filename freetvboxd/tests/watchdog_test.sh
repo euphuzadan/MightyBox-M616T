@@ -5,6 +5,8 @@ script=$(cd "$(dirname "$0")/.." && pwd)/watchdog.sh
 failures=0
 lanes=8
 first_silent_port=39981
+host_tools=
+[ ! -d /host-tools ] || host_tools=/host-tools/
 
 main() {
   local lane=0 pids= pid
@@ -438,11 +440,11 @@ setup() {
 }
 
 start_silent_server() {
-  silent_server_pid=$(pgrep -f "nc -l -p $silent_port") && return 0
-  nc -l -p $silent_port < /dev/null > /dev/null 2>&1 &
+  silent_server_pid=$(${host_tools}pgrep -f "nc -l -p $silent_port") && return 0
+  ${host_tools}nc -l -p $silent_port < /dev/null > /dev/null 2>&1 &
   silent_server_pid=$!
   local waited=0
-  until netstat -ltn | grep -q ":$silent_port "; do
+  until ${host_tools:+/host-tools/busybox} netstat -ltn | grep -q ":$silent_port "; do
     [ $waited -lt 10 ] || { echo "watchdog_test: no server on port $silent_port"; exit 1; }
     sleep 1
     waited=$((waited + 1))
@@ -450,8 +452,8 @@ start_silent_server() {
   kill -STOP $silent_server_pid
 }
 
-silent_checks_left() { pgrep -f "wget -q -O - $silent_url" | wc -l | tr -d ' '; }
-timers_left() { ps -o args | grep -c "^sleep $1\$"; }
+silent_checks_left() { ${host_tools}pgrep -f "wget -q -O - $silent_url" | wc -l | tr -d ' '; }
+timers_left() { ${host_tools}ps -o args | grep -c "^sleep $1\$"; }
 seconds_since() { echo $(($(date +%s) - $1)); }
 
 health() {
@@ -490,10 +492,10 @@ program() {
 supervise() { supervise_as freetvboxd; }
 supervise_as() { supervise_within_a_minute $1; }
 supervise_within_a_minute() {
-  PATH=$root/bin:$PATH timeout $(minute_for_timeout) \
+  PATH=$root/bin:$PATH ${host_tools}timeout $(minute_for_timeout) \
     sh $script run $1 $root/data/$1.log $root/freetvboxd 2> $root/stderr
 }
-minute_for_timeout() { timeout 5 true 2> /dev/null && echo 60 || echo "-t 60"; }
+minute_for_timeout() { ${host_tools}timeout 5 true 2> /dev/null && echo 60 || echo "-t 60"; }
 runs() { wc -l < $root/runs | tr -d ' '; }
 
 expect() {

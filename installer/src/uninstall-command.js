@@ -3,27 +3,26 @@ import {pairComputer} from './computer-pairing.js'
 import {connectToBox} from './install.js'
 import {installerComputerWords, readInstallerComputer} from './computer-name.js'
 import {rememberLogins} from './made-files.js'
+import {FILES_STAY} from './older-box-words.js'
 import {loadPayload} from './payload.js'
 import {boxDirectory} from './state.js'
+import {onStopSignal} from './stop-signals.js'
 import {uninstallStopped} from './stopped-lines.js'
 import {withAdvice} from './ui.js'
+import {forgetUnfinishedInstall} from './unfinished-install.js'
 import {uninstall, requireAnswers, LOOK_AT_THE_TV} from './uninstall.js'
 import {chooseUninstallTarget, uninstallTargetAt, isNewerVersion} from './uninstall-target.js'
 
-const STOP_SIGNALS = {SIGHUP: 129, SIGINT: 130, SIGTERM: 143}
-
 export const runUninstall = async ({ui, address, values = {}, choose = chooseUninstallTarget,
   lookAt = uninstallTargetAt, readPayload = loadPayload, remove = uninstall,
-  connect = connectToBox, readNewest = newestRelease, pair = pairComputer, logins = rememberLogins(), env = process.env,
+  connect = connectToBox, readNewest = newestRelease, pair = pairComputer, logins = rememberLogins(), forgetInstall = forgetUnfinishedInstall, env = process.env,
   processEvents = process}) => {
   const run = {pairedMac: null, started: false, installedFrom: null, level: null}
   const deleteNewLogin = () => { if (run.pairedMac) logins.deleteNew(run.pairedMac) }
-  const stops = Object.entries(STOP_SIGNALS).map(([signal, code]) => [signal, () => {
+  const signals = onStopSignal({processEvents, tell: () => {
     deleteNewLogin()
     if (run.started) ui.warn(LOOK_AT_THE_TV)
-    processEvents.exit(code)
-  }])
-  stops.forEach(([signal, stop]) => processEvents.once(signal, stop))
+  }})
   try {
     const options = optionsOf({values, address})
     requireAnswers({ui, options})
@@ -42,12 +41,13 @@ export const runUninstall = async ({ui, address, values = {}, choose = chooseUni
         run.installedFrom = await readInstallerComputer({shell}).catch(() => null)
         return shell
       }})
+    if (isUninstalling(result)) await forgetInstall(result.mac)
     showResult({ui, result, installedFrom: run.installedFrom, isNewLogin: run.pairedMac !== null && logins.isNew(run.pairedMac)})
   } catch (error) {
     throw run.level ? Object.assign(error, {stoppedLine: uninstallStopped(run.level)}) : error
   } finally {
     deleteNewLogin()
-    stops.forEach(([signal, stop]) => processEvents.off(signal, stop))
+    signals.close()
   }
 }
 
@@ -56,6 +56,8 @@ const requireAddressWithoutQuestions = ({ui, options}) => {
   throw withAdvice(new Error('With no questions, the uninstall needs the box address. Nothing ' +
     'was changed.'), 'Add the box address, such as 192.168.1.40. "freetvbox find" lists the boxes.')
 }
+
+const isUninstalling = ({dryRun, cancelled, cancelledRequest}) => !dryRun && !cancelled && !cancelledRequest
 
 const optionsOf = ({values, address}) => ({dryRun: values['dry-run'],
   keepRecordings: values['keep-recordings'], serviceMode: values['service-mode'],
@@ -83,6 +85,7 @@ const showResult = ({ui, result, isNewLogin, installedFrom}) => {
   }
   ui.title(result.finished ? 'The uninstall is finished' : 'The uninstall has started')
   ui.info(whatTheBoxDoes(result))
+  if (result.filesStay) ui.warn(FILES_STAY)
   if (!result.finished) {
     ui.info('If the TV shows "Uninstall stopped", plug a network cable into the box and run ' +
       `this command ${isNewLogin ? `on ${installerComputerWords(installedFrom)}` : 'again'}.`)

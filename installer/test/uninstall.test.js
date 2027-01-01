@@ -43,16 +43,20 @@ test('level b puts Fetch recordings back, deletes only allow-listed paths and st
 })
 
 test('level b does the same on a hard drive with no partition table', () => {
-  const boxWith = (device) => {
-    const box = makeBox()
-    fs.writeFileSync(box.mounts, fs.readFileSync(box.mounts, 'utf8').replace('/dev/sda1', device))
-    requestOk(box, 'b')
-    return box
-  }
+  const mountFrom = (box, device) =>
+    fs.writeFileSync(box.mounts, fs.readFileSync(box.mounts, 'utf8').replace(/^\S+/, device))
   for (const other of ['/dev/sdb', '/dev/sdb1', '/dev/sda2', '/dev/sd']) {
-    assert.equal(boxWith(other).sh(['check']).status, CANCELLED, other)
+    const box = makeBox()
+    mountFrom(box, other)
+    assert.match(box.sh(['request', 'b']).stdout, /^REFUSED The hard disk wasn't found/m, other)
+    mountFrom(box, '/dev/sda1')
+    requestOk(box, 'b')
+    mountFrom(box, other)
+    assert.equal(box.sh(['check']).status, CANCELLED, other)
   }
-  const box = boxWith('/dev/sda')
+  const box = makeBox()
+  mountFrom(box, '/dev/sda')
+  requestOk(box, 'b')
   assert.equal(boot(box).status, 0)
   assertUninstalled(box, {runlevel: '1'})
   assert.deepEqual(finalTree(box), finishedTree('b'))
@@ -653,7 +657,7 @@ test('every level deletes the TVHeadend passwords and paired computer keys', () 
 
 const FULL_DISK = `#!/bin/sh
 /usr/bin/tee "$@" > /dev/null
-head -c 200 "$1" > "$1.cut" && mv "$1.cut" "$1"
+dd if="$1" of="$1.cut" bs=200 count=1 2> /dev/null && mv "$1.cut" "$1"
 `
 
 test('an uninstall that keeps the settings stops when they are not saved whole', () => {

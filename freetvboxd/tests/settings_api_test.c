@@ -278,6 +278,7 @@ static void test_json_shape(void) {
   values.values[SETTING_TV_CONTROL] = 1;
   values.values[SETTING_CHANNEL_FILTER] = 2;
   values.values[SETTING_RESOLUTION] = UI_RESOLUTION_COUNT;
+  values.values[SETTING_RESOLUTION_NOW] = 4;
   snprintf(values.menu_title_name, sizeof values.menu_title_name, "Lounge");
   char *text = settings_api_json(&values);
   cJSON *json = cJSON_Parse(text);
@@ -287,8 +288,10 @@ static void test_json_shape(void) {
   expect(cJSON_IsFalse(cJSON_GetObjectItem(json, "subtitles")), test, "subtitles is false");
   expect(!strcmp(cJSON_GetObjectItem(json, "channel_filter")->valuestring, "sd"), test,
     "the filter is named");
-  expect(!strcmp(cJSON_GetObjectItem(json, "resolution")->valuestring, "automatic"), test,
-    "an unset resolution is automatic");
+  expect(!strcmp(cJSON_GetObjectItem(json, "resolution")->valuestring, "unchosen"), test,
+    "an unset resolution is not called automatic");
+  expect(!strcmp(cJSON_GetObjectItem(json, "resolution_now")->valuestring, "4k"), test,
+    "the picture that the box sends");
   expect(!strcmp(cJSON_GetObjectItem(json, "menu_title_name")->valuestring, "Lounge"), test,
     "the custom name");
   int count = 0;

@@ -4,7 +4,7 @@ info:
   version: 1.1.0
   summary: Pair a device, read box status, press remote keys, read the guide, and schedule recordings over the LAN.
   description: |
-    In the MightyBox RC3 source preview, `freetvbox-web` serves the web app at `/`, the local reference at `/api` and this JSON API under `/api/v1/`. It listens on port `80` over plain HTTP. Keep the box on a trusted network and protect pairing tokens.
+    In the MightyBox RC4 source preview, `freetvbox-web` serves the web app at `/`, the local reference at `/api` and this JSON API under `/api/v1/`. It listens on port `80` over plain HTTP. Keep the box on a trusted network and protect pairing tokens.
 
     The reference files are `docs/api/web-app.openapi.yaml` and `docs/api/freetvboxd.openapi.yaml`. The installer CLI guard leaves the HTTP API active. Requests can still change settings, delete recordings or trigger rollback. Stock software updates are disabled.
 
@@ -1710,6 +1710,12 @@ paths:
               example: {files: [{file: Homebrew.gb, name: Homebrew, system: gb, bytes: 32768, added: 1765843200, last_played: 0}], free_bytes: 412316860416}
         '401':
           $ref: '#/components/responses/Unauthorised'
+        '500':
+          description: '`The games folder can''t be read`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/games/files/{name}:
     put:
       tags: [Games]
@@ -1795,6 +1801,12 @@ paths:
           $ref: '#/components/responses/SettingsLocked'
         '404':
           description: '`No game file with that name`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: '`The games folder can''t be read`. Some tracks of a disc game can be gone already. Try again.'
           content:
             application/json:
               schema:
@@ -1895,7 +1907,7 @@ paths:
         | `text` | `0xe6` |
         | `clear` | `0xcf00` |
         | `mic`, `netflix`, `apps`, `numbers` | `0xe900`, `0xa0`, `0xe700`, `0x1003` |
-        | `volup`, `voldown`, `mute` | box volume (learned keys, not codes) |
+        | `volup`, `voldown`, `mute` | volume of the TV over HDMI-CEC |
 
         The names match the key names in freetvboxd, plus `fastforward`.
       parameters:
@@ -1941,7 +1953,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: '`The TV did not take the volume key` (for `volup`, `voldown` and `mute`, which go to the TV over HDMI-CEC).'
+          description: '`The TV did not take the volume key` (for `volup`, `voldown` and `mute`, when HDMI-CEC is off). A key that the TV refuses gives `200`; see `GET /api/v1/keys/answer`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/keys/answer:
+    get:
+      tags: [Remote]
+      operationId: volumeKeyAnswer
+      summary: Read what the TV did with the newest volume key
+      description: |
+        Returns at once. Ask about one second after `volup`, `voldown` or `mute`, because the TV can take that long to refuse a key. The answer is `refused` for two seconds after the TV refused any volume key, also while newer keys wait, so you can ask during a run of presses. `sent` means that the TV did not refuse the key.
+      responses:
+        '200':
+          description: The answer of the TV.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [answer]
+                properties:
+                  answer: {type: string, enum: [sent, waiting, refused, unavailable]}
+              example: {answer: sent}
+        '401':
+          $ref: '#/components/responses/Unauthorised'
+        '502':
+          description: freetvboxd did not answer.
           content:
             application/json:
               schema:
@@ -2464,7 +2502,7 @@ paths:
       description: |
         Changes one or more settings. The body holds any of the writable names in `GET` (every name not in `read_only`). The box checks every value against the choices the TV offers and changes nothing when one is wrong. It then makes each change on the TV screen thread, the same way as the Settings screen, so the TV shows the new value at once. The reply is the full settings object.
 
-        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `picture_rate`, `wifi`, `ip_address`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
+        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `resolution_now`, `picture_rate`, `wifi`, `ip_address`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
 
         The call relays the body to freetvboxd `PATCH /settings` and passes the JSON and the status code through.
       requestBody:
@@ -3163,7 +3201,7 @@ paths:
           content:
             application/json:
               schema: {type: object}
-              example: {format: freetvbox-backup, version: 1, freetvbox: 1.0.15-mighty, saved_at: 1797900000, settings: {clock: '12'}, favourites: [], hidden_channels: [], series: [], series_left_out: [], priority: [one-offs]}
+              example: {format: freetvbox-backup, version: 1, freetvbox: 1.0.16-mighty, saved_at: 1797900000, settings: {clock: '12'}, favourites: [], hidden_channels: [], series: [], series_left_out: [], priority: [one-offs]}
         '401':
           $ref: '#/components/responses/Unauthorised'
         '502':
@@ -4186,7 +4224,7 @@ components:
         result: {type: string, enum: [none, current, unreachable, rejected, no-key, no-clock, disk, install-failed], description: The result of the last check or install.}
         waiting: {type: string, enum: [none, clock, tvheadend, recording, due, in-use], description: What an install or restore waits for. `recording` while something records.}
         install_requested: {type: boolean}
-        current: {type: string, description: The running version., example: 1.0.15-mighty}
+        current: {type: string, description: The running version., example: 1.0.16-mighty}
         available: {type: string, description: The version that is ready or downloading. Empty when none.}
         failed: {type: string, description: The version that failed its trial. Empty when none.}
         previous: {type: string, description: The version that a restore returns to. Empty when there is none.}
@@ -4475,8 +4513,9 @@ components:
         away_from_home: {type: boolean, readOnly: true}
         dlna_sharing: {type: boolean, readOnly: true}
         app_login: {type: boolean, readOnly: true, description: The login for other apps is on. Change it with `/api/v1/tvheadend-login`.}
-        resolution: {type: string, enum: [automatic, 1080p, 1080i, 720p], readOnly: true}
-        picture_rate: {type: integer, enum: [50, 60], readOnly: true, description: The picture rate in hertz.}
+        resolution: {type: string, enum: [automatic, 1080p, 1080i, 720p, unchosen], readOnly: true, description: 'The choice in Settings. It is `unchosen` while the box keeps the picture that Fetch left.'}
+        resolution_now: {type: string, enum: [1080p, 1080i, 720p, 4k, other], readOnly: true, description: The picture that the box sends to the TV.}
+        picture_rate: {type: integer, enum: [24, 25, 30, 50, 60], readOnly: true, description: The picture rate in hertz.}
         intro_hold_ms: {type: integer, readOnly: true}
         recordings_sort: {type: integer, readOnly: true}
         games_sort: {type: integer, readOnly: true}
@@ -4498,7 +4537,7 @@ components:
         developer_access: false
         agent_access: false
         agent_delete: false
-        read_only: [developer_access, agent_access, agent_delete, away_from_home, dlna_sharing, app_login, resolution, picture_rate, intro_hold_ms, recordings_sort, games_sort, favourites_ordered]
+        read_only: [developer_access, agent_access, agent_delete, away_from_home, dlna_sharing, app_login, resolution, resolution_now, picture_rate, intro_hold_ms, recordings_sort, games_sort, favourites_ordered]
     SettingsLock:
       type: object
       required: [on, wait_seconds, unlocked]

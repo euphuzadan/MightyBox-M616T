@@ -32,6 +32,7 @@ core_key() {
     cat freetvbox-games/cores/build-arm.sh
     git -C third-party/$(core_folder $1) rev-parse HEAD
     git -C third-party/$(core_folder $1) submodule status --recursive
+    git -C third-party/$(core_folder $1) diff --binary --ignore-submodules HEAD
     case $1 in
       sameboy) cat third-party/sameboy-boot/dmg_boot.bin third-party/sameboy-boot/cgb_boot.bin ;;
       gearsystem) cat freetvbox-games/cores/silent-fm/* ;;

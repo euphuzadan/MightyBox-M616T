@@ -14,7 +14,7 @@ export const nameComputerCommand = ({dataDir = DATA_DIR, name = computerName()} 
   : `rm -f ${dataDir}/${INSTALLED_FROM}`
 
 export const readInstallerComputer = async ({shell}) => {
-  const {output} = await shell.run(`head -c 64 ${DATA_DIR}/${INSTALLED_FROM} 2>/dev/null; true`)
+  const {output} = await shell.run(`head -n 1 ${DATA_DIR}/${INSTALLED_FROM} 2>/dev/null; true`)
   const [name] = output.split('\n')
   return computerName(name) || null
 }

@@ -9,7 +9,7 @@ import {DANGER, REMOTE_QUESTION, REMOTES, SERVICE_SCREEN, STAYS_BLACK, TRY_AGAIN
 export const PLUG_IN_STEPS = [
   'Run a network cable from the port labelled INTERNET on the box to a LAN port on your router. ' +
     'Wi-Fi doesn\'t work in Service Mode.',
-  'Check that the TV aerial cable is in the box.',
+  'If you have a TV aerial, check that its cable is in the RF IN socket on the back of the box.',
   'Turn on the TV and choose the input for the box.',
 ]
 

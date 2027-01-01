@@ -1,4 +1,4 @@
-import {CONNECTING, findQuestion, LOOKING, reachFailure, secondAddressQuestion,
+import {CONNECTING, DARK_TV, findQuestion, LOOKING, reachFailure, secondAddressQuestion,
   SEVERAL_BOXES}
   from '../../../installer/src/reach-words.js'
 import {answersFor} from '../../../installer/src/source-choice.js'
@@ -12,7 +12,7 @@ import {NO_SIGNAL, noSignalPage} from '../../../installer/src/no-signal-words.js
 import {NO_CHANNELS_YET, SCAN_THEN_NEXT, withoutTvLines} from '../../../installer/src/scan-words.js'
 import {REMOVE_QUESTION, removePrompt, removedAdvice, REMOVED_MESSAGE, sshStopPage}
   from '../../../installer/src/ssh-words.js'
-import {guiAdvice, nameButton} from '../advice.js'
+import {guiAdvice, nameButton, nameTryAgain} from '../advice.js'
 import {clearProblem, otherFetchLine} from '../../../installer/src/clear-fetch-words.js'
 import {ERASE_PHASES} from '../../../installer/src/phases.js'
 import {PROBLEMS, dataLine, driveName, eraseAdvice, eraseWarning, eraseWordFor, isDoubtful}
@@ -84,6 +84,11 @@ const confirmScreen = {
 const olderBoxScreen = {screen: 'older-box', steps: installSteps, step: 2, version,
   box: {...serviceModeBox, mac: '02:00:00:00:00:40', isOlder: true}}
 
+const olderBoxFiles = {...olderBoxScreen,
+  box: {...olderBoxScreen.box, hasFiles: true}}
+
+const olderBoxPhoenix = {...olderBoxScreen, box: {...olderBoxScreen.box, isPhoenix: true}}
+
 const olderBoxStopped = {...olderBoxScreen, notice: {kind: 'error',
   title: 'The installer couldn\'t confirm that the box will start the Fetch software.',
   text: 'Switch the box off and on at the wall. If the TV then shows the Service Mode screen, click Back and search again.'}}
@@ -91,6 +96,11 @@ const olderBoxStopped = {...olderBoxScreen, notice: {kind: 'error',
 const olderBoxChanged = {...olderBoxScreen, notice: {kind: 'error', mustStayOn: true, hasLog: true,
   title: 'The installer couldn\'t confirm that the box will start the Fetch software.',
   text: 'Leave the box on. Don\'t switch it off at the wall. To get help, click “Copy the details for a bug report” and add them to a bug report.'}}
+
+const olderBoxHadSetting = {...olderBoxScreen, box: {...olderBoxScreen.box, hadSetting: true}}
+
+const olderBoxStick = {...olderBoxPhoenix, notice: {kind: 'error', title: 'The PhoenixDVR USB stick is in the box.',
+  text: 'Nothing was changed. Take the stick out of the box, switch the box off and on at the wall, then try again.'}}
 
 const emptyDrive = {...confirmScreen, steps: DRIVE_STEPS, step: 4, source: 'fresh',
   facts: {...confirmScreen.facts, freeGb: 931, oldRecordings: 0}, sources: noSources,
@@ -157,13 +167,14 @@ const cardInWay = {name: 'Ethernet', address: '10.0.0.5', netmask: '255.255.255.
 const reachFailed = (reason, kind = 'error', details = {}) => {
   const {message, advice} = describeFailure(
     reachFailure({...details, reason, host: serviceModeAddress}))
-  return {...findScreen, addressNotice: {kind, title: message, text: advice, hasLog: kind === 'error'}}
+  return {...findScreen, addressNotice: {kind, title: message,
+    text: nameTryAgain({text: advice, label: 'Connect'}), hasLog: kind === 'error'}}
 }
 
 const hiddenFailed = (reason, kind = 'error', details = {}) => {
   const {message, advice} = describeFailure(reachFailure({...details, reason, isHidden: true}))
   return {...findScreen, address: '', isNearby: true, hiddenNotice: {kind, title: message, hasLog: kind === 'error',
-    text: advice.replace('Click Connect', 'Click Find it for me')}}
+    text: nameTryAgain({text: advice, label: DARK_TV.button})}}
 }
 
 const sameBox = {...installedBox, version, action: 'repair'}
@@ -233,8 +244,15 @@ export const fixtures = {
   'no-signal': askedWithoutSignal({waitsForImport: true}),
   'no-signal-trial': askedWithoutSignal({isTrial: true, waitsForImport: true}),
   'no-signal-repair': {...askedWithoutSignal({channels: 34}), action: 'repair'},
+  'progress-without-tv': {...installRun, skipsTv: true, phases: phasesAt({done: 3, current: 3, status: 'running',
+    detail: 'Downloading the recorder'}), live: {secondsInPhase: 135, quietSeconds: 41}},
   'no-signal-steps': {...installRun, showSteps: true, phases: phasesAt({done: 7, current: 7, status: 'running'})
     .map((phase, index) => [5, 6].includes(index) ? {...phase, status: 'skipped'} : phase)},
+  'progress-without-tv-steps': {...installRun, skipsTv: true, showSteps: true,
+    phases: phasesAt({done: 3, current: 3, status: 'running', detail: 'Downloading the recorder'})},
+  'progress-stopped-steps': {...installRun, running: false, failed: true, showSteps: true,
+    phases: phasesAt({done: 7, current: 7, status: 'failed', ...failureOf(new Error('The box is not back.'), notBackWords)})},
+  'done-without-tv-file': doneWithoutTv({waitsForImport: true, recordingsWait: true, fileWaits: true}),
   'done-without-tv': doneWithoutTv({waitsForImport: true}),
   'done-without-tv-trial': doneWithoutTv({needsTvTest: true}),
   start: {screen: 'start', steps: installSteps, step: 1, version},
@@ -253,6 +271,14 @@ export const fixtures = {
   'find-another-device': {
     screen: 'find-the-box', steps: installSteps, step: 2, version, searching: false,
     boxes: [serviceModeBox, otherDevice], chosen: otherDevice.host
+  },
+  'find-no-reply': {
+    screen: 'find-the-box', steps: installSteps, step: 2, version, searching: false,
+    boxes: [{...serviceModeBox, isHung: true}], chosen: serviceModeBox.host
+  },
+  'find-no-reply-again': {
+    screen: 'find-the-box', steps: installSteps, step: 2, version, searching: false,
+    boxes: [{...serviceModeBox, isHung: true, hasTriedAgain: true}], chosen: serviceModeBox.host
   },
   'find-only-another-device': {...findScreen, address: '', platform: 'darwin', boxes: [otherDevice]},
   'find-unfinished': {
@@ -326,17 +352,48 @@ export const fixtures = {
   'confirm-first': {...confirmScreen, source: 'fetch', sources: {...noSources, fetch: fetchSource}},
   'confirm-first-file': {...confirmScreen, source: 'file',
     sources: {...noSources, fetch: fetchSource, file: newerFile}},
+  'confirm-without-tv': {...confirmScreen, source: 'fetch', withoutTv: true, sources: {...noSources, fetch: fetchSource}},
+  'confirm-without-tv-trial': {...confirmScreen, source: 'fetch', withoutTv: true,
+    sources: {...noSources, fetch: fetchSource},
+    facts: {...confirmScreen.facts, trial: true, tested: false, factoryVersion: '1.0.1790'}},
+  'confirm-way-back-failed': {...confirmScreen, source: 'fetch', sources: {...noSources, fetch: fetchSource},
+    notice: olderBoxStopped.notice},
+  'confirm-way-back-failed-kept': {...confirmScreen, withoutTv: true, notice: olderBoxStopped.notice},
+  'confirm-way-back-changed': {...confirmScreen, notice: olderBoxChanged.notice},
+  'confirm-bad-file': {...confirmScreen, notice: {kind: 'error', isAboutFile: true,
+    title: 'That file is not a Freetvbox backup.', text: 'Choose a file whose name starts with freetvbox-backup.'}},
+  'confirm-without-tv-nothing': {...confirmScreen, source: 'fresh', withoutTv: true, sources: noSources},
+  'confirm-without-tv-file': {...confirmScreen, source: 'file', withoutTv: true,
+    sources: {...noSources, fetch: fetchSource, file: newerFile}},
+  'confirm-without-tv-installs': {...confirmScreen, withoutTv: true, sources: twoInstalls},
+  'confirm-trial': {...confirmScreen, source: 'fetch', sources: {...noSources, fetch: fetchSource},
+    facts: {...confirmScreen.facts, trial: true, tested: false, factoryVersion: '1.0.1790'}},
+  'confirm-has-channels': {...confirmScreen, source: 'fresh',
+    sources: {...noSources, isInstalled: true, hasChannels: true, fetch: fetchSource}},
   'confirm-unread': {...confirmScreen, source: 'fresh', sources: {...noSources, isUnread: true}},
+  'confirm-fetch-unread-without-tv': {...confirmScreen, source: 'fresh', withoutTv: true,
+    sources: {...noSources, isFetchUnread: true}},
+  'confirm-fetch-part-unread': {...confirmScreen, source: 'fetch',
+    sources: {...noSources, fetch: fetchSource, isFetchUnread: true}},
+  'confirm-part-unread': {...confirmScreen, sources: {...allSources, isUnread: true}},
+  'confirm-part-unread-without-tv': {...confirmScreen, withoutTv: true, sources: {...allSources, isUnread: true}},
+  'confirm-fetch-unread': {...confirmScreen, source: 'fresh', sources: {...noSources, isFetchUnread: true}},
   'confirm-phoenix': {...confirmScreen, facts: {...confirmScreen.facts,
     phoenixNotice: 'PhoenixDVR files are on the hard drive. The install leaves them there. ' +
       'Keep the PhoenixDVR USB stick out of the box.'}},
   'confirm-no-return': {...confirmScreen, facts: {...confirmScreen.facts, canGoBack: false}},
   'confirm-going-back': {...confirmScreen, goingBack: true},
   'older-box': olderBoxScreen,
+  'older-box-files': olderBoxFiles,
+  'older-box-phoenix': olderBoxPhoenix,
+  'older-box-phoenix-files': {...olderBoxPhoenix, box: {...olderBoxPhoenix.box, hasFiles: true}},
   'older-box-going-back': {...olderBoxScreen, goingBack: true},
   'older-box-failed': olderBoxStopped,
   'older-box-changed': olderBoxChanged,
+  'older-box-stick': olderBoxStick,
+  'older-box-had-setting': olderBoxHadSetting,
   'older-box-back': {...olderBoxScreen, screen: 'back-to-fetch'},
+  'back-to-fetch-files-stay': {...olderBoxScreen, screen: 'back-to-fetch', filesStay: true},
   'back-to-fetch': {screen: 'back-to-fetch', steps: installSteps, step: 3, version},
   'drive-reading': {screen: 'find-the-box', steps: installSteps, step: 2, version, checking: true,
     boxes: [serviceModeBox], chosen: serviceModeBox.host,
@@ -436,6 +493,8 @@ export const fixtures = {
     box: {...installedBox, version, unfinished: {action: 'install', answers: {}}}},
   'unfinished-install-service-mode': {screen: 'unfinished-install', steps: installSteps, step: 3,
     version, box: {...serviceModeBox, unfinished: {action: 'install', answers: {}}}},
+  'unfinished-install-without-tv': {screen: 'unfinished-install', steps: installSteps, step: 3,
+    version, box: {...serviceModeBox, unfinished: {action: 'install', answers: {}, withoutTv: true}}},
   'find-unfinished-install': {screen: 'find-the-box', steps: installSteps, step: 2, version,
     boxes: [{...serviceModeBox, unfinished: {action: 'install', answers: {}}}, installedBox],
     chosen: serviceModeBox.host},
@@ -497,6 +556,11 @@ export const fixtures = {
   'installed-nothing-left': {
     screen: 'installed', steps: installedSteps, step: 2, version, box: sameBox, chosen: 'keep',
     boxFacts: {...boxFacts, sources: {...noSources, isLater: true, isInstalled: true}, summary: null}
+  },
+  'installed-fetch-unread': {
+    screen: 'installed', steps: installedSteps, step: 2, version, box: sameBox, chosen: 'keep',
+    boxFacts: {...boxFacts, sources: {...noSources, isLater: true, isInstalled: true, isFetchUnread: true},
+      summary: null}
   },
   'installed-new-computer': {
     screen: 'installed', steps: installedSteps, step: 2, version, box: sameBox, chosen: 'bring-in',

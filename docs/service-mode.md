@@ -5,7 +5,7 @@ description: Put a Fetch Mighty into Service Mode with the remote, find its addr
 
 # Service Mode
 
-> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 Before you can [install Freetvbox](/install), you have to put your Fetch Mighty into Service Mode, its built-in factory test mode. You do that by pressing nine keys on the Fetch remote within 14 seconds, so read the whole sequence before you switch the box on. If your remote has a 123 button instead of number keys, read [the steps for it](#remotes-with-a-123-button) too.
 

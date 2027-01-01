@@ -1,12 +1,13 @@
 import {withAdvice} from '../../installer/src/ui.js'
 import {NO_SOURCES, laterSources, laterSummary} from '../../installer/src/install-choices.js'
-import {olderBoxAdvice, requireInstallable} from '../../installer/src/install.js'
-import {NO_MEMORY_SETTING} from '../../installer/src/memconfig.js'
+import {olderBoxAdvice, phoenixStopAdvice, requireInstallable} from '../../installer/src/install.js'
+import {NO_MEMORY_SETTING, SETTING_NOT_USED} from '../../installer/src/memconfig.js'
 import {findHiddenBoxes} from '../../installer/src/find-hidden-box.js'
 import {reachBox} from '../../installer/src/reach.js'
-import {settingsChanged} from '../../installer/src/fetch-return.js'
+import {STOPPED_PART_WAY, settingsChanged} from '../../installer/src/fetch-return.js'
+import {phaseToShow} from '../../installer/src/uninstall-state.js'
 import {reachFailure} from '../../installer/src/reach-words.js'
-import {NOT_CONFIRMED, STOPPED_PART_WAY, notConfirmed} from '../../installer/src/back-to-fetch.js'
+import {NOT_CONFIRMED, notConfirmed} from '../../installer/src/back-to-fetch.js'
 import {finishQuestion} from '../../installer/src/uninstall.js'
 import {CODE_AGAIN_QUESTION, CODE_QUESTION, NO_CODE}
   from '../../installer/src/computer-pairing.js'
@@ -21,7 +22,9 @@ import {requireStickOut} from '../../installer/src/phoenix-dvr.js'
 import {clearFetchOnBox, setUpDriveInBox} from '../../installer/src/manage.js'
 import {noSignal, searchUntilAnswered} from '../../installer/src/no-signal.js'
 import {noSignalPage} from '../../installer/src/no-signal-words.js'
-import {BRING_IN_PHASE, RECORDING_PHASE} from '../../installer/src/phases.js'
+import {BRING_IN_PHASE, RECORDING_PHASE, SCAN_PHASE} from '../../installer/src/phases.js'
+import {waitingImport} from '../../installer/src/waiting-import.js'
+import {TelnetError} from '../../installer/src/telnet.js'
 import {fakeBoxShell} from './fake-box-shell.js'
 
 const SERVICE_MODE_BOX = {host: '192.0.2.40', kind: 'service-mode',
@@ -29,7 +32,8 @@ const SERVICE_MODE_BOX = {host: '192.0.2.40', kind: 'service-mode',
 const INSTALLED_BOX = {host: '192.0.2.52', kind: 'installed', mac: '02:00:00:00:00:52',
   version: '0.104.0', tuners: 4, addresses: [{host: '192.0.2.52', network: 'Wi-Fi'}]}
 const FAKE_MAC = '02:00:00:00:00:40'
-const OTHER_MACS = {'192.0.2.45': '02:00:00:00:00:45'}
+const EMPTY_DRIVE_HOST = '192.0.2.46'
+const OTHER_MACS = {'192.0.2.45': '02:00:00:00:00:45', [EMPTY_DRIVE_HOST]: '02:00:00:00:00:46'}
 const MOVED_BOX = {host: '192.0.2.41', kind: 'service-mode',
   addresses: [{host: '192.0.2.41', network: 'Ethernet'}]}
 
@@ -151,10 +155,15 @@ export const createFakeCore = ({env = process.env} = {}) => {
     {action: env.FREETVBOX_FAKE_UNFINISHED, answers: {source: 'fresh', 'import-recordings': true},
       backupFile: null}]] : [])
   if (env.FREETVBOX_FAKE_STOPPED_SERVICE === '1') {
-    notes.set(FAKE_MAC, {action: 'install', backupFile: null, answers: {source: 'fresh',
-      ...(env.FREETVBOX_FAKE_SAID_NO === '1' && {'import-recordings': false})}})
+    notes.set(FAKE_MAC, {action: 'install', backupFile: null,
+      withoutTv: env.FREETVBOX_FAKE_CHOSE_WITHOUT_TV === '1', answers: {source: 'fresh',
+      ...(env.FREETVBOX_FAKE_SAID_NO === '1' && {'import-recordings': false})},
+      ...(env.FREETVBOX_FAKE_SETTINGS_CAME === '1' && {settingsCame: true})})
   }
-  const searches = {count: 0}
+  const searches = {count: 0, checks: 0, ofAnyKind: 0}
+  const hungChecks = (env.FREETVBOX_FAKE_HUNG_CHECKS ?? '').split(',').filter(Boolean).map(Number)
+  const neverStarts = env.FREETVBOX_FAKE_OLDER === 'files'
+  const box = {uninstall: env.FREETVBOX_FAKE_UNINSTALL ?? null}
   const fetchFailures = Array(Number(env.FREETVBOX_FAKE_FETCH_FAIL ?? 0)).fill('RUNLEVEL')
   const reportStops = (env.FREETVBOX_FAKE_REPORT ?? '').split(',').filter(Boolean)
   const pause = () => new Promise((resolve) => setTimeout(resolve, stepMs))
@@ -180,21 +189,28 @@ export const createFakeCore = ({env = process.env} = {}) => {
       await pause()
       if (env.FREETVBOX_FAKE_EMPTY === '1') return []
       searches.count += 1
+      if (neverStarts) return [SERVICE_MODE_BOX]
       const isMoved = env.FREETVBOX_FAKE_MOVED === '1' && searches.count > 1
       return isMoved ? [INSTALLED_BOX, MOVED_BOX] : [SERVICE_MODE_BOX, INSTALLED_BOX]
     },
-    labelBoxes: async ({boxes}) => boxes.map((found) => (env.FREETVBOX_FAKE_UNINSTALL &&
-      found.kind === 'service-mode'
-      ? {...found, kind: 'unfinished', uninstall: env.FREETVBOX_FAKE_UNINSTALL, level: 'b'}
-      : found)),
+    labelBoxes: async ({boxes}) => boxes.map((found) => (box.uninstall && found.kind === 'service-mode'
+      ? {...found, kind: 'unfinished', level: neverStarts ? 'a' : 'b',
+        uninstall: phaseToShow({phase: box.uninstall, neverStarts})}
+      : env.FREETVBOX_FAKE_HUNG === '1' && found.kind === 'service-mode' ? {...found, isHung: true}
+        : env.FREETVBOX_FAKE_SETTINGS_CAME === '1' && found.kind === 'service-mode' ? {...found, mac: FAKE_MAC} : found)),
     unfinishedInstall: async (mac) => notes.get(mac) ?? null,
     noteUnfinishedInstall: async ({mac, ...note}) => { if (mac) notes.set(mac, note) },
     forgetUnfinishedInstall: async (mac) => { notes.delete(mac) },
     goBackToFetch: async () => {
       await new Promise((resolve) => setTimeout(resolve, Number(env.FREETVBOX_FAKE_FETCH_MS ?? stepMs)))
       if (env.FREETVBOX_FAKE_FETCH_CHANGED === '1') throw notConfirmed(settingsChanged())
+      if (env.FREETVBOX_FAKE_FETCH_CUT === '1') {
+        box.uninstall = 'waiting'
+        throw notConfirmed(new Error('The box closed the session.'))
+      }
       const name = fetchFailures.pop()
       if (name) throw withAdvice(Object.assign(new Error(NOT_CONFIRMED), {boxDetails: [`${name} is wrong`]}), STOPPED_PART_WAY)
+      return {isRestarting: true, ...(env.FREETVBOX_FAKE_FILES_STAY === '1' && {filesStay: true})}
     },
     newestRelease: async () => env.FREETVBOX_FAKE_NEWEST ?? null,
     probeHost: async ({host}) => {
@@ -216,11 +232,31 @@ export const createFakeCore = ({env = process.env} = {}) => {
         throw withAdvice(new Error('This is not a Fetch Mighty (model M616T).'),
           'Freetvbox supports the Fetch Mighty (M616T) only. Nothing was changed.')
       }
+      searches.ofAnyKind += 1
+      if (hungChecks.includes(searches.ofAnyKind)) {
+        throw new TelnetError('Timed out after 15 s waiting for the login prompt.', 'timeout')
+      }
+      const isAfterFirstCheck = env.FREETVBOX_FAKE_UNREADY === '1' && (searches.checks += 1) > 1
+      if (isAfterFirstCheck && searches.count < 2) {
+        throw withAdvice(new Error('Freetvbox can\'t go on this box until it restarts (MEMCONFIG boot setting).'),
+          'Nothing was changed. Switch the box off and on at the wall. Wait until the TV shows Service ' +
+          'Mode, then run install again.')
+      }
+      if (env.FREETVBOX_FAKE_OLDER === 'files') {
+        const olderBox = {mac: FAKE_MAC, hasFiles: true}
+        throw withAdvice(Object.assign(new Error(SETTING_NOT_USED), {code: 'memory-setting',
+          olderBox, boxDetails: []}), olderBoxAdvice({host, ...olderBox}))
+      }
+      if (env.FREETVBOX_FAKE_OLDER === 'phoenix') {
+        throw withAdvice(Object.assign(new Error('This box started without its memory setting (MEMCONFIG), and ' +
+          'it has a PhoenixDVR start-up setting.'), {code: 'memory-setting',
+          olderBox: {mac: FAKE_MAC, isPhoenix: true}, boxDetails: []}), phoenixStopAdvice({host, canReturn: true}))
+      }
       if (env.FREETVBOX_FAKE_OLDER === '1') {
         throw withAdvice(Object.assign(new Error(NO_MEMORY_SETTING), {code: 'memory-setting',
           olderBox: {mac: FAKE_MAC}, boxDetails: []}), olderBoxAdvice({host}))
       }
-      const drive = drives.at(0)
+      const drive = host === EMPTY_DRIVE_HOST ? 'empty' : drives.at(0)
       if (drive) onReadingDrive?.()
       if (drive === 'keep') throw problemOf({code: 'keep-drive', detail: ''})
       const isInstalled = host === INSTALLED_BOX.host
@@ -228,7 +264,7 @@ export const createFakeCore = ({env = process.env} = {}) => {
         storage: drive ? {ok: false, drive: FAKE_DRIVES[drive]} : {freeGb: 812.4, sizeGb: 931.5, oldRecordings: 35},
         phoenix: PHOENIX_SIGNS[env.FREETVBOX_FAKE_PHOENIX] ?? null,
         canGoBackToFetch: !isInstalled && env.FREETVBOX_FAKE_NO_RETURN !== '1',
-        assessment: {decision: {verdict: 'install'}}}
+        assessment: {decision: {verdict: env.FREETVBOX_FAKE_TRIAL === '1' ? 'install-trial' : 'install'}}}
     },
     requireInstallable,
     requireStickOut,
@@ -245,9 +281,11 @@ export const createFakeCore = ({env = process.env} = {}) => {
     },
     readInstallSources: async () => (env.FREETVBOX_FAKE_KEPT === 'unread' ? NO_SOURCES
       : {lastInstall: LAST_INSTALLS[env.FREETVBOX_FAKE_KEPT] ?? null, fetch: FETCH_SOURCE,
-        file: null, isUnread: false}),
+        file: null, isUnread: false, hasChannels: env.FREETVBOX_FAKE_CHANNELS === '1'}),
     install: async ({host, ui, options}) => {
-      if (env.FREETVBOX_FAKE_NO_SIGNAL === '1') return installWithoutSignal({ui, host, runSteps})
+      if (options.chosen?.withoutTv || env.FREETVBOX_FAKE_NO_SIGNAL === '1') {
+        return installWithoutSignal({ui, host, runSteps, options, isTrial: env.FREETVBOX_FAKE_TRIAL === '1'})
+      }
       await runSteps({ui, host, steps: INSTALL_STEPS.slice(0, 23)})
       const across = await pretendAcross({ui, chosen: options.chosen})
       await runSteps({ui, host, steps: INSTALL_STEPS.slice(23)})
@@ -294,7 +332,8 @@ export const createFakeCore = ({env = process.env} = {}) => {
       if (env.FREETVBOX_FAKE_NEW_COMPUTER === '1') await askForCode({ui})
       const sets = env.FREETVBOX_FAKE_KEPT === '1' && !deleted.length ? [LAST_INSTALL_SET] : []
       const sources = laterSources({sets,
-        plan: env.FREETVBOX_FAKE_NOTHING_LEFT === '1' ? {source: 'none'} : LEFT_PLAN})
+        plan: env.FREETVBOX_FAKE_FETCH_UNREAD === '1' ? {source: 'none', isUnread: true}
+          : env.FREETVBOX_FAKE_NOTHING_LEFT === '1' ? {source: 'none'} : LEFT_PLAN})
       return {signedIn: true, recordings: 14, kept: {recordings: sets.length * 12}, sources,
         fetchFiles: old.fetchFiles,
         summary: hasSourceToOffer(sources) ? laterSummary(sources) : null,
@@ -329,20 +368,26 @@ export const createFakeCore = ({env = process.env} = {}) => {
   }
 }
 
-const installWithoutSignal = async ({ui, host, runSteps}) => {
+const installWithoutSignal = async ({ui, host, runSteps, options, isTrial}) => {
   const search = INSTALL_STEPS.findIndex((step) => step.startsWith('Find TV channels'))
   await runSteps({ui, host, steps: INSTALL_STEPS.slice(0, search)})
-  const found = await searchUntilAnswered({ui, page: () => noSignalPage({channels: 0, waitsForImport: true}),
+  const found = await searchUntilAnswered({ui, withoutTv: options.chosen?.withoutTv, page: () => noSignalPage({channels: 0, isTrial, waitsForImport: true}),
     search: async () => {
       await runSteps({ui, host, steps: [INSTALL_STEPS[search]]})
       throw noSignal()
     },
-    prepare: async () => ({}), resume: async () => {}})
+    prepare: async ({isSkipped = false} = {}) => {
+      if (!isSkipped) return {}
+      ui.skipPhase(SCAN_PHASE)
+      await runSteps({ui, host, steps: ['Finish the TVHeadend set-up without TV channels']})
+    },
+    resume: async () => {}})
   ui.skipPhase(RECORDING_PHASE)
   ui.skipPhase(BRING_IN_PHASE)
   await runSteps({ui, host, steps: INSTALL_STEPS.slice(-4)})
   return {address: host, wifiAddress: '192.0.2.41', mac: FAKE_MAC, across: found, isWithoutTv: true,
-    waitsForImport: true, remoteLearnt: true, welcomeWaits: true, summary: {channels: 0, weakGroups: []}}
+    ...waitingImport(options.chosen),
+    needsTvTest: isTrial, remoteLearnt: true, welcomeWaits: true, summary: {channels: 0, weakGroups: []}}
 }
 
 export const FAKE_REPORT = {host: INSTALLED_BOX.host, collected: '2026-12-29T01:15:00.000Z',

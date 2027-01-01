@@ -15,13 +15,13 @@ docker run --rm -v "$PWD":/v "$tools" sh /v/freetvbox-media/tests/make-clips.sh 
 docker run --rm -v "$PWD":/v freetvbox-re sh -c 'cd /v/freetvboxd &&
   arm-linux-gnueabihf-gcc -static -std=gnu11 -Wall -Wextra -Werror -O2 -I. -I/v/ui \
     -o /v/build/media/session-test /v/freetvbox-media/tests/session_test.c media_session.c player_connection.c \
-    media_facts.c media_choice.c ts_tracks.c media_picture.c picture.c media_helper.c media_files.c games_runner.c sha256.c child_limits.c \
+    media_facts.c media_choice.c ts_tracks.c media_picture.c picture.c media_helper.c media_files.c folder_reader.c games_runner.c sha256.c child_limits.c \
     child_output.c apart.c monotonic.c disk_flush.c cjson/cJSON.c -lpthread
   arm-linux-gnueabihf-gcc -static -std=gnu11 -Wall -Wextra -Werror -O2 -I. \
     -o /v/build/media/disk-flush-test tests/disk_flush_test.c monotonic.c -lpthread
   arm-linux-gnueabihf-gcc -static -std=gnu11 -Wall -Wextra -Werror -O2 -I. \
     -o /v/build/media/stick-test /v/freetvbox-media/tests/stick_test.c game_sticks.c game_files.c \
-    game_times.c usb_mounts.c media_files.c mount_watch.c apart.c monotonic.c -lpthread'
+    game_times.c usb_mounts.c media_files.c folder_reader.c mount_watch.c apart.c monotonic.c -lpthread'
 cc -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
   -Ifreetvbox-media -I"build/media/$(echo "$platform" | tr / -)/include" -o build/media/parsers-test \
   freetvbox-media/tests/parsers_test.c freetvbox-media/home_servers.c freetvbox-media/fetch_client.c \

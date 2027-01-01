@@ -25,9 +25,7 @@
 #define PANEL_HEIGHT RECORDINGS_PANEL_HEIGHT
 #define HEADING_Y ui_px(14)
 #define FOOTER_Y RECORDINGS_FOOTER_Y
-#define SHEET_WIDTH ui_px(560)
-#define SHEET_CENTRE_X (CONTENT_X + CONTENT_WIDTH / 2)
-#define SHEET_CENTRE_Y (CONTENT_Y - RECORDINGS_RAISE + PANEL_HEIGHT / 2)
+#define SHEET_WIDTH MENU_DIALOG_WIDTH
 #define SHEET_ROW_HEIGHT ui_px(52)
 #define SHEET_ROWS 5
 #define DOT_SIZE ui_px(10)
@@ -561,8 +559,7 @@ static void build_sheet(void) {
   lv_obj_set_style_bg_color(sheet.card, lv_color_hex(COLOUR_SURFACE_2), 0);
   lv_obj_set_flex_flow(sheet.card, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(sheet.card, ui_px(6), 0);
-  lv_obj_align(sheet.card, LV_ALIGN_CENTER, SHEET_CENTRE_X - SCREEN_WIDTH / 2,
-    SHEET_CENTRE_Y - SCREEN_HEIGHT / 2);
+  lv_obj_center(sheet.card);
   sheet.title = ui_text(sheet.card, ui_fonts.section, COLOUR_TEXT_1, "");
   single_line(sheet.title, ui_fonts.section, SHEET_WIDTH - ui_px(48));
   sheet.detail = ui_text(sheet.card, ui_fonts.meta, COLOUR_TEXT_2, "");
@@ -1012,6 +1009,10 @@ static void open_sheet(enum sheet_kind kind, const char *uuid, const enum choice
   sheet_count = count > SHEET_ROWS ? SHEET_ROWS : count;
   memcpy(sheet_choices, choices, sizeof choices[0] * (size_t)sheet_count);
   sheet_selected = 0;
+}
+
+void ui_scheduled_close_sheet(void) {
+  close_sheet();
 }
 
 static void close_sheet(void) {

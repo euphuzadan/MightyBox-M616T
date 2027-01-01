@@ -21,7 +21,7 @@ let telnetd
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const newFolder = () => fs.mkdtempSync('/var/tmp/copy-')
-const running = () => execFileSync(BUSYBOX, ['ps', '-o', 'pid,args'], {encoding: 'utf8'}).split('\n')
+const running = () => execFileSync('/host-tools/busybox', ['ps', '-o', 'pid,args'], {encoding: 'utf8'}).split('\n')
   .filter((line) => / [^ ]*(qemu[^ ]* )?[^ ]*\/copy-receiver/.test(line) && !line.includes('node '))
 const allGone = async (seconds = 3) => {
   for (let at = 0; at < seconds * 20 && running().length; at++) await sleep(50)
@@ -284,7 +284,7 @@ test('the command that ends a receiver also removes its part', async () => {
   const {child, ended} = direct({folder})
   child.stdin.write(escapeBytes(Buffer.from(`644 100 ${'0'.repeat(64)} ${folder}/file\nabc`)))
   await sleep(500)
-  execFileSync(BUSYBOX, ['sh', '-c', endReceiverCommand({pid: child.pid,
+  execFileSync('/box/sh', ['-c', endReceiverCommand({pid: child.pid,
     path: `${folder}/copy-receiver`, files: [{path: `${folder}/file`}]})])
   await ended
   await sleep(200)

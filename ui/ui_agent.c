@@ -162,7 +162,11 @@ static int covered_by_unknown(enum ui_agent_screen screen) {
   if (!rule->picture && !rule->keys && !rule->message && !rule->play) return 0;
   if (shows_flag(lv_screen_active(), UI_KEYBOARD_FLAG)) return 1;
   if (rule->has_sheet) return 0;
-  return shows_child(lv_layer_top()) || shows_flag(lv_screen_active(), UI_MODAL_FLAG);
+  return shows_child(lv_layer_top()) || ui_modal_showing();
+}
+
+int ui_modal_showing(void) {
+  return shows_flag(lv_screen_active(), UI_MODAL_FLAG);
 }
 
 static int shows_child(lv_obj_t *layer) {

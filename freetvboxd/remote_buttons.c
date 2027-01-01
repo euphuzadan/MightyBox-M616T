@@ -12,7 +12,8 @@
 #define NO_CODE 0
 #define UNNAMED_CODE 0xffff
 #define LARGEST_VENDOR_CODE 0xffff
-#define HELD_GAP_MS 800
+#define UNMARKED_GAP_MS 240
+#define LEARNT_GAP_MS 800
 
 static const struct ui_button_choice first_choices[UI_BUTTON_COUNT] = {
   [UI_BUTTON_NETFLIX] = {.place = UI_BUTTON_GUIDE},
@@ -33,6 +34,7 @@ static struct ui_button_choice choices[UI_BUTTON_COUNT];
 static uint32_t extra_codes[UI_EXTRA_BUTTON_LIMIT];
 static enum ui_key held_key;
 static int64_t held_at_ms;
+static int just_learnt;
 
 static void read_line(char *line);
 static int button_of_line(const char *name);
@@ -50,6 +52,7 @@ void remote_buttons_load(const char *path) {
   memcpy(choices, first_choices, sizeof choices);
   memset(extra_codes, NO_CODE, sizeof extra_codes);
   held_key = UI_KEY_NONE;
+  just_learnt = 0;
   FILE *file = fopen(path, "r");
   char line[LINE_SIZE];
   while (file && fgets(line, sizeof line, file)) read_line(line);
@@ -149,12 +152,24 @@ enum ui_key remote_button_extra_key(uint32_t code) {
   return (enum ui_key)(UI_KEY_EXTRA_1 + button - UI_BUTTON_EXTRA);
 }
 
-int remote_button_held(enum ui_key key, int repeated, int64_t at_ms) {
-  if (!is_button_key(key)) return 0;
-  const int held = repeated || (key == held_key && at_ms - held_at_ms < HELD_GAP_MS);
+int remote_button_held(enum ui_key key, const struct remote_signal *signal) {
+  if (!is_button_key(key)) {
+    held_key = key;
+    return 0;
+  }
+  const int unmarked = signal->infrared && from_other_remote(signal->code);
+  const int64_t gap_ms = just_learnt ? LEARNT_GAP_MS : unmarked ? UNMARKED_GAP_MS : 0;
+  const int goes_on = key == held_key && signal->at_ms - held_at_ms < gap_ms;
+  if (!goes_on) just_learnt = 0;
+  held_key = key;
+  held_at_ms = signal->at_ms;
+  return signal->repeated || goes_on;
+}
+
+void remote_button_wait_for_end(enum ui_key key, int64_t at_ms) {
+  just_learnt = 1;
   held_key = key;
   held_at_ms = at_ms;
-  return held;
 }
 
 int remote_button_choice_valid(const struct ui_button_choice *choice) {

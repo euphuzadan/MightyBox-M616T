@@ -17,7 +17,8 @@ const SCREENS = ['start', 'before-you-start', 'before-you-start-ticked',
   'confirm-earlier-install', 'confirm-fetch',
   'confirm-fetch-no-lock', 'confirm-no-file', 'confirm-file', 'confirm-file-older',
   'confirm-fresh', 'confirm-computer', 'confirm-computer-fresh', 'confirm-first',
-  'confirm-first-file', 'confirm-unread', 'confirm-no-return', 'confirm-going-back', 'back-to-fetch', 'older-box', 'older-box-going-back',
+  'confirm-first-file', 'confirm-without-tv', 'confirm-without-tv-trial', 'confirm-without-tv-nothing',
+  'confirm-without-tv-file', 'confirm-without-tv-installs', 'confirm-trial', 'confirm-has-channels', 'confirm-unread', 'confirm-fetch-unread', 'confirm-no-return', 'confirm-going-back', 'back-to-fetch', 'older-box', 'older-box-files', 'older-box-going-back',
   'older-box-failed', 'older-box-changed', 'older-box-back', 'confirm-phoenix', 'phoenix-stick',
   'drive-reading', 'empty-drive', 'empty-drive-big', 'empty-drive-unfinished', 'used-drive',
   'used-drive-typed', 'used-drive-unknown', 'used-drive-fetch', 'used-drive-cut', 'used-drive-big', 'drive-keep',
@@ -26,11 +27,11 @@ const SCREENS = ['start', 'before-you-start', 'before-you-start-ticked',
   'ownership-ticked', 'progress-copy', 'progress-restart', 'progress-recorder', 'progress-slow',
   'progress-running', 'progress-muted', 'progress-steps', 'progress', 'progress-stopped-restart',
   'progress-stopped-import', 'progress-stopped-check', 'progress-stopped-trial',
-  'no-signal', 'no-signal-trial', 'no-signal-repair', 'no-signal-steps', 'done-without-tv', 'done-without-tv-trial',
-  'ssh-stop-blocked', 'ssh-stop-not-running', 'ssh-remove', 'ssh-removing', 'ssh-removed', 'unfinished-install', 'unfinished-install-service-mode',
+  'progress-without-tv', 'no-signal', 'no-signal-trial', 'no-signal-repair', 'no-signal-steps', 'done-without-tv', 'done-without-tv-trial',
+  'ssh-stop-blocked', 'ssh-stop-not-running', 'ssh-remove', 'ssh-removing', 'ssh-removed', 'unfinished-install', 'unfinished-install-service-mode', 'unfinished-install-without-tv',
   'find-unfinished-install', 'pairing-code', 'pairing-code-again', 'done', 'done-first', 'done-setup',
   'done-weak', 'done-update', 'done-repair', 'done-repair-offline', 'done-reinstall', 'done-reinstall-missing', 'installed',
-  'installed-same', 'installed-needs-scan', 'installed-nothing-left', 'installed-new-computer', 'installed-unread',
+  'installed-same', 'installed-needs-scan', 'installed-nothing-left', 'installed-fetch-unread', 'installed-new-computer', 'installed-unread',
   'installed-old-fetch', 'bring-in-old-fetch', 'clear-fetch', 'clear-fetch-typed', 'clear-fetch-progress',
   'clear-fetch-failed', 'clear-fetch-done', 'installed-another-version', 'installed-newer', 'installed-newer-uninstall', 'installed-report',
   'report-reading', 'report-ready', 'report-saved', 'report-not-saved', 'report-short', 'report-open', 'report-no-reply', 'report-other-computer', 'bring-in', 'bring-in-last', 'bring-in-fetch',
@@ -42,7 +43,10 @@ const SCREENS = ['start', 'before-you-start', 'before-you-start-ticked',
   'reach-connecting', 'reach-cancelling', 'reach-stopped', 'find-checking', 'installed-reading', 'reach-cancelled', 'reach-no-reply', 'reach-not-here',
   'reach-no-lease', 'reach-overlaps', 'reach-refused', 'hidden-question', 'hidden-looking',
   'hidden-no-reply', 'hidden-not-here', 'hidden-in-use', 'hidden-vpn', 'hidden-wide', 'hidden-cancelled',
-  'hidden-two-boxes']
+  'hidden-two-boxes',
+  'confirm-way-back-failed', 'confirm-way-back-failed-kept', 'confirm-way-back-changed', 'confirm-bad-file',
+  'progress-without-tv-steps', 'progress-stopped-steps', 'done-without-tv-file',
+  'back-to-fetch-files-stay', 'older-box-phoenix', 'older-box-phoenix-files', 'older-box-stick', 'older-box-had-setting', 'find-no-reply', 'find-no-reply-again']
 
 const PAGES = [
   ...SCREENS.map((screen, index) => ({name: `${index + 1}-${screen}`,
@@ -51,6 +55,7 @@ const PAGES = [
 ]
 
 const DEFAULT_HEIGHT = '820'
+const DOCS_HEIGHT = 1100
 
 const main = async () => {
   const {values} = parseArgs({options: {out: {type: 'string'}, 'docs-out': {type: 'string'},
@@ -73,7 +78,7 @@ const main = async () => {
       await captureDocsWindows({chrome, server, out: values['docs-out']})
     }
   } finally {
-    chrome.close()
+    await chrome.close()
     server.close()
   }
   problems.forEach((problem) => console.log(problem))
@@ -125,7 +130,7 @@ const captureDocsWindows = async ({chrome, server, out}) => {
     const page = await chrome.openPage()
     try {
       await page.send('Emulation.setDeviceMetricsOverride',
-        {width: Number(DEFAULT_WIDTH), height: Number(DEFAULT_HEIGHT), deviceScaleFactor: 2, mobile: false})
+        {width: Number(DEFAULT_WIDTH), height: DOCS_HEIGHT, deviceScaleFactor: 2, mobile: false})
       await page.send('Page.enable')
       const loaded = page.once('Page.loadEventFired')
       await page.send('Page.navigate',
@@ -209,6 +214,8 @@ const inspectPage = async () => {
     const box = element.getBoundingClientRect()
     return box.width > 0 && box.height > 0
   }
+  const isBesideButton = ({element, middle}) => [...element.querySelectorAll('button')].some((button) =>
+    [...button.getClientRects()].some(({top, bottom}) => top < middle && bottom > middle))
   for (const element of [...document.body.querySelectorAll('*')].filter(isShown)) {
     const clips = getComputedStyle(element).overflow !== 'visible'
     const overflows = element.scrollWidth > element.clientWidth + 1 ||
@@ -242,7 +249,7 @@ const inspectPage = async () => {
     const highest = Math.min(...words.map(({middle}) => middle))
     if (lowest - highest < 8) continue
     const lastLine = words.filter(({middle}) => lowest - middle < 8)
-    if (lastLine.length === 1 && /\w/.test(lastLine[0].word)) problems.push(`runt "${lastLine[0].word}" in "${element.textContent.trim().slice(0, 60)}"`)
+    if (lastLine.length === 1 && !isBesideButton({element, middle: lowest}) && /\w/.test(lastLine[0].word)) problems.push(`runt "${lastLine[0].word}" in "${element.textContent.trim().slice(0, 60)}"`)
   }
   return problems
 }
@@ -270,8 +277,9 @@ const launchChrome = async () => {
   const child = spawn(CHROME, ['--headless=new', '--use-mock-keychain', '--password-store=basic',
     '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
     `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], {stdio: 'ignore'})
-  const port = await debuggingPort(profile).catch((error) => {
+  const port = await debuggingPort(profile).catch(async (error) => {
     child.kill()
+    await fs.rm(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 200})
     throw error
   })
   return {
@@ -280,9 +288,11 @@ const launchChrome = async () => {
       const target = await response.json()
       return connect({target, port})
     },
-    close: () => {
+    close: async () => {
+      const ended = new Promise((resolve) => child.once('exit', resolve))
       child.kill()
-      fs.rm(profile, {recursive: true, force: true}).catch(() => {})
+      await ended
+      await fs.rm(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 200})
     }
   }
 }

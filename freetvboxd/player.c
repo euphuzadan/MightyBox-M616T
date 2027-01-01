@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "captions.h"
+#include "chosen_sound.h"
 #include "freetvboxd.h"
 #include "growing_recording.h"
 #include "guide_grab.h"
@@ -21,12 +22,15 @@
 #include "media_subtitles.h"
 #include "mosaic.h"
 #include "nexus_sizes.h"
+#include "output_format.h"
 #include "own_stream_player.h"
 #include "picture_shape.h"
 #include "picture_motion.h"
 #include "picture_rescue.h"
 #include "pip_rules.h"
+#include "pip_way.h"
 #include "playback_tempo.h"
+#include "second_picture.h"
 #include "settings.h"
 #include "player.h"
 #include "player_wishes.h"
@@ -46,6 +50,7 @@
 typedef uint32_t word;
 
 int DTV_frontend_ConnectParserBand(word *module, word parser_band);
+int yhw_vout_getTVSystem(int *hd_system, int *sd_system);
 int ymm_decoder_setDvbAvsyncMode(int mode);
 int ymm_decoder_setVideoFreeze(int freeze);
 int ys_set_audio_all_change(void);
@@ -83,15 +88,20 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #ifndef PICTURE_STUCK_SWITCH
 #define PICTURE_STUCK_SWITCH "/tmp/freetvbox-picture-stuck"
 #endif
+#ifndef PICTURE_NOT_HELD_SWITCH
+#define PICTURE_NOT_HELD_SWITCH "/tmp/freetvbox-picture-not-held"
+#endif
 #define VIDEO_STATUS_FIFO_USED 23
 #define VIDEO_STATUS_FIFO_SIZE 24
 #define AUDIO_STATUS_FRAMES 4
+#define AUDIO_STATUS_PTS 29
 #define PICTURE_STILL_NOTE_MS 4000
 #define AVSYNC_MODE 0
 #define DECODER_STATUS_WORDS 1024
 #define VOUT_AUDIO_A 5
 #define VOUT_AUDIO_B 2
 #define TARGET_TEXT 320
+#define LOG_WORDS_TEXT 2048
 #define RECORDINGS_ROOT "/tmp/sda1/freetvbox/alpine"
 #define MAIN_DECODER_SLOT 0
 #define MODE_UNKNOWN -1
@@ -106,6 +116,9 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define LIVE_RETURN_MS 1500
 #define RECORDING_OPENS_MS 10000
 #define RECORDING_GIVE_UP_MS 30000
+#define EARLY_END_MS 1000
+#define EARLY_END_TRIES 3
+#define ENDED_WITHOUT_A_SIGN_MS 3000
 #define END_LOOKS_APART_MS (POSITION_TICK_MS / 2)
 #define LOOKUP_ATTEMPTS 4
 #define LOOKUP_RETRY_US 1000000
@@ -128,6 +141,13 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define FIRST_PICTURE_WAIT_MS 3000
 #define PRESS_WAIT_MS 1000
 #define PICTURE_POLL_MS 20
+#define SOUND_POLL_MS 10
+#define SOUND_COMES_MS 600
+#define SOUND_MISSING_MS 5000
+#define BIG_COMES_BACK_MS 4000
+#ifndef PIP_SWAPS_BY_EXCHANGE
+#define PIP_SWAPS_BY_EXCHANGE 1
+#endif
 #define PIP_COVER_POLL_MS 5
 #define PIP_COVER_WAIT_MS 200
 #define FILM_START_POLL_MS 100
@@ -154,12 +174,16 @@ int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
 #define FIRST_PICTURES_MS 500
 #define PIP_QUEUE_LIMIT 16
 #define PIP_SOUND_RESTART_LIMIT 3
+#define BESIDE_DOUBTS_LIMIT 2
+#define NEW_FORMAT_SETTLES_MS 5000
+#ifndef BESIDE_RESTS_MS
+#define BESIDE_RESTS_MS (30 * 60 * 1000)
+#endif
 #define PIP_SOUND_RESTART_WINDOW_MS 60000
 #define PIP_HEALTH_MS 60000
 #define PIP_STILL_NOTE_MS 3000
 #define PIP_FROZEN_TEXT "Picture in picture closed because the picture stopped"
 #define PIP_NO_TUNER_TEXT "No tuner is free for that channel"
-#define PIP_UNAVAILABLE_TEXT "Picture in picture isn't available"
 #define PIP_4K_REFUSED_TEXT "Try again to use picture in picture in 1080p"
 #define PIP_CHANNEL_REFUSED_TEXT "This channel can't play in picture in picture"
 #define STREAM_PICTURE_URL "http://127.0.0.1:9990/timeshift/stream?segment=%u&offset=%llu"
@@ -190,6 +214,9 @@ struct playback {
   int growth_known;
   int end_told;
   int paused_at_eof;
+  int written_at_start;
+  unsigned start_ms;
+  int64_t ended_since_ms;
   struct ts_tracks tracks;
   uint16_t audio_pid_wanted;
   int audio_pending;
@@ -276,6 +303,24 @@ struct pip_state {
   struct pip_picture pictures[PIP_PICTURES];
 };
 
+enum way_end {
+  WAY_ENDS,
+  WAY_DOUBTED,
+  WAY_REFUSED,
+};
+
+enum beside_result {
+  BESIDE_OPEN,
+  BESIDE_REFUSED_LIVE_RUNS,
+  BESIDE_REFUSED_LIVE_STOPPED,
+};
+
+struct moved_sound {
+  int waits;
+  uint32_t frames;
+  int64_t since_ms;
+};
+
 struct big_return {
   int watched;
   int retuned;
@@ -337,6 +382,8 @@ static int tempo_sound_losses;
 static int trick_speed = 1;
 static struct growing_recording growing;
 static int waits_for_more;
+static int early_ends;
+static int skips_past_ads;
 static struct playback_watch tempo_watch;
 static int64_t tempo_watched_until_ms;
 static unsigned shape_requests;
@@ -365,8 +412,17 @@ static int64_t pip_health_due_ms;
 static int pip_still_noted;
 static struct pip_arrival arrivals[PIP_PICTURES];
 static int64_t arrivals_began_ms[PIP_PICTURES];
+static int64_t makers_start_ends_ms;
 static int64_t pip_followed_ms;
 static int window_covered;
+static int64_t new_format_settles_ms;
+static int beside_refused;
+static int64_t beside_refused_ms;
+static int beside_doubts;
+static int reveal_waits;
+static unsigned revealed_at;
+static int big_froze;
+static struct moved_sound moved_sound;
 static struct big_return big_return;
 static struct picture_rescue picture_rescue;
 static unsigned picture_rescue_request;
@@ -383,6 +439,31 @@ static void run_pip_commands(const struct pip_command *commands, int count, unsi
 static void run_pip_command(const struct pip_command *command);
 static void show_window(const char *uuid, int corner);
 static void open_pip(const char *uuid, int corner);
+static int opens_beside(void);
+static int shows_1080p50(void);
+static int format_is_settled(void);
+static enum beside_result open_beside(void);
+static int restart_big_at_hd(void);
+static int beside_rests(void);
+static void refuse_beside(const char *where);
+static void doubt_beside(const char *where);
+static int open_tiles(int live_runs);
+static void change_to_tiles(const char *reason, enum way_end end);
+static void reveal_small_picture(void);
+static void take_back_a_late_reveal(const struct pip_command *command);
+static int commands_wait(void);
+static void put_sound_on(int picture);
+static int move_sound(int picture);
+static void follow_moved_sound(void);
+static int place_pictures(const struct mosaic_place places[PIP_PICTURES]);
+static int restart_picture(int index);
+static void take_main_from_the_maker(void);
+static void begin_both_arrivals(void);
+static void end_beside(const char *message, int restart_big);
+static void open_the_large_window_again(void);
+static void forget_pictures(void);
+static int sound_is_lost(void);
+static int recording_needs_the_full_decoder(const char *file);
 static void tune_picture(int index, const char *uuid);
 static int reopen_mosaic(void);
 static void swap_pictures(void);
@@ -419,9 +500,14 @@ static void stop_live_decoding(void);
 static void restore_lost_sound(void);
 static void begin_arrival(int tile, uint32_t displayed_before);
 static int pip_pictures_wait(void);
+static int pictures_are_due(void);
+static int big_picture_is_late(void);
 static void look_for_the_tile_pictures(void);
 static int look_at_tile(int tile);
 static void cover_window(void);
+static void cover_for_swap(void);
+static void wait_for_the_cover(void);
+static void wait_for_a_new_picture(int tile);
 static int cover_is_drawn(void);
 static void publish_pip(void);
 static void pip_notice(const char *message);
@@ -441,6 +527,8 @@ static int recording_opens(void);
 static int live_picture_returns(void);
 static int look_for_the_live_picture(void);
 static int look_for_an_open_recording(void);
+static int ended_before_it_began(void);
+static int opens_again_after_an_early_end(void);
 static void apply_wishes(void);
 static int take_wishes(struct taken_wishes *taken);
 static void take_common_wishes(struct taken_wishes *taken);
@@ -464,9 +552,16 @@ static void look_at_growth(void);
 static void want_recorder_asked(void);
 static void tell_no_signal(void);
 static void take_growth(void);
+static int recording_is_fed(void);
+static struct growing_sight growing_sight(unsigned library_ms);
+static word running_picture_pts(void);
+static int recording_has_only_sound(void);
+static int opened_with_only_sound(void);
 static void leave_fast_forward_at_the_end(void);
+static void open_again_at_speed(int speed);
 static void wait_at_the_live_end(void);
 static int recording_over(void);
+static int recording_has_ended(void);
 static int recording_stays_over(void);
 static int ended_unseen(void);
 static int recording_opens_late(void);
@@ -475,6 +570,8 @@ static int recording_never_opens(void);
 static void follow_recording_end(void);
 static void open_the_rest(void);
 static int recording_total(unsigned *total_ms);
+static void skip_by(int seconds, int past_ads);
+static const char *skip_cause(void);
 static void apply_skip(int delta_ms);
 static void note_speed_that_ended(void);
 static void skip_live(int64_t delta_ms);
@@ -498,8 +595,8 @@ static void resume_tempo(void);
 static void forget_tempo(void);
 static void watch_tempo(void);
 static void keep_sound_at_tempo(void);
-static void restart_recording_here(void);
-static void restart_recording_at(unsigned at_ms);
+static void restart_recording_here(const char *cause);
+static void restart_recording_at(unsigned at_ms, const char *cause);
 static void restart_in_step(int known, unsigned position_ms);
 static void follow_tempo_limits(void);
 static enum ui_surround_sound sound_choice(void);
@@ -596,8 +693,10 @@ static int audio_tracks_allowed(void);
 static void choose_audio_track(int index);
 static void prefer_audio(struct playback *playback);
 static void mark_audio_pending(void);
+static void compare_the_sound_track(void);
 static void apply_surround_sound(const char *reason);
 static void apply_audio_choice(const char *reason);
+static void apply_own_sound_choice(const char *reason);
 static int vendor_index_of(uint16_t pid, int count);
 static void publish_choices(void);
 static void describe_choices(struct ui_audio_choices *out);
@@ -688,8 +787,17 @@ void player_set_tempo(int percent) {
 }
 
 void player_skip(int seconds) {
+  skip_by(seconds, 0);
+}
+
+void player_skip_ads(int seconds) {
+  skip_by(seconds, 1);
+}
+
+static void skip_by(int seconds, int past_ads) {
   pthread_mutex_lock(&player_lock);
   note_key();
+  skips_past_ads = past_ads;
   player_wishes_skip(&wishes, seconds * 1000);
   pthread_cond_signal(&player_wake);
   pthread_mutex_unlock(&player_lock);
@@ -763,6 +871,10 @@ void player_describe_json(char *out, size_t size) {
     if (audio_decoder) NEXUS_AudioDecoder_GetStatus(audio_decoder, audio);
     if (passthrough_decoder) NEXUS_AudioDecoder_GetStatus(passthrough_decoder, passthrough);
   }
+  uint32_t displayed[PIP_PICTURES] = {video[STATUS_DISPLAYED], 0};
+  for (int i = 0; view.pip.open && i < PIP_PICTURES; i++) {
+    displayed[i] = mosaic_tile_look(i).displayed;
+  }
   if (active && shown.media == PLAYER_OWN_STREAM && view.stream.state == UI_STREAM_SILENT) {
     const char *reason = view.stream.reason;
     snprintf(view.message, sizeof view.message, "%s. %s%s%s.",
@@ -780,7 +892,8 @@ void player_describe_json(char *out, size_t size) {
     "\"timeshift\":{\"ready\":%d,\"shifted\":%d,\"paused\":%d,\"speed\":%d,\"behind_s\":%d,"
     "\"hours\":%d,\"disk_full\":%d},"
     "\"pip\":{\"open\":%d,\"big\":%d,\"focus\":%d,\"corner\":%d,\"tags\":[%d,%d],"
-    "\"services\":[\"%s\",\"%s\"],\"unavailable\":%d}}",
+    "\"services\":[\"%s\",\"%s\"],\"unavailable\":%d,\"beside\":%d,\"displayed\":[%u,%u],"
+    "\"at_ms\":%lld,\"sound_frames\":%u,\"sound_pts\":%u}}",
     view.request, state_names[view.state], view.message,
     media_name(shown.media), active && shown.paused,
     active ? shown.tag : 0,
@@ -795,7 +908,9 @@ void player_describe_json(char *out, size_t size) {
     view.timeshift.paused, view.timeshift.speed, view.timeshift.behind_seconds,
     timeshift_hours_now(), timeshift_disk_full(), pip.open, pip.big,
     pip.focus, pip.corner, pip.pictures[0].tag, pip.pictures[1].tag, pip.pictures[0].uuid,
-    pip.pictures[1].uuid, pip.unavailable);
+    pip.pictures[1].uuid, pip.unavailable, view.pip.beside, displayed[0], displayed[1],
+    (long long)timeshift_now_ms(), audio[AUDIO_STATUS_FRAMES] + passthrough[AUDIO_STATUS_FRAMES],
+    audio[AUDIO_STATUS_PTS] ? audio[AUDIO_STATUS_PTS] : passthrough[AUDIO_STATUS_PTS]);
 }
 
 unsigned player_live_picture_size(unsigned *width, unsigned request_id) {
@@ -879,6 +994,11 @@ void player_pip_window_covered(void) {
   pthread_mutex_lock(&player_lock);
   window_covered = 1;
   pthread_mutex_unlock(&player_lock);
+}
+
+void player_note_new_format(void) {
+  __atomic_store_n(&new_format_settles_ms, timeshift_now_ms() + NEW_FORMAT_SETTLES_MS,
+    __ATOMIC_RELEASE);
 }
 
 int player_pip_close_and_wait(int timeout_ms) {
@@ -991,7 +1111,7 @@ static void follow_playback(void) {
     look_for_the_film_picture();
     if (timeshift_now_ms() - media.followed_ms < POSITION_TICK_MS) return;
   }
-  if (pip_pictures_wait()) {
+  if (pictures_are_due()) {
     look_for_the_tile_pictures();
     if (timeshift_now_ms() - pip_followed_ms < LIVE_TICK_MS) return;
   }
@@ -1031,12 +1151,30 @@ static int look_for_an_open_recording(void) {
   int mode = MODE_UNKNOWN;
   const int asked = !vendor_status(&mode);
   current.began = asked && mode == VENDOR_MODE_PLAYING;
+  if (current.began) early_ends = 0;
+  if (opens_again_after_an_early_end()) return 0;
   current.opened = !asked || current.began || recording_opens_late();
   if (!current.opened) return 0;
   const struct vendor_call call = vendor_call_begin(VENDOR_GROW);
   begin_growth();
   vendor_call_end(&call, 0);
   return current.opened;
+}
+
+static int opens_again_after_an_early_end(void) {
+  if (!ended_before_it_began() || early_ends >= EARLY_END_TRIES) return 0;
+  early_ends++;
+  say("PLAYER ENDED_BEFORE_IT_BEGAN TRY=%d AT_MS=%u", early_ends, current.start_ms);
+  restart_recording_at(current.start_ms, "early_end");
+  return 1;
+}
+
+static int ended_before_it_began(void) {
+  if (!current.written_at_start || current.began) return 0;
+  const int64_t now_ms = timeshift_now_ms();
+  if (!vendor_play_ended() || !stream_opening()) current.ended_since_ms = 0;
+  else if (!current.ended_since_ms) current.ended_since_ms = now_ms;
+  return current.ended_since_ms && now_ms - current.ended_since_ms >= EARLY_END_MS;
 }
 
 static void apply_wishes(void) {
@@ -1160,6 +1298,7 @@ static void start_wanted(void) {
   stop_playback();
   forget_tempo();
   live_return.waiting = 0;
+  early_ends = 0;
   if (play) start_target(id, wanted, target, start_ms);
   else publish(id, UI_PLAYER_IDLE, "");
   mark_handled(id);
@@ -1171,6 +1310,7 @@ static void start_target(unsigned id, enum player_media wanted, const char *targ
   unsigned start_ms) {
   sound_output_hold(SOUND_HOLD_PLAYER, 1);
   mosaic_restore_main_decoder();
+  if (wanted == PLAYER_MEDIA || wanted == PLAYER_OWN_STREAM) second_picture_give_main_back();
   publish(id, UI_PLAYER_TUNING, "");
   apply_surround_sound("START");
   char message[96] = "";
@@ -1236,7 +1376,7 @@ static long tick_ms(void) {
   }
   if (film_picture_waits()) return FILM_START_POLL_MS;
   if (current.media != PLAYER_LIVE) return POSITION_TICK_MS;
-  if (pip_pictures_wait()) return PICTURE_POLL_MS;
+  if (pictures_are_due()) return PICTURE_POLL_MS;
   return shift.active ? SHIFT_TICK_MS : LIVE_TICK_MS;
 }
 
@@ -1285,6 +1425,7 @@ static void follow_growth(void) {
   if (!growing.followed) return;
   if (vendor_reads_now()) return;
   const int over = recording_over();
+  if (over && !recording_has_ended()) return;
   const struct vendor_call call = vendor_call_begin(VENDOR_GROW);
   look_at_growth();
   if (!over) take_growth();
@@ -1330,23 +1471,31 @@ static void begin_growth(void) {
   unsigned total_ms = 0;
   current.growth_known = 1;
   growing.followed = 0;
-  if (vendor_file_length(&length)) return;
+  if (vendor_file_length(&length)) {
+    vendor_wait_at_the_end(0);
+    vendor_feed_end();
+    return;
+  }
   vendor_total(&total_ms);
   pthread_mutex_lock(&player_lock);
   snprintf(path, sizeof path, "%s%s", RECORDINGS_ROOT, wanted_target);
   pthread_mutex_unlock(&player_lock);
   if (superseded(current.request)) return;
-  growing_recording_begin(&growing, path, length, total_ms, timeshift_now_ms());
-  /* With opaque streams the decoder must report the original EOF. Holding
-   * the read open here would prevent open_the_rest from resuming the file. */
-  vendor_wait_at_the_end(growing.written && !vendor_requires_reopen());
-  if (growing.followed && vendor_requires_reopen()) say("PLAYER GROWING MODE=REOPEN");
-  if (growing.followed) say("PLAYER GROWING LENGTH_MS=%u WRITTEN=%d", total_ms, growing.written);
+  const struct growing_opening opening = {path, length, total_ms, current.written_at_start};
+  growing_recording_begin(&growing, &opening, timeshift_now_ms());
+  growing.fed = growing.followed && total_ms && !vendor_feed_from(path);
+  if (!growing.fed) vendor_feed_end();
+  vendor_wait_at_the_end(growing.written);
+  if (!growing.followed) return;
+  char library[VENDOR_LIBRARY_TEXT];
+  vendor_library_text(library);
+  say("PLAYER GROWING LENGTH_MS=%u WRITTEN=%d FED=%d AT_MS=%lld LIBRARY=%s", total_ms,
+    growing.written, growing.fed, (long long)timeshift_now_ms(), library);
 }
 
 static void take_growth(void) {
-  if (vendor_requires_reopen()) {
-    vendor_wait_at_the_end(0);
+  if (growing.fed) {
+    vendor_wait_at_the_end(growing.written);
     return;
   }
   const int rc = vendor_grow(growing.size, (unsigned)growing.total_ms);
@@ -1356,10 +1505,45 @@ static void take_growth(void) {
   growing.refused = rc != 0;
 }
 
+static int recording_is_fed(void) {
+  return current.growth_known && growing.followed && growing.fed;
+}
+
+static struct growing_sight growing_sight(unsigned library_ms) {
+  const int runs = !current.paused && !waits_for_more && trick_speed == 1;
+  return (struct growing_sight){library_ms, running_picture_pts(), timeshift_now_ms(), runs};
+}
+
+static word running_picture_pts(void) {
+  word status[DECODER_STATUS_WORDS] = {0};
+  read_decoder_status(status);
+  return status[STATUS_STARTED] & 0xff ? status[VIDEO_STATUS_PTS] : 0;
+}
+
+static int recording_has_only_sound(void) {
+  return current.media == PLAYER_RECORDING && current.tracks.only_sound;
+}
+
+static int opened_with_only_sound(void) {
+  int mode = MODE_UNKNOWN;
+  return recording_has_only_sound() && !vendor_status(&mode) && mode == VENDOR_MODE_PLAYING;
+}
+
 static void leave_fast_forward_at_the_end(void) {
   unsigned position_ms = 0;
   if (trick_speed <= 1 || current.paused || !recording_position(&position_ms)) return;
   if (growing_recording_too_near(&growing, position_ms, trick_speed)) apply_speed(1);
+  else if (growing_recording_wants_a_new_opening(&growing, position_ms, trick_speed)) {
+    open_again_at_speed(trick_speed);
+  }
+}
+
+static void open_again_at_speed(int speed) {
+  restart_recording_here("fast_forward");
+  pthread_mutex_lock(&player_lock);
+  const int same_recording = playing && handled == requested;
+  if (same_recording && !player_wishes_wait(&wishes)) player_wishes_speed(&wishes, speed);
+  pthread_mutex_unlock(&player_lock);
 }
 
 static void wait_at_the_live_end(void) {
@@ -1379,6 +1563,12 @@ static void wait_at_the_live_end(void) {
 
 static int recording_over(void) {
   return playing && current.media == PLAYER_RECORDING && current.began && stream_opening();
+}
+
+static int recording_has_ended(void) {
+  if (vendor_play_ended()) return 1;
+  return current.over_since_ms &&
+    timeshift_now_ms() - current.over_since_ms >= ENDED_WITHOUT_A_SIGN_MS;
 }
 
 static int recording_stays_over(void) {
@@ -1433,25 +1623,22 @@ static void open_the_rest(void) {
   const int enough = growing.total_ms ? left_ms >= GROWING_REOPEN_MS
     : growing.size - length >= GROWING_REOPEN_BYTES;
   if (growing.written && !enough) return;
-  if (current.paused || superseded(current.request)) return;
-  unsigned resume_ms = 0;
-  if (!recording_position(&resume_ms)) {
-    if (published.position_request != current.request || !published.position_ms) {
-      end_by_itself(UI_PLAYER_FAILED, "Could not find the resume point");
-      return;
-    }
-    resume_ms = published.position_ms;
-  }
-  say("PLAYER GROWING REOPEN");
-  restart_recording_at(resume_ms);
-  if (playing && !current.position_trusted && !superseded(current.request))
-    end_by_itself(UI_PLAYER_FAILED, "Could not resume this recording");
+  const int end_seen = growing.fed && !vendor_feed_failed() && left_ms < SKIP_END_MARGIN_MS;
+  if (end_seen) return;
+  restart_recording_here("old_end");
 }
 
 static int recording_total(unsigned *total_ms) {
   if (!current.growth_known || !growing.followed) return !vendor_total(total_ms);
   *total_ms = (unsigned)growing.total_ms;
   return 1;
+}
+
+static const char *skip_cause(void) {
+  pthread_mutex_lock(&player_lock);
+  const int past_ads = skips_past_ads;
+  pthread_mutex_unlock(&player_lock);
+  return past_ads ? "ad_skip" : "key";
 }
 
 static void apply_skip(int delta_ms) {
@@ -1479,7 +1666,12 @@ static void apply_skip(int delta_ms) {
   if (live_end && delta_ms > 0 && target_ms < position_ms) target_ms = position_ms;
   if (target_ms < 0) target_ms = 0;
   if (recording_over()) {
-    if (delta_ms < 0) restart_recording_at((unsigned)target_ms);
+    if (delta_ms < 0) restart_recording_at((unsigned)target_ms, skip_cause());
+    return;
+  }
+  if (recording_is_fed() && growing_recording_past_the_opening(&growing, target_ms)) {
+    if (target_ms != position_ms) restart_recording_at((unsigned)target_ms, skip_cause());
+    else if (current.paused) toggle_pause();
     return;
   }
   const int rc = vendor_seek((int)target_ms);
@@ -1547,7 +1739,7 @@ static void toggle_pause(void) {
   const int pausing = !current.paused;
   /* The decoder has stopped here, so Pause belongs to the pending reopen. */
   if (current.paused_at_eof || (pausing && current.growth_known && growing.followed &&
-      growing.written && vendor_requires_reopen() && recording_over())) {
+      growing.written && !growing.fed && vendor_requires_reopen() && recording_over())) {
     current.paused_at_eof = pausing;
     publish_paused(pausing);
     return;
@@ -1599,6 +1791,11 @@ static void apply_speed(int speed) {
     say("PLAYER SPEED=%d NEAR_THE_LIVE_END AT_MS=%u", speed, position_ms);
     speed = 1;
   }
+  if (known && recording_is_fed() &&
+    growing_recording_wants_a_new_opening(&growing, position_ms, speed)) {
+    open_again_at_speed(speed);
+    return;
+  }
   if (speed != 1) rest_tempo();
   if (set_trick(speed)) {
     if (trick_speed == 1 && !current.paused) resume_tempo();
@@ -1643,16 +1840,16 @@ static void apply_tempo(int percent) {
 static int recording_position(unsigned *position_ms) {
   word vendor_ms = 0;
   const int known = !vendor_place(&vendor_ms);
+  if (known && recording_is_fed()) {
+    const struct growing_sight sight = growing_sight(vendor_ms);
+    vendor_ms = growing_recording_place(&growing, &sight);
+  }
   const int64_t now_ms = current.paused ? last_seek.at_ms : timeshift_now_ms();
-  const struct playback_reading reading = {known, vendor_ms, video_pts(), now_ms};
-  const int valid = playback_seek_position(&last_seek, &reading, position_ms);
-  /* Some players reset their clock as soon as the old length is reached.
-   * Keep the last position from this request while we wait for more data. */
-  if (valid && !*position_ms && current.growth_known && growing.followed &&
-      published.position_request == current.request && published.position_ms &&
-      vendor_requires_reopen() && recording_over())
-    *position_ms = published.position_ms;
-  return valid;
+  const int only_sound = recording_has_only_sound();
+  if (only_sound) last_seek.pts = 0;
+  const word pts = only_sound ? 0 : video_pts();
+  const struct playback_reading reading = {known, vendor_ms, pts, now_ms};
+  return playback_seek_position(&last_seek, &reading, position_ms);
 }
 
 static void note_seek(unsigned target_ms) {
@@ -1683,11 +1880,13 @@ static void resume_tempo(void) {
 }
 
 static void restart_in_step(int known, unsigned position_ms) {
-  const int rc = known
+  const int within = known &&
+    !(recording_is_fed() && growing_recording_past_the_opening(&growing, position_ms));
+  const int rc = within
     ? vendor_seek((int)position_ms)
     : ymm_decoder_setSTCTrickModeDisable(MAIN_DECODER_SLOT);
-  if (known && !rc) note_seek(position_ms);
-  say("PLAYER RESTART_IN_STEP AT_MS=%u KNOWN=%d RC=%d", position_ms, known, rc);
+  if (within && !rc) note_seek(position_ms);
+  say("PLAYER RESTART_IN_STEP AT_MS=%u KNOWN=%d RC=%d", position_ms, within, rc);
 }
 
 static void normal_clock(void) {
@@ -1725,7 +1924,7 @@ static void watch_tempo(void) {
   }
   say("PLAYER TEMPO_STUCK CHOSEN=%d PTS=%u USES=%u", tempo_chosen, sight.pts, ++tempo_guard_uses);
   if (tempo_chosen != PLAYBACK_TEMPO_NORMAL) fall_to_normal();
-  restart_recording_here();
+  restart_recording_here("stuck_speed");
 }
 
 static void keep_sound_at_tempo(void) {
@@ -1742,14 +1941,14 @@ static void keep_sound_at_tempo(void) {
   tempo_watched_until_ms = until_ms;
 }
 
-static void restart_recording_here(void) {
+static void restart_recording_here(const char *cause) {
   unsigned at_ms = published.position_ms;
   unsigned seen_ms = 0;
-  if (recording_position(&seen_ms)) at_ms = seen_ms;
-  restart_recording_at(at_ms);
+  if (recording_position(&seen_ms) && (seen_ms || published.position_request != current.request)) at_ms = seen_ms;
+  restart_recording_at(at_ms, cause);
 }
 
-static void restart_recording_at(unsigned at_ms) {
+static void restart_recording_at(unsigned at_ms, const char *cause) {
   const struct playback before = current;
   const int held = stereo_held;
   char path[TARGET_TEXT];
@@ -1778,7 +1977,7 @@ static void restart_recording_at(unsigned at_ms) {
   const int failed = start_recording(before.request, path, at_ms, message, sizeof message);
   start_outputs();
   if (held && !failed) note_seek(at_ms);
-  say("PLAYER RESTARTED_HERE AT_MS=%u STOP_RC=%d FAILED=%d", at_ms, stop_rc, failed);
+  say("PLAYER RESTARTED_HERE AT_MS=%u STOP_RC=%d FAILED=%d CAUSE=%s", at_ms, stop_rc, failed, cause);
   if (failed) {
     pthread_mutex_lock(&player_lock);
     playing = 0;
@@ -1823,7 +2022,9 @@ static int set_trick(int speed) {
 
 static void watch_live(void) {
   if (!playing || current.media != PLAYER_LIVE) return;
-  if (pip.open && mosaic_sound_lost()) restore_lost_sound();
+  if (pip.open && sound_is_lost()) restore_lost_sound();
+  follow_moved_sound();
+  if (pip.open) pip_way_goes_on();
   if (pip.open) watch_tiles();
   else watch_big_return();
   if (!playing) return;
@@ -2019,7 +2220,8 @@ static int settle_picture(int fresh_decoder) {
   int fresh = 0;
   int shown = !fresh_decoder;
   word pts = video_pts();
-  while (!shown && waited_ms < FIRST_PICTURE_WAIT_MS && !press_ends_wait(waited_ms)) {
+  while (!shown && waited_ms < FIRST_PICTURE_WAIT_MS && !press_ends_wait(waited_ms) &&
+    !opened_with_only_sound() && !ended_before_it_began()) {
     usleep(PICTURE_POLL_MS * 1000);
     waited_ms += PICTURE_POLL_MS;
     shown = new_picture_shown(&fresh, &pts);
@@ -2151,7 +2353,8 @@ static void read_decoder_status(word *status) {
 
 static int set_change_mode(word mode) {
   void *decoder = maker_handle(MAKER_VIDEO_DECODER);
-  if (!decoder || !maker_can(MAKER_HELD_PICTURE)) return -1;
+  const int held = maker_can(MAKER_HELD_PICTURE) && access(PICTURE_NOT_HELD_SWITCH, F_OK);
+  if (!decoder || !held) return -1;
   word settings[DECODER_SETTINGS_WORDS] = {0};
   NEXUS_VideoDecoder_GetSettings(decoder, settings);
   settings[DECODER_CHANGE_MODE_WORD] = mode;
@@ -2435,7 +2638,10 @@ static int start_recording(unsigned request_id, const char *path, unsigned start
   char url[TARGET_TEXT + 64];
   snprintf(url, sizeof url, "file://%s%s", RECORDINGS_ROOT, path);
   ys_set_audio_all_change();
-  const int rc = vendor_start(url);
+  const char *file = url + strlen("file://");
+  if (recording_needs_the_full_decoder(file)) second_picture_give_main_back();
+  const int written = growing_recording_is_written(file);
+  const int rc = written ? vendor_start_written(url, file) : vendor_start(url);
   say("PLAYER RECORDING URL=%s RC=%d", url, rc);
   if (rc) {
     snprintf(message, size, "This recording can't be played");
@@ -2445,20 +2651,22 @@ static int start_recording(unsigned request_id, const char *path, unsigned start
   yhw_vout_setOutputStatus(VOUT_AUDIO_A, 1);
   yhw_vout_setOutputStatus(VOUT_AUDIO_B, 1);
   struct ts_tracks tracks;
-  const int tracks_rc = read_file_tracks(url + strlen("file://"), &tracks);
+  const int tracks_rc = read_file_tracks(file, &tracks);
   pthread_mutex_lock(&player_lock);
   memset(&current, 0, sizeof current);
   current.media = PLAYER_RECORDING;
   current.started_ms = timeshift_now_ms();
   current.request = request_id;
+  current.written_at_start = written;
+  current.start_ms = start_ms;
   current.tracks = tracks;
   prefer_audio(&current);
   playing = 1;
   pthread_mutex_unlock(&player_lock);
-  say("PLAYER RECORDING_TRACKS RC=%d AUDIO=%d TELETEXT=%u PAGE=%x", tracks_rc, tracks.audio_count,
-    tracks.teletext_pid, tracks.subtitle_page);
+  say("PLAYER RECORDING_TRACKS RC=%d AUDIO=%d TELETEXT=%u PAGE=%x ONLY_SOUND=%d", tracks_rc,
+    tracks.audio_count, tracks.teletext_pid, tracks.subtitle_page, tracks.only_sound);
   publish_choices();
-  captions_watch_recording(url + strlen("file://"), tracks.teletext_pid, tracks.subtitle_page);
+  captions_watch_recording(file, tracks.teletext_pid, tracks.subtitle_page);
   note_seek(start_ms);
   const int trusted = !start_ms || seek_to(request_id, start_ms);
   pthread_mutex_lock(&player_lock);
@@ -2797,6 +3005,7 @@ static const char *media_name(enum player_media which) {
 
 static void stop_playback(void) {
   big_return.watched = 0;
+  moved_sound.waits = 0;
   let_change_mode_go();
   if (!playing) return;
   captions_stop();
@@ -2881,6 +3090,7 @@ static int start_live(unsigned request_id, const char *service_uuid, char *messa
     return 1;
   }
   next.parser_band = tuner_layout_parser_band(module);
+  if (!strcmp(next.service.video_type, "HEVC")) second_picture_give_main_back();
   if (start_decoder(&next, module)) {
     freetvboxd_live_release(next.tag);
     snprintf(message, size, "The decoder did not start");
@@ -2950,6 +3160,7 @@ static int start_decoder(struct playback *playback, word *module) {
     playback->service.video_pid, playback->service.video_type, playback->service.audio_pid,
     playback->service.audio_type, playback->service.pcr_pid, connect, avsync, started);
   if (started) return started;
+  makers_start_ends_ms = timeshift_now_ms() + PIP_CALM_LIMIT_MS;
   const int unmute = ys_gpio78_mute_control(0);
   const int out_a = yhw_vout_setOutputStatus(VOUT_AUDIO_A, 1);
   const int out_b = yhw_vout_setOutputStatus(VOUT_AUDIO_B, 1);
@@ -3023,6 +3234,7 @@ static void run_pip_commands(const struct pip_command *commands, int count, unsi
 static void run_pip_command(const struct pip_command *command) {
   say("PIP COMMAND KIND=%d ID=%u VALUE=%d TARGET=%s OPEN=%d", command->kind, command->id,
     command->value, command->target, pip.open);
+  take_back_a_late_reveal(command);
   if (command->kind == PIP_SHOW) show_window(command->target, command->value);
   if (command->kind == PIP_TUNE && pip.open) tune_picture(pip.focus, command->target);
   if (command->kind == PIP_SWAP) swap_pictures();
@@ -3046,6 +3258,7 @@ static void open_pip(const char *uuid, int corner) {
     pip_notice("Radio can't play in picture in picture");
     return;
   }
+  if (!beside_rests() && shows_1080p50()) pip_way_read_library_early();
   struct pip_picture window = {0};
   if (read_pip_service(uuid, &window)) return;
   memset(pip.pictures, 0, sizeof pip.pictures);
@@ -3061,13 +3274,8 @@ static void open_pip(const char *uuid, int corner) {
   pip.big = 0;
   pip.focus = 0;
   pip.corner = pip_corner_or_default(corner);
-  stop_live_decoding();
-  struct mosaic_tile_spec specs[PIP_PICTURES];
-  struct mosaic_place places[PIP_PICTURES];
-  pip_specs(specs);
-  pip_places(places);
-  picture_shape_rest();
-  if (mosaic_open(specs, places)) {
+  const enum beside_result beside = opens_beside() ? open_beside() : BESIDE_REFUSED_LIVE_RUNS;
+  if (beside != BESIDE_OPEN && open_tiles(beside == BESIDE_REFUSED_LIVE_RUNS)) {
     say("PIP OPEN FAILED AT=%s", mosaic_failed_at());
     if (plan.claim) freetvboxd_live_release(window.tag);
     memset(pip.pictures, 0, sizeof pip.pictures);
@@ -3078,15 +3286,274 @@ static void open_pip(const char *uuid, int corner) {
     return;
   }
   pip.open = 1;
+  if (beside != BESIDE_OPEN) begin_both_arrivals();
+  pip_health_due_ms = 0;
+  show_live(UI_PLAYER_PLAYING);
+  if (beside != BESIDE_OPEN) mosaic_sound(pip.focus);
+  say("PIP OPEN BIG=%s WINDOW=%s SHARED=%d CORNER=%d BESIDE=%d", big->uuid, window.uuid,
+    !plan.claim, pip.corner, beside == BESIDE_OPEN);
+}
+
+static int opens_beside(void) {
+  struct pip_way_facts facts = {
+    beside_rests(), current.media == PLAYER_LIVE && !!current.service.video_pid,
+    shows_1080p50() && format_is_settled(),
+    pip_way_codec_is_known(pip.pictures[0].service.video_type) &&
+      pip_way_codec_is_known(pip.pictures[1].service.video_type),
+    1, maker_can(MAKER_SECOND_PICTURE), pip_way_note_against(),
+  };
+  if (!pip_way_reason_against(&facts)) facts.known_library = pip_way_library_is_known();
+  const char *against = pip_way_reason_against(&facts);
+  say("PIP WAY=%s REASON=%s MAIN_HD=%d BIG=%s WINDOW=%s", against ? "tiles" : "beside",
+    against ? against : "proven", against ? 0 : second_picture_main_is_hd(),
+    pip.pictures[0].service.video_type, pip.pictures[1].service.video_type);
+  return !against;
+}
+
+static int shows_1080p50(void) {
+  int hd = -1;
+  int sd = -1;
+  return !yhw_vout_getTVSystem(&hd, &sd) && hd == TV_SYSTEM_1080P_50;
+}
+
+static int format_is_settled(void) {
+  return timeshift_now_ms() >= __atomic_load_n(&new_format_settles_ms, __ATOMIC_ACQUIRE);
+}
+
+static enum beside_result open_beside(void) {
+  if (pip_way_begin()) {
+    refuse_beside("note");
+    return BESIDE_REFUSED_LIVE_RUNS;
+  }
+  const int restarts = shift.active || !second_picture_main_is_hd();
+  if (restarts && restart_big_at_hd()) return BESIDE_REFUSED_LIVE_STOPPED;
+  chosen_sound_give_back();
+  struct mosaic_tile_spec specs[PIP_PICTURES];
+  struct mosaic_place places[PIP_PICTURES];
+  pip_specs(specs);
+  pip_places(places);
+  if (second_picture_open(specs, places)) {
+    refuse_beside(mosaic_failed_at());
+    return BESIDE_REFUSED_LIVE_RUNS;
+  }
+  begin_both_arrivals();
+  if (!restarts) arrivals[MAKERS_PICTURE].proof = PIP_PROOF_DISPLAYED;
+  reveal_waits = 1;
+  big_froze = 0;
+  moved_sound.waits = 0;
+  return BESIDE_OPEN;
+}
+
+static int restart_big_at_hd(void) {
+  stop_live_decoding();
+  if (!second_picture_main_is_hd() && second_picture_open_main_at_hd()) {
+    refuse_beside(mosaic_failed_at());
+    return 1;
+  }
+  if (start_decoder(&current, NULL)) {
+    ys_dvb_play_stop();
+    refuse_beside("start_big");
+    return 1;
+  }
+  mark_audio_pending();
+  apply_audio_choice("PIP_OPEN");
+  return 0;
+}
+
+static void refuse_beside(const char *where) {
+  beside_refused = 1;
+  beside_refused_ms = timeshift_now_ms();
+  beside_doubts = 0;
+  say("PIP WAY REFUSED AT=%s", where);
+  pip_way_end();
+}
+
+static int beside_rests(void) {
+  if (beside_refused && timeshift_now_ms() - beside_refused_ms >= BESIDE_RESTS_MS) {
+    beside_refused = 0;
+    say("PIP WAY RESTED");
+  }
+  return beside_refused;
+}
+
+static void doubt_beside(const char *where) {
+  if (++beside_doubts >= BESIDE_DOUBTS_LIMIT) {
+    refuse_beside(where);
+    return;
+  }
+  say("PIP WAY DOUBTED AT=%s", where);
+  pip_way_end();
+}
+
+static int open_tiles(int live_runs) {
+  if (live_runs) stop_live_decoding();
+  struct mosaic_tile_spec specs[PIP_PICTURES];
+  struct mosaic_place places[PIP_PICTURES];
+  pip_specs(specs);
+  pip_places(places);
+  picture_shape_rest();
+  return mosaic_open(specs, places);
+}
+
+static void change_to_tiles(const char *reason, enum way_end end) {
+  say("PIP WAY CHANGES TO=tiles REASON=%s FAULT=%d BIG=%d FOCUS=%d", reason, end != WAY_ENDS,
+    pip.big, pip.focus);
+  cover_window();
+  reveal_waits = 0;
+  moved_sound.waits = 0;
+  chosen_sound_let_maker_stop();
+  stop_live_decoding();
+  chosen_sound_maker_stopped(0);
+  second_picture_close();
+  if (end == WAY_REFUSED) refuse_beside(reason);
+  else if (end == WAY_DOUBTED) doubt_beside(reason);
+  else pip_way_end();
+  if (!open_tiles(0)) {
+    begin_both_arrivals();
+    mosaic_sound(pip.focus);
+    publish_pip();
+    return;
+  }
+  say("PIP OPEN FAILED AT=%s", mosaic_failed_at());
+  const struct pip_tuners tuners = pip_tuners_now();
+  const int window_tag = pip_tag_held_alone(&tuners, 1 - pip.big);
+  if (window_tag) freetvboxd_live_release(window_tag);
+  forget_pictures();
+  pip_notice(PIP_CHANNEL_REFUSED_TEXT);
+  publish_pip();
+  restart_big_alone();
+}
+
+static void reveal_small_picture(void) {
+  pip.focus = 1 - pip.big;
+  put_sound_on(pip.focus);
+  reveal_waits = 0;
+  say("PIP REVEALED FOCUS=%d", pip.focus);
+  second_picture_log("REVEAL");
+  publish_pip();
+  pthread_mutex_lock(&player_lock);
+  revealed_at = pip_sent;
+  pthread_mutex_unlock(&player_lock);
+}
+
+static void take_back_a_late_reveal(const struct pip_command *command) {
+  const int is_late = revealed_at && (int)(revealed_at - command->id) >= 0;
+  if (!is_late) return;
+  const int follows_the_big = command->kind == PIP_TUNE || command->kind == PIP_SWAP ||
+    (command->kind == PIP_FOCUS && !command->value);
+  if (!pip.open || !follows_the_big) return;
+  revealed_at = 0;
+  if (command->kind == PIP_FOCUS || pip.focus == pip.big) return;
+  say("PIP REVEAL TAKEN_BACK KIND=%d ID=%u", command->kind, command->id);
+  pip.focus = pip.big;
+  put_sound_on(pip.focus);
+}
+
+static int commands_wait(void) {
+  pthread_mutex_lock(&player_lock);
+  const int waits = pip_queued > 0;
+  pthread_mutex_unlock(&player_lock);
+  return waits;
+}
+
+static void put_sound_on(int picture) {
+  if (!second_picture_is_open()) {
+    mosaic_sound(picture);
+    return;
+  }
+  if (move_sound(picture)) change_to_tiles("sound", WAY_REFUSED);
+}
+
+static int move_sound(int picture) {
+  if (picture == MAKERS_PICTURE && !chosen_sound_is_ours()) return 0;
+  const int64_t began_ms = timeshift_now_ms();
+  volume_silence(1);
+  const int by_maker = picture == MAKERS_PICTURE && !second_picture_main_is_ours();
+  const int rc = by_maker ? chosen_sound_to_maker() : chosen_sound_to_picture(picture);
+  const uint32_t first = chosen_sound_frames();
+  int waited_ms = 0;
+  while (!rc && waited_ms < SOUND_COMES_MS && chosen_sound_frames() == first) {
+    usleep(SOUND_POLL_MS * 1000);
+    waited_ms += SOUND_POLL_MS;
+  }
+  volume_silence(0);
+  moved_sound = (struct moved_sound){!rc && waited_ms >= SOUND_COMES_MS, first, began_ms};
+  say("PIP SOUND_MOVED PICTURE=%d RC=%d CAME=%d MS=%lld", picture, rc, !rc && !moved_sound.waits,
+    (long long)(timeshift_now_ms() - began_ms));
+  return rc && rc != CHOSEN_SOUND_NONE;
+}
+
+static void follow_moved_sound(void) {
+  if (!moved_sound.waits) return;
+  const int is_live = pip.open ? second_picture_is_open() : !shift.active;
+  if (!is_live || chosen_sound_frames() != moved_sound.frames) {
+    moved_sound.waits = 0;
+    return;
+  }
+  if (timeshift_now_ms() - moved_sound.since_ms < SOUND_MISSING_MS) return;
+  if (pip.open && !arrivals[pip.focus].proof) return;
+  moved_sound.waits = 0;
+  if (pip.open) {
+    change_to_tiles("no_sound", WAY_DOUBTED);
+    return;
+  }
+  doubt_beside("no_sound_back");
+  start_big_again();
+}
+
+static int sound_is_lost(void) {
+  return second_picture_is_open() ? chosen_sound_lost() : mosaic_sound_lost();
+}
+
+static int place_pictures(const struct mosaic_place places[PIP_PICTURES]) {
+  return second_picture_is_open() ? second_picture_place(places, pip.big) : mosaic_move(places);
+}
+
+static int restart_picture(int index) {
+  struct mosaic_tile_spec spec = pip_spec_of(&pip.pictures[index]);
+  if (!second_picture_is_open()) return mosaic_restart_tile(index, &spec);
+  if (index == SECOND_PICTURE) {
+    chosen_sound_rest();
+    return second_picture_restart(&spec);
+  }
+  if (!second_picture_main_is_ours()) take_main_from_the_maker();
+  else if (pip.focus == MAKERS_PICTURE) chosen_sound_rest();
+  return second_picture_start_main(&spec);
+}
+
+static void take_main_from_the_maker(void) {
+  int stopped = 0;
+  if (chosen_sound_plays(SECOND_PICTURE)) {
+    chosen_sound_plays_through(ys_dvb_play_stop, &stopped);
+  } else {
+    chosen_sound_let_maker_stop();
+    stopped = ys_dvb_play_stop();
+    chosen_sound_take_over();
+  }
+  yhw_vout_setOutputStatus(VOUT_AUDIO_A, 1);
+  yhw_vout_setOutputStatus(VOUT_AUDIO_B, 1);
+  ys_gpio78_mute_control(0);
+  volume_apply();
+  say("PIP MAIN TAKEN STOP=%d", stopped);
+}
+
+static void begin_both_arrivals(void) {
   for (int i = 0; i < PIP_PICTURES; i++) {
     begin_tile_motion(i);
     begin_arrival(i, PIP_NEW_DECODER);
   }
-  pip_health_due_ms = 0;
-  show_live(UI_PLAYER_PLAYING);
-  mosaic_sound(pip.focus);
-  say("PIP OPEN BIG=%s WINDOW=%s SHARED=%d CORNER=%d", big->uuid, window.uuid, !plan.claim,
-    pip.corner);
+}
+
+static void forget_pictures(void) {
+  pip.open = 0;
+  pip.focus = 0;
+  memset(pip.pictures, 0, sizeof pip.pictures);
+}
+
+static int recording_needs_the_full_decoder(const char *file) {
+  if (!second_picture_main_is_hd()) return 0;
+  struct ts_tracks tracks;
+  return read_file_tracks(file, &tracks) || tracks.has_hevc;
 }
 
 static void tune_picture(int index, const char *uuid) {
@@ -3104,16 +3571,20 @@ static void tune_picture(int index, const char *uuid) {
     if (!can_retry || take_tuner_after_release(index, &plan, &next)) return;
   }
   const struct pip_size wanted = pip_decode_size(next.service.video_type);
-  const int fits = pip_size_holds(mosaic_tile_size(index), wanted);
+  const int beside = second_picture_is_open();
+  const int fits = beside ? pip_way_codec_is_known(next.service.video_type)
+    : pip_size_holds(mosaic_tile_size(index), wanted);
   if (!fits) cover_window();
   const uint32_t displayed_before = fits ? mosaic_tile_look(index).displayed : PIP_NEW_DECODER;
   *picture = next;
-  struct mosaic_tile_spec spec = pip_spec_of(picture);
-  const int failed = fits ? mosaic_restart_tile(index, &spec) : reopen_mosaic();
+  const int failed = fits ? restart_picture(index) : beside ? 0 : reopen_mosaic();
   say("PIP TUNE PICTURE=%d SERVICE=%s TAG=%d CLAIMED=%d RELEASED=%d REOPENED=%d FAILED=%d", index,
     uuid, picture->tag, plan.claim, plan.release, !fits, failed);
   if (index == pip.big) adopt_big_picture();
+  if (beside && failed) change_to_tiles("tune", WAY_REFUSED);
+  else if (beside && !fits) change_to_tiles("codec", WAY_ENDS);
   if (plan.release) freetvboxd_live_release(plan.release);
+  if (beside && (failed || !fits)) return;
   if (failed) {
     say("PIP TUNE FAILED AT=%s", mosaic_failed_at());
     end_pip("Picture in picture closed", 1);
@@ -3124,7 +3595,9 @@ static void tune_picture(int index, const char *uuid) {
     begin_tile_motion(i);
     begin_arrival(i, displayed_before);
   }
-  if (pip.focus == index || !fits) mosaic_sound(pip.focus);
+  if (pip.focus == index || !fits || (beside && chosen_sound_rests())) {
+    put_sound_on(pip.focus);
+  }
 }
 
 static int reopen_mosaic(void) {
@@ -3140,13 +3613,24 @@ static int reopen_mosaic(void) {
 static void swap_pictures(void) {
   if (!pip.open) return;
   if (!look_at_tile(pip.big)) cover_window();
+  const int beside = second_picture_is_open();
+  if (beside) reveal_waits = 0;
+  if (beside) cover_for_swap();
   pip.big = 1 - pip.big;
+  if (beside && !PIP_SWAPS_BY_EXCHANGE) {
+    adopt_big_picture();
+    change_to_tiles("swap_rule", WAY_ENDS);
+    return;
+  }
   struct mosaic_place places[PIP_PICTURES];
   pip_places(places);
-  const int failed = mosaic_move(places);
+  const int failed = place_pictures(places);
+  if (beside && !failed) wait_for_a_new_picture(1 - pip.big);
   adopt_big_picture();
+  if (beside && pip.big == MAKERS_PICTURE) compare_the_sound_track();
   say("PIP SWAP BIG=%d FOCUS=%d FAILED=%d", pip.big, pip.focus, failed);
-  if (failed) end_pip("Picture in picture closed", 1);
+  if (failed && beside) change_to_tiles("exchange", WAY_REFUSED);
+  else if (failed) end_pip("Picture in picture closed", 1);
 }
 
 static void move_window(int corner) {
@@ -3154,22 +3638,27 @@ static void move_window(int corner) {
   if (!pip.open) return;
   struct mosaic_place places[PIP_PICTURES];
   pip_places(places);
-  if (mosaic_move(places)) end_pip("Picture in picture closed", 1);
+  if (place_pictures(places)) end_pip("Picture in picture closed", 1);
 }
 
 static void focus_picture(int window) {
   if (!pip.open) return;
   const int wanted = window ? 1 - pip.big : pip.big;
+  reveal_waits = 0;
   if (wanted == pip.focus) return;
   pip.focus = wanted;
   const int64_t began_ms = timeshift_now_ms();
-  const int rc = mosaic_sound(pip.focus);
-  say("PIP FOCUS PICTURE=%d WINDOW=%d RC=%d MS=%lld", pip.focus, window, rc,
+  put_sound_on(pip.focus);
+  say("PIP FOCUS PICTURE=%d WINDOW=%d MS=%lld", pip.focus, window,
     (long long)(timeshift_now_ms() - began_ms));
 }
 
 static void end_pip(const char *message, int restart_big) {
   if (!pip.open) return;
+  if (second_picture_is_open()) {
+    end_beside(message, restart_big);
+    return;
+  }
   const int window = 1 - pip.big;
   const struct pip_tuners tuners = pip_tuners_now();
   const int window_tag = pip_tag_held_alone(&tuners, window);
@@ -3194,6 +3683,51 @@ static void end_pip(const char *message, int restart_big) {
   restart_big_alone();
 }
 
+static void end_beside(const char *message, int restart_big) {
+  const struct pip_tuners tuners = pip_tuners_now();
+  const int window_tag = pip_tag_held_alone(&tuners, 1 - pip.big);
+  const int goes_on = restart_big && pip.big == MAKERS_PICTURE && !big_froze &&
+    !second_picture_main_is_ours();
+  if (message[0]) cover_window();
+  reveal_waits = 0;
+  const int silent = goes_on && move_sound(MAKERS_PICTURE);
+  const int went_well = goes_on && !silent && !message[0] && !pip_pictures_wait();
+  if (went_well && !moved_sound.waits) beside_doubts = 0;
+  moved_sound.waits &= goes_on;
+  if (goes_on) {
+    chosen_sound_give_back();
+  } else {
+    chosen_sound_let_maker_stop();
+    stop_live_decoding();
+    chosen_sound_maker_stopped(0);
+  }
+  second_picture_log("CLOSE");
+  if (second_picture_close()) open_the_large_window_again();
+  if (window_tag) freetvboxd_live_release(window_tag);
+  forget_pictures();
+  pip.big = MAKERS_PICTURE;
+  say("PIP CLOSE BESIDE=1 RELEASED=%d GOES_ON=%d SILENT=%d RESTART=%d MESSAGE=%s", window_tag,
+    goes_on, silent, restart_big, message);
+  if (message[0]) pip_notice(message);
+  publish_pip();
+  pip_way_end();
+  if (!restart_big) return;
+  if (!goes_on) {
+    restart_big_alone();
+    return;
+  }
+  big_return = (struct big_return){.watched = 1};
+  picture_motion_begin(&big_return.motion, timeshift_now_ms());
+  if (!silent) return;
+  refuse_beside("sound_back");
+  start_big_again();
+}
+
+static void open_the_large_window_again(void) {
+  refuse_beside("window_home");
+  say("PIP MAIN_DECODER OPENED_AGAIN=%d", !mosaic_reopen_main_decoder());
+}
+
 static void begin_tile_motion(int tile) {
   picture_motion_begin(&tile_motions[tile], timeshift_now_ms());
   pip_still_noted = 0;
@@ -3202,19 +3736,36 @@ static void begin_tile_motion(int tile) {
 static void begin_arrival(int tile, uint32_t displayed_before) {
   pip_arrival_begin(&arrivals[tile], displayed_before);
   arrivals_began_ms[tile] = timeshift_now_ms();
+  if (tile != SECOND_PICTURE || !second_picture_is_open()) return;
+  pip_arrival_wait_for_calm(&arrivals[tile], makers_start_ends_ms);
 }
 
 static int pip_pictures_wait(void) {
   return pip.open && (!arrivals[0].proof || !arrivals[1].proof);
 }
 
+static int pictures_are_due(void) {
+  return pip.open && (reveal_waits || pip_pictures_wait());
+}
+
+static int big_picture_is_late(void) {
+  return second_picture_is_open() && reveal_waits && !arrivals[MAKERS_PICTURE].proof &&
+    timeshift_now_ms() - arrivals_began_ms[MAKERS_PICTURE] >= BIG_COMES_BACK_MS;
+}
+
 static void look_for_the_tile_pictures(void) {
   const int window = 1 - pip.big;
   const int window_waited = !arrivals[window].proof;
   for (int i = 0; i < PIP_PICTURES; i++) look_at_tile(i);
-  if (!window_waited || !arrivals[window].proof) return;
+  if (big_picture_is_late()) {
+    change_to_tiles("no_big_picture", WAY_DOUBTED);
+    return;
+  }
+  const int reveals = reveal_waits && !pip_pictures_wait() && !commands_wait();
+  if (!reveals && (!window_waited || !arrivals[window].proof)) return;
   follow_tile_shapes();
-  publish_pip();
+  if (reveals) reveal_small_picture();
+  else publish_pip();
 }
 
 static int look_at_tile(int tile) {
@@ -3222,6 +3773,8 @@ static int look_at_tile(int tile) {
   if (arrivals[tile].proof) return 1;
   const struct pip_look look = mosaic_tile_look(tile);
   const int64_t now_ms = timeshift_now_ms();
+  const int main_is_awaited = tile == SECOND_PICTURE && !arrivals[MAKERS_PICTURE].proof;
+  if (main_is_awaited) pip_arrival_hold_calm(&arrivals[tile], now_ms);
   if (!pip_arrival_look(&arrivals[tile], &look, now_ms)) return 0;
   say("PIP PICTURE_CAME TILE=%d WINDOW=%d AFTER_MS=%lld DISPLAYED=%u PROOF=%s", tile,
     tile != pip.big, (long long)(now_ms - arrivals_began_ms[tile]), look.displayed,
@@ -3235,13 +3788,35 @@ static void cover_window(void) {
   published.pip.window_picture = 0;
   if (showing) window_covered = 0;
   pthread_mutex_unlock(&player_lock);
-  if (!showing) return;
+  if (showing) wait_for_the_cover();
+}
+
+static void cover_for_swap(void) {
+  pthread_mutex_lock(&player_lock);
+  if (published.pip.window_picture) window_covered = 0;
+  published.pip.window_picture = 0;
+  pthread_mutex_unlock(&player_lock);
+  wait_for_the_cover();
+}
+
+static void wait_for_the_cover(void) {
   int waited_ms = 0;
   while (waited_ms < PIP_COVER_WAIT_MS && !cover_is_drawn()) {
     usleep(PIP_COVER_POLL_MS * 1000);
     waited_ms += PIP_COVER_POLL_MS;
   }
   say("PIP WINDOW_COVERED WAITED_MS=%d DRAWN=%d", waited_ms, cover_is_drawn());
+}
+
+static void wait_for_a_new_picture(int tile) {
+  if (!arrivals[tile].proof) return;
+  const uint32_t before = mosaic_tile_look(tile).displayed;
+  int waited_ms = 0;
+  while (waited_ms < PIP_COVER_WAIT_MS && mosaic_tile_look(tile).displayed == before) {
+    usleep(PIP_COVER_POLL_MS * 1000);
+    waited_ms += PIP_COVER_POLL_MS;
+  }
+  say("PIP SWAP SHOWS TILE=%d WAITED_MS=%d", tile, waited_ms);
 }
 
 static int cover_is_drawn(void) {
@@ -3268,6 +3843,8 @@ static void watch_tiles(void) {
     for (int i = 0; i < PIP_PICTURES; i++) mosaic_log_tile(i, still_ms[i]);
   }
   if (!frozen) return;
+  big_froze = picture_motion_frozen(&tile_motions[pip.big], now_ms);
+  if (second_picture_is_open() && !arrivals[SECOND_PICTURE].proof) doubt_beside("no_small_picture");
   say("PIP FROZEN BIG=%d BIG_STILL_MS=%lld WINDOW_STILL_MS=%lld SHARED=%d", pip.big,
     (long long)still_ms[pip.big], (long long)still_ms[1 - pip.big],
     pip.pictures[0].tag == pip.pictures[1].tag);
@@ -3489,9 +4066,14 @@ static void pip_specs(struct mosaic_tile_spec specs[PIP_PICTURES]) {
 
 static struct mosaic_tile_spec pip_spec_of(const struct pip_picture *picture) {
   const struct tvh_live_service *service = &picture->service;
+  const struct ts_tracks *tracks = &service->tracks;
+  const int preferred = ts_tracks_preferred(tracks, settings_prefer_audio_description());
+  const int is_other = tracks->audio_count > 0 && preferred > 0;
+  const uint16_t audio_pid = is_other ? tracks->audio[preferred].pid : service->audio_pid;
+  const char *audio_type = is_other ? tracks->audio[preferred].codec : service->audio_type;
   return (struct mosaic_tile_spec){
-    picture->band, service->video_pid, service->audio_pid, service->pcr_pid,
-    pip_vendor_video_codec(service->video_type), pip_vendor_audio_codec(service->audio_type),
+    picture->band, service->video_pid, audio_pid, service->pcr_pid,
+    pip_vendor_video_codec(service->video_type), pip_vendor_audio_codec(audio_type),
     pip_decode_size(service->video_type),
   };
 }
@@ -3514,6 +4096,9 @@ static void pip_places(struct mosaic_place places[PIP_PICTURES]) {
 static void follow_picture_shape(void) {
   if (pip.open) {
     follow_tile_shapes();
+    if (!second_picture_is_open()) return;
+    const struct picture_facts big = mosaic_tile_picture(pip.big);
+    picture_shape_follow(&big);
     return;
   }
   struct picture_facts facts = playing
@@ -3538,7 +4123,7 @@ static void follow_tile_shapes(void) {
   if (!changed) return;
   struct mosaic_place places[PIP_PICTURES];
   pip_places(places);
-  const int failed = mosaic_move(places);
+  const int failed = place_pictures(places);
   say("PIP SHAPES BIG=%s WINDOW=%s FAILED=%d",
     picture_source_name(pip.pictures[pip.big].source),
     picture_source_name(pip.pictures[1 - pip.big].source), failed);
@@ -3581,7 +4166,7 @@ static void restore_lost_sound(void) {
   if (restarts >= PIP_SOUND_RESTART_LIMIT) return;
   restarts++;
   say("PIP SOUND LOST FOCUS=%d RESTART=%d", pip.focus, restarts);
-  mosaic_sound(pip.focus);
+  put_sound_on(pip.focus);
 }
 
 static void stop_live_decoding(void) {
@@ -3602,11 +4187,12 @@ static void publish_pip(void) {
   pthread_mutex_lock(&player_lock);
   struct player_pip_view *view = &published.pip;
   view->open = pip.open;
+  view->beside = second_picture_is_open();
   view->window_focused = pip.open && pip.focus == window;
   view->corner = pip.corner;
   view->window_owns_tuner = pip.open && pip_tag_held_alone(&tuners, window) > 0;
   view->window_bars = window_has_bars();
-  view->window_picture = pip.open && arrivals[window].proof != PIP_PROOF_NONE;
+  view->window_picture = pip.open && !reveal_waits && arrivals[window].proof != PIP_PROOF_NONE;
   view->unavailable = pip.unavailable;
   snprintf(view->big_service, sizeof view->big_service, "%s",
     pip.open ? pip.pictures[pip.big].uuid : "");
@@ -3616,6 +4202,7 @@ static void publish_pip(void) {
 }
 
 static void pip_notice(const char *message) {
+  say("PIP NOTICE TEXT=%s", message);
   pthread_mutex_lock(&player_lock);
   snprintf(published.pip.message, sizeof published.pip.message, "%s", message);
   published.pip.notices++;
@@ -3714,8 +4301,32 @@ static void mark_audio_pending(void) {
   current.audio_attempts = 0;
 }
 
+static void compare_the_sound_track(void) {
+  current.audio_pending = current.tracks.audio_count > 0;
+  current.audio_attempts = 0;
+}
+
+static void apply_own_sound_choice(const char *reason) {
+  if (pip.focus != pip.big) return;
+  const uint16_t wanted = current.audio_pid_wanted;
+  const int at = ts_tracks_find(&current.tracks, wanted);
+  current.audio_pending = 0;
+  if (at < 0 || second_picture_sound_pid(pip.big) == wanted) return;
+  second_picture_choose_sound(pip.big, wanted,
+    pip_vendor_audio_codec(current.tracks.audio[at].codec));
+  say("AUDIO SWITCH REASON=%s MEDIA=beside WANTED_PID=%u INDEX=%d", reason, wanted, at);
+  put_sound_on(pip.focus);
+}
+
 static void apply_audio_choice(const char *reason) {
-  if (!playing || pip.open || !current.audio_pending) return;
+  if (playing && current.audio_pending && pip.open && second_picture_is_open() &&
+    chosen_sound_is_ours()) {
+    apply_own_sound_choice(reason);
+    return;
+  }
+  const int makers_sound = !pip.open || (second_picture_is_open() &&
+    pip.big == MAKERS_PICTURE && !chosen_sound_is_ours());
+  if (!playing || !makers_sound || !current.audio_pending) return;
   const uint16_t wanted = current.audio_pid_wanted;
   int playing_pid = 0;
   ymm_decoder_getAudioPID(&playing_pid);
@@ -3836,10 +4447,15 @@ static long monotonic_seconds(void) {
 }
 
 static void say(const char *format, ...) {
+  char words[LOG_WORDS_TEXT];
+  char line[LOG_WORDS_TEXT + 64];
+  char time[32] = "";
   va_list args;
   va_start(args, format);
-  fputs("FREETVBOXD ", stdout);
-  vfprintf(stdout, format, args);
-  fputc('\n', stdout);
+  vsnprintf(words, sizeof words, format, args);
   va_end(args);
+  const int is_pip = !strncmp(format, "PIP ", 4);
+  if (is_pip) snprintf(time, sizeof time, " AT_MS=%lld", (long long)timeshift_now_ms());
+  snprintf(line, sizeof line, "FREETVBOXD %s%s\n", words, time);
+  fputs(line, stdout);
 }

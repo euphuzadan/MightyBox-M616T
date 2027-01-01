@@ -43,7 +43,7 @@ test('version changes are scoped to MightyBox versions and never edit download p
   }
   const contents = () => VERSION_FILES.map((file) => read(folder, file))
   const before = contents()
-  for (const version of ['latest', '1.0.15', 'v1.0.15', '1.0.15-mighty-extra']) {
+  for (const version of ['latest', '1.0.15', 'v1.0.15', '1.0.16-mighty-extra']) {
     await assert.rejects(setVersion({root: folder, version}), /not a MightyBox version/)
   }
   await assert.rejects(setVersion({root: folder, version: '1.0.12345-mighty'}), /15 characters/)

@@ -63,7 +63,7 @@ static char update_script_path[256];
 static char update_kept_path[256];
 
 int main(void) {
-  expect(boot_files_start("1.0.15-mighty", never_healthy) == 0, "preview",
+  expect(boot_files_start("1.0.16-mighty", never_healthy) == 0, "preview",
     "no delayed boot file refresh worker starts");
   expect(boot_files_start(NULL, never_healthy) == 0, "missing version",
     "unidentified builds leave recovery files intact");

@@ -1,8 +1,8 @@
-#include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "folder_reader.h"
 #include "logo_cache.h"
 
 #define PATH_TEXT 256
@@ -22,19 +22,19 @@ void logo_cache_path(const char *directory, const char *kind, const char *url, c
 
 int logo_cache_remove_unlisted(const char *directory, const struct freeview_channel *channels,
   int count) {
-  DIR *handle = opendir(directory);
+  struct folder_reader *handle = folder_open(directory);
   if (!handle) return 0;
   int removed = 0;
-  struct dirent *entry;
-  while ((entry = readdir(handle))) {
-    if (!is_logo_file(entry->d_name) || is_listed(entry->d_name, directory, channels, count)) {
+  struct folder_entry entry;
+  while (folder_next(handle, &entry) > 0) {
+    if (!is_logo_file(entry.name) || is_listed(entry.name, directory, channels, count)) {
       continue;
     }
     char path[PATH_TEXT];
-    snprintf(path, sizeof path, "%s/%s", directory, entry->d_name);
+    snprintf(path, sizeof path, "%s/%s", directory, entry.name);
     if (!unlink(path)) removed++;
   }
-  closedir(handle);
+  folder_close(handle);
   return removed;
 }
 

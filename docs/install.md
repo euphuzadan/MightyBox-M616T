@@ -1,11 +1,11 @@
 ---
 title: Install Freetvbox (upstream reference)
-description: Historical Freetvbox installer instructions. MightyBox RC3 is available for source review only.
+description: Historical Freetvbox installer instructions. MightyBox RC4 is available for source review only.
 ---
 
 # Install
 
-> **Freetvbox reference only.** The original installer changes a real box. Do not use it to install or repair MightyBox. [MightyBox RC3](preview.md) is for source review only. Its desktop app runs in simulator mode, and its [command line](command-line.md) accepts only help and version requests. Installation and recovery are unverified.
+> **Freetvbox reference only.** The original installer changes a real box. Do not use it to install or repair MightyBox. [MightyBox RC4](preview.md) is for source review only. Its desktop app runs in simulator mode, and its [command line](command-line.md) accepts only help and version requests. Installation and recovery are unverified.
 
 You put Freetvbox on the box once, from a computer at home. On a Mac or a Windows PC, the easy way is to [download the installer](#download-the-installer) and follow the steps on the screen. You can also install [via the command line](#via-the-command-line), which works on Linux too.
 

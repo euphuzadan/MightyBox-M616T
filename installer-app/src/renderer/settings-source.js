@@ -1,16 +1,60 @@
 import {escapeHtml, fileName, keepDatesTogether, lineIcon} from './views.js'
-import {FETCH_TITLE, FILE_CONTENTS, FILE_QUESTION, OTHERS_STAY, RECORDINGS_TITLE, SOURCE_TITLE,
+import {FETCH_TITLE, FETCH_UNREAD, RECORDINGS_TITLE, SOME_UNREAD, SOURCE_TITLE,
   fetchSettingRows, hasSourceChoice, isOlderFile, nothingToBring, recordingRows, sourceNote,
   sourceRows} from '../../../installer/src/source-choice.js'
+import {NEEDS_TV_FIRST, TV_CHOICES, TV_CHOICE_TITLE, WITHOUT_TV, withoutTvNote}
+  from '../../../installer/src/tv-choice.js'
 import {SCAN_AGAIN, hasMissingChannels} from '../../../installer/src/came-back.js'
 
 const UNTICKED_STAYS = 'Anything you untick stays on the hard drive.'
+const OTHERS_STAY = 'The others aren’t deleted.'
 
-export const sourcesHtml = ({sources, source, answers = {}, isOff = false}) => {
+export const sourcesHtml = ({sources, source, answers = {}, isOff = false, withoutTv = false}) => {
+  if (withoutTv) return withoutTvHtml({sources, source, answers})
   const view = {sources, source, answers, isOff}
-  return `<div class="sources">${hasSourceChoice(sources) ? choiceOfSource(view)
+  return `<div class="sources">${isUnreadSaidBelow(sources) ? '' : unreadHtml(sources)}${hasSourceChoice(sources) ? choiceOfSource(view)
     : firstInstall(view)}</div>`
 }
+
+const isUnreadSaidBelow = (sources) => !hasSourceChoice(sources) &&
+  ![...recordingRows(sources), ...fetchSettingRows(sources)].length
+
+const unreadHtml = ({isUnread, isFetchUnread, isLater}) => isLater || !(isUnread || isFetchUnread) ? ''
+  : `<div class="notice source-note"><p>${isUnread ? SOME_UNREAD : FETCH_UNREAD}</p></div>`
+
+export const tvChoiceHtml = ({withoutTv, isOff}) => `<div class="sources tv-choice">
+  <div class="group-title"><h2 id="tv-title">${TV_CHOICE_TITLE}</h2></div>
+  <div class="tv-list" role="radiogroup" aria-labelledby="tv-title">
+    ${TV_CHOICES.map(({id, title, detail}) => tvRow({id, title, detail, isOff,
+    isChosen: (id === WITHOUT_TV) === withoutTv})).join('')}
+  </div></div>`
+
+const tvRow = ({id, title, detail, isChosen, isOff}) => `<div class="ticks">
+    <button type="button" class="choice" role="radio" aria-checked="${isChosen}"
+      tabindex="${isChosen ? 0 : -1}" data-action="choose-tv" data-choice="${id}"${isOff ? ' disabled' : ''}>
+      <span class="radio"></span><span class="row-text"><span class="row-title">${title}</span>
+        <span class="row-detail">${detail}</span></span>
+    </button></div>`
+
+const withoutTvHtml = ({sources, source, answers}) => {
+  const rows = [...recordingRows(sources), ...(hasSourceChoice(sources) ? [] : fetchSettingRows(sources))]
+    .map(({ifForgotten, ...row}) => row)
+  return `<div class="sources">
+  ${unreadHtml(sources)}
+  ${rows.length ? groupTitle({id: 'waiting-title', hint: NEEDS_TV_FIRST,
+    title: hasSourceChoice(sources) ? RECORDINGS_TITLE : FETCH_TITLE}) +
+    ticksHtml({labelledBy: 'waiting-title', answers, rows, isOff: true}) : ''}
+  ${hasSourceChoice(sources) && sourceRows(sources).length > 1 ? waitingSources({sources, source, answers}) : ''}
+  <div class="notice source-note">${withoutTvNote({sources, source, isStayingSaid: sources.isUnread})
+    .map((line) => `<p>${line.replaceAll(' ›', '\u00a0›')}</p>`).join('')}</div></div>`
+}
+
+const waitingSources = ({sources, source, answers}) => `
+  ${groupTitle({id: 'source-title', title: SOURCE_TITLE, hint: NEEDS_TV_FIRST})}
+  <div class="source-list" role="radiogroup" aria-labelledby="source-title">
+    ${sourceRows(sources).map((row) => sourceRow({...row, source, sources, answers, isOff: true,
+    isWaiting: true})).join('')}
+  </div>`
 
 const firstInstall = ({sources, answers, isOff}) => {
   const rows = [...recordingRows(sources), ...fetchSettingRows(sources)]
@@ -20,8 +64,8 @@ const firstInstall = ({sources, answers, isOff}) => {
     ${ticksHtml({labelledBy: 'fetch-title', answers, rows, isOff})}` : `
     <h2>Your recordings and settings</h2>
     <p class="group-hint">${nothingToBring(sources)}</p>`}
-  <p class="file-offer">${FILE_QUESTION} ${fileButton({label: 'Choose file', isOff})}<br>
-    <span class="row-detail">${FILE_CONTENTS}</span></p>`
+  <div class="file-offer"><p>Have a Freetvbox backup file with your settings?</p>
+    ${fileButton({label: 'Choose file', isOff})}</div>`
 }
 
 const choiceOfSource = ({sources, source, answers, isOff}) => `
@@ -60,9 +104,10 @@ const tickRow = ({key, title, detail, ifForgotten, on, isOff}) => `
   </button>`
 
 const sourceRow = ({id, title, detail, warning, source, sources, answers,
-  isOff}) => {
+  isOff, isWaiting = false}) => {
   const isChosen = id === source
-  return `<div class="ticks${id === 'file' ? ' has-file' : ''}">
+  const isFile = id === 'file'
+  return `<div class="ticks${isFile && !sources.file ? ' has-no-file' : ''}">
     <button type="button" class="choice" role="radio" aria-checked="${isChosen}"
       tabindex="${isChosen ? 0 : -1}" data-action="choose-source" data-choice="${id}"${isOff ? ' disabled' : ''}>
       <span class="radio"></span>
@@ -70,23 +115,25 @@ const sourceRow = ({id, title, detail, warning, source, sources, answers,
         <span class="row-detail">${keepDatesTogether(detail)}${
   warning ? ` <span class="is-older">${warning}</span>` : ''}</span></span>
     </button>
-    ${id === 'file' ? `<p class="source-file">${chosenFile({...sources, isOff})}</p>` : ''}
-    ${id === 'fetch' ? fetchFold({sources, isChosen, answers, isOff}) : ''}
+    ${isFile && !isWaiting && (isChosen || !sources.file) ? `<p class="source-file">${chosenFile({...sources, isOff})}</p>` : ''}
+    ${id === 'fetch' ? fetchFold({sources, isChosen, answers, isOff, isWaiting}) : ''}
   </div>`
 }
 
 const chosenFile = ({file, isOff}) => file
-  ? `${fileName(file.name)} ${fileButton({label: 'Change', spokenLabel: 'Change the backup file', isOff})}`
+  ? `${fileName(file.name)} ${fileButton({label: 'Change', kind: 'link is-inline',
+    spokenLabel: 'Change the backup file', isOff})}`
   : fileButton({label: 'Choose file', spokenLabel: 'Choose a backup file', isOff})
 
-const fileButton = ({label, spokenLabel, isOff}) => `<button type="button" class="link is-inline"
+const fileButton = ({label, spokenLabel, isOff, kind = 'btn is-small'}) => `<button type="button" class="${kind}"
   data-action="choose-file" data-choice="choose-file"${
   spokenLabel ? ` aria-label="${spokenLabel}"` : ''}${isOff ? ' disabled' : ''}>${label}</button>`
 
-const fetchFold = ({sources, isChosen, answers, isOff}) => `
+const fetchFold = ({sources, isChosen, answers, isOff, isWaiting}) => `
   <div class="fold source-extra"${isChosen ? '' : ' inert'}>
     <span id="fetch-fold-title" hidden>${FETCH_TITLE}</span>
-    ${ticksHtml({labelledBy: 'fetch-fold-title', answers, isOff, rows: fetchSettingRows(sources)})}
+    ${ticksHtml({labelledBy: 'fetch-fold-title', answers, isOff,
+    rows: fetchSettingRows(sources).map(({ifForgotten, ...row}) => isWaiting ? row : {...row, ifForgotten})})}
   </div>`
 
 const noteHtml = (view) => {
@@ -97,7 +144,8 @@ const noteHtml = (view) => {
     <div>${lines.map((line) => `<p>${keepDatesTogether(line)}</p>`).join('')}</div></div>`
 }
 
-export const spokenNote = ({sources, source, answers}) => [
+export const spokenNote = ({sources, source, answers, withoutTv}) => withoutTv
+  ? [NEEDS_TV_FIRST, ...withoutTvNote({sources, source})].join(' ') : [
   source === 'fetch' ? 'The Fetch settings are shown.' : '',
   source === 'file' && isOlderFile(sources) ? 'This file is older than your last install.' : '',
   ...sourceNote({sources, source, ticks: answers}).lines

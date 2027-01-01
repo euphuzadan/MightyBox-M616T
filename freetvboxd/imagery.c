@@ -1,4 +1,3 @@
-#include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -10,6 +9,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "folder_reader.h"
 #include "png_picture.h"
 #include "ui.h"
 #include "child_limits.h"
@@ -742,17 +742,17 @@ static void prune_pictures(void) {
 }
 
 static int oldest_picture(char *out, size_t size, int *count) {
-  DIR *directory = opendir(IMAGERY_DIRECTORY);
+  struct folder_reader *directory = folder_open(IMAGERY_DIRECTORY);
   if (!directory) return 0;
   const int64_t expired_before = (int64_t)time(NULL) - PICTURE_KEEP_SECONDS;
   int64_t oldest_stop = 0;
   int found = 0;
   *count = 0;
-  struct dirent *entry;
-  while ((entry = readdir(directory))) {
-    if (strncmp(entry->d_name, "picture-", 8)) continue;
+  struct folder_entry entry;
+  while (folder_next(directory, &entry) > 0) {
+    if (strncmp(entry.name, "picture-", 8)) continue;
     char path[PATH_TEXT];
-    snprintf(path, sizeof path, "%s/%s", IMAGERY_DIRECTORY, entry->d_name);
+    snprintf(path, sizeof path, "%s/%s", IMAGERY_DIRECTORY, entry.name);
     int64_t stop = 0;
     if (stamped_file_read_stamp(path, &stop) || (clock_set() && stop < expired_before)) {
       unlink(path);
@@ -764,7 +764,7 @@ static int oldest_picture(char *out, size_t size, int *count) {
     oldest_stop = stop;
     snprintf(out, size, "%s", path);
   }
-  closedir(directory);
+  folder_close(directory);
   return found;
 }
 

@@ -286,6 +286,11 @@ void schedule_copy(struct schedule_snapshot *snapshot) {
   pthread_mutex_unlock(&schedule_lock);
 }
 
+int schedule_records(const char *uuid) {
+  struct ui_scheduled entry;
+  return find_current(uuid, &entry) && entry.recording_now;
+}
+
 void schedule_refresh(void) {
   pthread_mutex_lock(&schedule_lock);
   if (schedule_started) {

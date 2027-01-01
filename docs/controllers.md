@@ -1,6 +1,6 @@
 # MightyBox game controllers
 
-> **MightyBox RC3 is a [source preview](preview.md).** The controls below describe the intended behaviour. You can run the [local checks](#verification) without a box.
+> **MightyBox RC4 is a [source preview](preview.md).** The controls below describe the intended behaviour. You can run the [local checks](#verification) without a box.
 
 Use Green in the game pad settings to switch between Player 1 and Player 2.
 Pair one pad at a time. Red forgets the selected pad. Only Player 1 navigates

@@ -27,7 +27,7 @@ static void test_unsynced_clock_leaves_kit_missing(void);
 static void test_clock_that_syncs_late_lets_download_go_on(void);
 static void test_unreadable_key_fails_with_reason(void);
 static void test_data_kit_is_ready_without_a_program(void);
-static void test_remove_deletes_an_installed_kit(void);
+static void test_rejected_kit_stays_and_waits(void);
 static void test_kit_of_an_older_tag(void);
 static void make_art_folder(char *folder);
 static void write_text(const char *folder, const char *name, const char *text);
@@ -42,7 +42,7 @@ int main(void) {
   test_clock_that_syncs_late_lets_download_go_on();
   test_unreadable_key_fails_with_reason();
   test_data_kit_is_ready_without_a_program();
-  test_remove_deletes_an_installed_kit();
+  test_rejected_kit_stays_and_waits();
   test_kit_of_an_older_tag();
   if (failures) {
     printf("KIT TEST FAILED (%d)\n", failures);
@@ -122,20 +122,25 @@ static void test_data_kit_is_ready_without_a_program(void) {
   kit_remove_tree(folder);
 }
 
-static void test_remove_deletes_an_installed_kit(void) {
-  const char *test = "remove deletes an installed kit";
+static void test_rejected_kit_stays_and_waits(void) {
+  const char *test = "rejected kit stays and waits";
   char folder[] = "/tmp/kit-art-XXXXXX";
   make_art_folder(folder);
   struct kit_download art = KIT_DOWNLOAD(&art_spec, folder, "/nonexistent/incoming", "TEST ART");
   start_log();
+  kit_reject_installed(&art);
+  expect(kit_state(&art) == KIT_MISSING, test, "only a ready kit is rejected");
   kit_start(&art);
-  const int removed = kit_remove(&art);
+  kit_reject_installed(&art);
+  kit_reject_installed(&art);
+  kit_request(&art);
   char log[LOG_TEXT];
   stop_log(log, sizeof log);
-  expect(removed == 0, test, "remove succeeds");
-  expect(kit_state(&art) == KIT_MISSING, test, "the kit reads as missing");
-  expect(access(folder, F_OK) != 0, test, "the folder is gone");
-  expect(strstr(log, "TEST ART REMOVED") != NULL, test, "logs the removal");
+  expect(kit_state(&art) == KIT_FAILED, test, "no fetch before the wait is over");
+  expect(art.rejections == 1, test, "counted once");
+  expect(kit_usable(&art), test, "the kit stays on the disk");
+  expect(strstr(log, "TEST ART DAMAGED") != NULL, test, "logs the damage");
+  kit_remove_tree(folder);
 }
 
 static void test_kit_of_an_older_tag(void) {

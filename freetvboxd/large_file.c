@@ -30,6 +30,11 @@ uint64_t large_file_size(int fd) {
   return size;
 }
 
+int64_t large_file_read_at(int fd, uint64_t offset, void *bytes, size_t size) {
+  if (large_file_seek(fd, offset)) return -1;
+  return (int64_t)read(fd, bytes, size);
+}
+
 #ifdef SYS__llseek
 int64_t large_file_modified(const char *path) {
   struct stat64 info;

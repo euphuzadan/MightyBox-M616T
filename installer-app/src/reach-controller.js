@@ -1,6 +1,6 @@
-import {findQuestion, reachFailure, secondAddressQuestion}
+import {DARK_TV, findQuestion, reachFailure, secondAddressQuestion}
   from '../../installer/src/reach-words.js'
-import {describeFailure} from './advice.js'
+import {describeFailure, nameTryAgain} from './advice.js'
 
 export const createReach = ({core, connect, viewBoxes, prompt, dropPrompts, emit, platform,
   runLog}) => {
@@ -21,7 +21,7 @@ export const createReach = ({core, connect, viewBoxes, prompt, dropPrompts, emit
       if (!found) return {error: 'no-answer', hasLog: true}
       return {...await connect({address: home}), isLeftover}
     })
-    return reply.error ? {...reply, host} : reply
+    return reply.error ? withButton({reply: {...reply, host}, label: 'Connect'}) : reply
   }
 
   const findHidden = async () => {
@@ -31,9 +31,7 @@ export const createReach = ({core, connect, viewBoxes, prompt, dropPrompts, emit
       session.requireGoing()
       return {boxes: await viewBoxes(boxes), isLeftover}
     })
-    if (!reply.failure) return reply
-    return {...reply, failure: {...reply.failure,
-      advice: reply.failure.advice.replace('Click Connect', 'Click Find it for me')}}
+    return withButton({reply, label: DARK_TV.button})
   }
 
   const onceAtATime = async (question, work) => {
@@ -66,6 +64,10 @@ export const createReach = ({core, connect, viewBoxes, prompt, dropPrompts, emit
 
   return {hasNearbyBox, leftoverAddress, reach, findHidden, cancelReach}
 }
+
+const withButton = ({reply, label}) => reply.failure
+  ? {...reply, failure: {...reply.failure, advice: nameTryAgain({text: reply.failure.advice, label})}}
+  : reply
 
 const cancelled = () => Object.assign(reachFailure({reason: 'stopped', isCancel: true}),
   {isCancel: true})

@@ -1,3 +1,5 @@
+import {withoutPrivateLogLines} from './log-lines.js'
+
 export const redactSecrets = (value, key = '') => {
   if (PRIVATE_KEY.test(key) && ['string', 'number'].includes(typeof value)) return MASK
   if (typeof value === 'string') return redactText(value)
@@ -23,7 +25,7 @@ const BOX_NAME = /\b(freetvbox[-_])[0-9a-f]{4}(?![0-9a-z])/gi
 const IPV4 = /(?<![\d.])(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}(?![\d.])/g
 const IPV6 = /(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]{0,4}:){4})(?=[:]*[0-9a-f])[0-9a-f:]{3,}(?:%\w+)?/gi
 
-const redactText = (text) => text
+const redactText = (text) => withoutPrivateLogLines(text)
   .replace(JSON_NAMED, `$1$2$1$3"${MASK}"`)
   .replace(NAMED, `$1$2$1$3${MASK}`)
   .replace(PLAIN_NAMED, `$1$2${MASK}`)

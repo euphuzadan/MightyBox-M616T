@@ -28,13 +28,12 @@
 #define HEADING_Y ui_px(14)
 #define TAB_COUNT 4
 #define FOOTER_Y RECORDINGS_FOOTER_Y
-#define SHEET_WIDTH ui_px(560)
+#define SHEET_WIDTH MENU_DIALOG_WIDTH
 #define SHEET_ROW_HEIGHT ui_px(52)
 #define SHEET_ROWS 7
 #define SHEET_SHOWN_ROWS 6
 #define SHEET_ROW_GAP ui_px(6)
 #define SHEET_LINE (SHEET_WIDTH - ui_px(48))
-#define SHEET_TOP_LIMIT (LIST_Y - ui_px(12))
 #define DOT_SIZE ui_px(10)
 #define COLOUR_RECORDING 0xff5a5f
 #define DAY_SECONDS 86400
@@ -251,7 +250,6 @@ static void play_all(int target);
 static void unpin(int target);
 static int delete_all_takes(const struct ui_recording *recording);
 static void build_sheet(lv_obj_t *screen);
-static void place_card(void);
 static void rebuild(void);
 static void add_entry(int index);
 static int passes_filter(const struct ui_recording *recording);
@@ -461,6 +459,12 @@ void ui_recordings_schedule_changed(void) {
 
 int ui_recordings_choices_open(void) {
   return sheet_kind != SHEET_NONE || ui_media_sheet_open();
+}
+
+void ui_recordings_close_choices(void) {
+  close_sheet();
+  ui_scheduled_close_sheet();
+  ui_media_close_sheet();
 }
 
 int ui_recordings_in_folder(void) {
@@ -863,6 +867,7 @@ static void build_sheet(lv_obj_t *screen) {
   lv_obj_set_style_bg_color(sheet.card, lv_color_hex(COLOUR_SURFACE_2), 0);
   lv_obj_set_flex_flow(sheet.card, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(sheet.card, ui_px(6), 0);
+  lv_obj_center(sheet.card);
   sheet.title = ui_text(sheet.card, ui_fonts.section, COLOUR_TEXT_1, "");
   lv_label_set_long_mode(sheet.title, LV_LABEL_LONG_MODE_DOTS);
   lv_obj_set_height(sheet.title, lv_font_get_line_height(lv_obj_get_style_text_font(sheet.title, 0)));
@@ -1709,7 +1714,6 @@ static void render_sheet(void) {
   lv_obj_remove_flag(sheet.backdrop, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(sheet.backdrop);
   fit_sheet_list();
-  place_card();
   ui_scroll_row_into_view(sheet.list, sheet.rows[sheet_selected]);
 }
 
@@ -1727,19 +1731,6 @@ static void show_damaged_detail(const struct ui_recording *recording, char *deta
 static void fit_sheet_list(void) {
   const int shown = sheet_count < SHEET_SHOWN_ROWS ? sheet_count : SHEET_SHOWN_ROWS;
   lv_obj_set_height(sheet.list, shown * (SHEET_ROW_HEIGHT + SHEET_ROW_GAP) - SHEET_ROW_GAP);
-}
-
-static void place_card(void) {
-  lv_obj_update_layout(sheet.card);
-  const int height = lv_obj_get_height(sheet.card);
-  const int centred = (PANEL_HEIGHT - height) / 2;
-  const int covers_hints = centred < SHEET_TOP_LIMIT;
-  const int top = covers_hints ? SHEET_TOP_LIMIT : centred;
-  lv_obj_set_pos(sheet.card, CONTENT_X + (CONTENT_WIDTH - SHEET_WIDTH) / 2,
-    CONTENT_Y - RECORDINGS_RAISE + top);
-  if (!covers_hints) return;
-  lv_obj_add_flag(hint_bar, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(disk_label, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void style_choice(int slot, int focused, enum choice picked) {

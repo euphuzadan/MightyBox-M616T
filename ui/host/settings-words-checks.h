@@ -47,14 +47,14 @@ static void expect_updates_row(const struct updates_row_case *shown) {
 }
 
 static void check_preview_updates(void) {
-  struct ui_updates preview = {.preview = 1, .current = "1.0.15-mighty",
+  struct ui_updates preview = {.preview = 1, .current = "1.0.16-mighty",
     .source = "example.org/old-source", .last_check = 1};
   ui_set_updates(&preview);
   press(UI_KEY_OK, 1);
   expect_page_title("Updates");
   lv_obj_t *screen = lv_screen_active();
   expect(text_starts_shown(screen, "Online updates are disabled for this MightyBox") &&
-    words_label(screen, "Version 1.0.15-mighty"), "preview shows the local version and update policy");
+    words_label(screen, "Version 1.0.16-mighty"), "preview shows the local version and update policy");
   expect(!words_label(screen, "Automatic") && !words_label(screen, "Check now") &&
     !words_label(screen, "Install now") && !words_label(screen, "Restore previous version"),
     "preview has no online controls or restore action without a previous version");

@@ -5,7 +5,7 @@ description: What to do when there's no picture, a channel is missing, the remot
 
 # Troubleshooting
 
-> **Freetvbox reference only.** For MightyBox RC3, [report issues here](#bug-reports). Skip the installer, reset, repair and update steps described below.
+> **Freetvbox reference only.** For MightyBox RC4, [report issues here](#bug-reports). Skip the installer, reset, repair and update steps described below.
 
 If you're not sure what's wrong, open Settings › System › Status. It checks the signal, the hard drive, the network and more, and a row with a problem shows a warning. Press OK on the row for the details.
 

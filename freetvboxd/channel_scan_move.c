@@ -50,7 +50,6 @@ static int has_only_copies(const cJSON *channel, const struct move *move);
 static cJSON *spare_of(cJSON *moving, cJSON *twin);
 static int in_use(const char *channel);
 static int booked(const char *channel);
-static int in_personal_file(const char *channel);
 static int hidden(const cJSON *channel);
 static int file_has(const char *path, const char *text);
 static int delete_channel(const cJSON *channel);
@@ -230,24 +229,36 @@ static cJSON *spare_of(cJSON *moving, cJSON *twin) {
 }
 
 static int in_use(const char *channel) {
-  return booked(channel) || in_personal_file(channel);
+  return booked(channel) || channel_scan_in_personal_file(channel);
 }
 
 static int booked(const char *channel) {
-  int found = 0;
-  for (size_t i = 0; i < sizeof booking_grids / sizeof booking_grids[0] && !found; i++) {
-    cJSON *grid = tvh_get_json(booking_grids[i]);
-    if (!grid) return 1;
-    const cJSON *entry;
-    cJSON_ArrayForEach(entry, entries_of(grid)) {
-      found |= !strcmp(tvh_string(entry, "channel"), channel);
-    }
-    cJSON_Delete(grid);
-  }
+  cJSON *bookings = channel_scan_booked_channels();
+  const int found = !bookings || cJSON_GetObjectItemCaseSensitive(bookings, channel);
+  cJSON_Delete(bookings);
   return found;
 }
 
-static int in_personal_file(const char *channel) {
+cJSON *channel_scan_booked_channels(void) {
+  cJSON *channels = cJSON_CreateObject();
+  for (size_t i = 0; i < sizeof booking_grids / sizeof booking_grids[0]; i++) {
+    cJSON *grid = tvh_get_json(booking_grids[i]);
+    if (!grid) {
+      cJSON_Delete(channels);
+      return NULL;
+    }
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, entries_of(grid)) {
+      const char *channel = tvh_string(entry, "channel");
+      if (cJSON_GetObjectItemCaseSensitive(channels, channel)) continue;
+      cJSON_AddTrueToObject(channels, channel);
+    }
+    cJSON_Delete(grid);
+  }
+  return channels;
+}
+
+int channel_scan_in_personal_file(const char *channel) {
   int found = 0;
   for (size_t i = 0; i < sizeof personal_files / sizeof personal_files[0] && !found; i++) {
     found = file_has(personal_files[i], channel);

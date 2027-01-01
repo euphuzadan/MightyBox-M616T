@@ -59,7 +59,7 @@ whole_disk_only() {
   mv $root/dev/sda1 $root/dev/sda
   mkdir -p $root/sys/block $root/sys/$disk $root/sys/$controller/ata2
   ln -s ../$disk $root/sys/block/sda
-  printf '#!/bin/sh\n[ "$1" = 77 ] && exec %s 30\nexec %s 0.05\n' "$(command -v sleep)" \
+  printf '#!/bin/sh\ncase "$1" in 77|78) exec %s 30 ;; esac\nexec %s 0.05\n' "$(command -v sleep)" \
     "$(command -v sleep)" > $root/bin/sleep
 }
 
@@ -99,6 +99,7 @@ disk_appears_at_wait() {
   mv $root/dev/sda1 $root/dev/later
   cat > $root/bin/sleep <<END
 #!/bin/sh
+[ "\$1" = 78 ] && exec $(command -v sleep) 30
 echo >> $root/waits
 [ \$(wc -l < $root/waits) = $1 ] && mv $root/dev/later $root/dev/sda1
 exit 0
@@ -164,7 +165,10 @@ remake_disk() {
 
 test_disk_fails_at_every_step_of_an_update() {
   local phase
-  for phase in $cut_phases; do cut_every_step $phase $root/fail-disk; done
+  for phase in $cut_phases; do
+    cut_every_step $phase $root/fail-disk
+    cut_every_step $phase $root/save-and-fail-disk
+  done
 }
 
 boot_setup() {
@@ -238,7 +242,8 @@ empty_folders() {
     echo 'switch_disk error'
     echo 'echo 3 > /proc/sys/vm/drop_caches'
   } > $root/fail-disk
-  chmod 755 $root/fail-disk
+  printf '#!/bin/sh\nsync\nexec %s/fail-disk\n' $root > $root/save-and-fail-disk
+  chmod 755 $root/fail-disk $root/save-and-fail-disk
 }
 
 power_on() {

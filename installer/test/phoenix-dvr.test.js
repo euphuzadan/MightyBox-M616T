@@ -127,10 +127,13 @@ test('--yes does not skip the stop, but the question and the option do', async (
   await requireStickOut({signs: STICK_IN, ui: assumeYes, ignore: true})
 })
 
+const ASSUMED_START_AFTER_PHOENIX = `HYBROAD_7252 rw runlevel=4 ${STOCK} HYBROAD_SECURE_BOOT`
+
 const boxShell = ({freeKb, signs = '', startUp}) => {
   const commands = []
   const answers = [
-    ['cat /sys/class/net/eth0/address; echo', ['0c:56:5c:00:00:01', 'Version 1.0.1832', '', '4', '',
+    ['cat /sys/class/net/eth0/address; echo', ['0c:56:5c:00:00:01', 'Version 1.0.1832',
+      ASSUMED_START_AFTER_PHOENIX, '4', '',
       '0', 'absent', 'current', 'current', '10.1.2.3/8'].join('\n@@\n')],
     ['strings /dev/mmcblk0p', `MEMCONFIG=${STOCK}\nBOLT_VERSION=1.29.2685\nRUNLEVEL=4` +
       (startUp ? `\nSTARTUP=${startUp}` : '')],

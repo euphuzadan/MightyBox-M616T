@@ -19,9 +19,9 @@ import {UNINSTALL_LOST, NOT_RESTARTED} from '../../installer/src/uninstall.js'
 import {CHECK_AGAIN_MS, NO_REPLY_MS} from '../../installer/src/follow-uninstall.js'
 import {anotherBox, sameMac} from '../../installer/src/same-box.js'
 import {withAdvice} from '../../installer/src/ui.js'
-import {READING_DRIVE, TRIAL_FAILED, TRIAL_REVERTED} from '../../installer/src/install.js'
-import {BOX_RESTARTED, FREETVBOX_REMOVED, NOT_REMOVED} from '../../installer/src/ssh-stop.js'
-import {SSH_STOPPED} from '../../installer/src/ssh-check.js'
+import {READING_DRIVE} from '../../installer/src/install.js'
+import {FREETVBOX_REMOVED} from '../../installer/src/ssh-stop.js'
+import {TRIAL_STOPS} from '../../installer/src/trial-stops.js'
 import {NO_CODE} from '../../installer/src/computer-pairing.js'
 import {shortProblemOf} from '../../installer/src/drive-setup.js'
 import {DRIVE_GUIDE, dataLine, eraseAdvice, eraseWarning, eraseWordFor, isDoubtful} from '../../installer/src/drive-words.js'
@@ -32,7 +32,9 @@ import {plainWords} from '../../installer/src/reach-words.js'
 import {SETTINGS_CHANGED} from '../../installer/src/fetch-return.js'
 import {NO_SOURCES, fileSource} from '../../installer/src/install-choices.js'
 import {readBackupFile} from '../../installer/src/backup-file.js'
-import {answersFor, answersOf, chosenInstall, installsIn, isInstallKey, onlyAgreed} from '../../installer/src/source-choice.js'
+import {hasNoReply} from '../../installer/src/no-reply-words.js'
+import {noteForThisBox} from '../../installer/src/unfinished-install.js'
+import {answersFor, answersOf, areSettingsBack, chosenInstall, installsIn, isInstallKey, onlyAgreed} from '../../installer/src/source-choice.js'
 import {otherFetchLine, spaceWords} from '../../installer/src/clear-fetch-words.js'
 import {cameBackOf} from '../../installer/src/came-back.js'
 
@@ -45,7 +47,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
   const prompts = new Map()
   const state = {running: false, nextPrompt: 1, last: null, backup: null, backupFile: null, backupMac: null,
     canCarryOn: false, stickAllowedOn: null, isWaitStopped: false, drive: null, sources: null,
-    check: null, reading: null, reportText: null, sshPrompt: null, signalPrompt: null}
+    check: null, isFileGone: false, note: null, reading: null, reportText: null, sshPrompt: null, signalPrompt: null}
 
   const prompt = (question) => new Promise((resolve) => {
     const id = state.nextPrompt++
@@ -128,12 +130,14 @@ export const createController = ({core, appVersion, emit, platform = process.pla
       const found = await core.readInstallSources({host, mac: facts.mac}).catch(() => NO_SOURCES)
       state.sources = {mac: facts.mac, list: {...found, isInstalled: Boolean(facts.installed)}}
       return {facts: factsView(facts), sources: sourcesOf(state),
-        unfinished: await core.unfinishedInstall(facts.mac)}
+        unfinished: await noteForThisBox({mac: facts.mac, isInstalled: facts.installed,
+          read: core.unfinishedInstall, forget: core.forgetUnfinishedInstall})}
     } catch (error) {
       runLog.note(`the box check stopped: ${withoutSecrets(error.message)}`)
       const failure = describeFailure(error)
       noteBoxDetails(error)
       return {error: {...failure, boxProblem: shortProblemOf(error), olderBox: error.olderBox ?? null,
+        isNoReply: hasNoReply(error) || hasNoReply(error.cause),
         hasLog: failure.advice.includes(BUG_REPORT),
         hasDiscussion: /discussion on GitHub/.test(failure.advice),
         hasGuide: Boolean(error.advice?.includes(DRIVE_GUIDE))}}
@@ -143,7 +147,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
   }
 
   const noteBoxDetails = (error) =>
-    error.boxDetails?.forEach((line) => runLog.note(withoutSecrets(line)))
+    (error.boxDetails ?? error.cause?.boxDetails)?.forEach((line) => runLog.note(withoutSecrets(line)))
 
   const setBackup = ({backup = null, file = null, mac = null}) =>
     Object.assign(state, {backup, backupFile: file, backupMac: mac})
@@ -233,9 +237,10 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     Object.assign(state, {running: true, last: {host, action: BACK_TO_FETCH, ui, failure: null}})
     emit({type: 'going-back'})
     try {
-      await core.goBackToFetch({host, mac, ui})
+      const result = await core.goBackToFetch({host, mac, ui,
+        onStage: (text) => emit({type: 'going-back', text: `${text}…`})})
       await core.forgetUnfinishedInstall(mac)
-      return {}
+      return result?.filesStay ? {filesStay: true} : {}
     } catch (error) {
       state.last.failure = describeFailure(error)
       noteBoxDetails(error)
@@ -256,21 +261,28 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     return {cleaned: results.filter((result) => result?.loginDeleted).length}
   }
 
-  const noteInstall = async ({action, mac, answers, isCarryingOn}) => {
+  const noteInstall = async ({action, mac, answers, isCarryingOn, withoutTv}) => {
     state.canCarryOn = false
     if (!INSTALLS.includes(action)) return core.forgetUnfinishedInstall(mac)
     const earlier = await core.unfinishedInstall(mac)
     state.canCarryOn = Boolean(earlier)
+    if (!isCarryingOn && state.sources) state.sources.chosenId = null
+    state.note = isCarryingOn && earlier ? {settingsCame: earlier.settingsCame, installId: earlier.installId}
+      : {settingsCame: false, installId: installIdOf({state, mac, answers})}
     const isFromFile = answers?.source === 'file'
-    const file = isFromFile && isCarryingOn && earlier?.backupFile
-    if (file && (!state.backup || file !== state.backupFile)) {
-      setBackup({file, mac, backup: await readBackupFile(file).catch(() => { throw backupGone(file) })})
+    const file = (isFromFile && isCarryingOn && earlier?.backupFile) || null
+    state.isFileGone = false
+    if (file && !hasSettingsBack({state, mac}) && (!state.backup || file !== state.backupFile)) {
+      const backup = await readBackupFile(file).catch(() => null)
+      if (!backup && !withoutTv) throw backupGone(file)
+      state.isFileGone = !backup
+      setBackup(backup ? {file, mac, backup} : {})
     }
-    await core.noteUnfinishedInstall({mac, action, answers,
-      backupFile: isFromFile ? state.backupFile : null})
+    await core.noteUnfinishedInstall({mac, action, answers, withoutTv: action === 'install' && withoutTv,
+      backupFile: isFromFile ? state.backupFile ?? file : null, ...state.note})
   }
 
-  const readSourcesAgain = async ({host, mac, action, answers}) => {
+  const readSourcesAgain = async ({host, mac, action, answers, withoutTv}) => {
     const reader = {install: checkBox, 'bring-in': readFacts}[action]
     if (!reader || !state.sources) return
     const {sources: before} = state
@@ -279,10 +291,11 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     const found = action === 'install' ? sources : facts.sources
     if (!found || found.isUnread) {
       state.sources = before
+      if (withoutTv) return
       throw withAdvice(new Error('The recordings and settings on the hard drive couldn’t be read.'),
         'Wait a minute, then click Try again.')
     }
-    state.sources.chosenId = before.chosenId ??
+    state.sources.chosenId = before.chosenId ?? (action === 'install' ? state.note?.installId : null) ??
       chosenInstall({sources: before.list, source: answers?.source})?.id
   }
 
@@ -291,14 +304,14 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     const task = Object.hasOwn(TASKS, args.action) ? TASKS[args.action] : null
     if (!task) return {error: {message: 'The installer does not have that action.'}}
     return runLog.run({name: args.action, work: () => {
-      const words = choiceWords(args.answers)
+      const words = [choiceWords(args.answers), args.withoutTv && 'without TV channels'].filter(Boolean).join(', ')
       if (words) runLog.note(`choices: ${words}`)
       return runTask({...args, task})
     }})
   }
 
   const runTask = async ({task, host, mac, action, keep, answers, level, typed, checkAgain,
-    isCarryingOn = false}) => {
+    isCarryingOn = false, withoutTv = false}) => {
     Object.assign(state, {running: true, isWaitStopped: false})
     const ui = withRunLog({runLog, ui: createGuiUi({plan: task.plan, emit, prompt,
       answers: task.picksAlone ? {} : null})})
@@ -306,16 +319,16 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     state.last = {host, action, ui, failure: null}
     try {
       if (!['follow', 'bring-in', 'clear-fetch', 'drive', 'erase-drive'].includes(action)) {
-        await noteInstall({action, mac, answers, isCarryingOn})
+        await noteInstall({action, mac, answers, isCarryingOn, withoutTv})
       }
       const target = task.staysPut ? host : await resolveHost({core, host, mac})
       state.last.host = target
       emit({type: 'start', action, host: target, phases: task.plan.phases})
       if (isCarryingOn && failed?.failure && failed.action === action) {
-        await readSourcesAgain({host: target, mac, action, answers})
+        await readSourcesAgain({host: target, mac, action, answers, withoutTv})
       }
       const result = await task.work({core, ui, state, host: target, startedAt: host, mac, keep,
-        answers, level, typed, checkAgain, isCarryingOn, appVersion,
+        answers, level, typed, checkAgain, isCarryingOn, withoutTv, appVersion,
         isStopped: () => state.isWaitStopped})
       if (result?.cancelled) {
         if (INSTALLS.includes(action) && !state.canCarryOn) await core.forgetUnfinishedInstall(mac)
@@ -337,7 +350,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
       if (isUntouched || codeOf(error) === FREETVBOX_REMOVED) await core.forgetUnfinishedInstall(mac)
       ui.fail(failure)
       return {error: failure, ...(codeOf(error) === NOT_RESTARTED && {retry: 'follow'}),
-        ...(TRIALS[codeOf(error)] && {trial: TRIALS[codeOf(error)]})}
+        ...(TRIAL_STOPS[codeOf(error)] && {trial: TRIAL_STOPS[codeOf(error)]})}
     } finally {
       ui.closeShells()
       state.running = false
@@ -369,12 +382,15 @@ export const createController = ({core, appVersion, emit, platform = process.pla
 const sourcesOf = ({sources, backup}) =>
   ({...sources.list, file: backup ? fileSource(backup) : null})
 
-const installBox = (args) => installWith({...args, chosen: chosenFor({...args, isLater: false})})
+const installBox = (args) => installWith({...args,
+  chosen: {...chosenFor({...args, isLater: false}), withoutTv: args.withoutTv,
+    isFileGone: args.state.isFileGone}})
 
 const updateBox = (args) => installWith({...args, chosen: null})
 
-const chosenFor = ({state, mac, answers: given, isLater, isCarryingOn = false}) => {
-  const answers = answersOf(given)
+const chosenFor = ({state, mac, answers: given, isLater, isCarryingOn = false, withoutTv = false}) => {
+  const isBack = isCarryingOn && hasSettingsBack({state, mac})
+  const answers = withoutTv || isBack ? withoutMissingFile({state, answers: answersOf(given)}) : answersOf(given)
   const isSameBox = state.sources && sameMac(state.sources.mac, mac) &&
     Boolean(state.sources.list.isLater) === isLater
   const isFileGone = answers?.source === 'file' && !state.backup
@@ -383,15 +399,26 @@ const chosenFor = ({state, mac, answers: given, isLater, isCarryingOn = false}) 
       'Search for the box again and choose it.')
   }
   const sources = sourcesOf(state)
-  return {answers: isCarryingOn ? stillThere({answers, sources, chosenId: state.sources.chosenId}) : answers,
+  return {answers: isCarryingOn ? stillThere({answers, sources, isBack,
+    chosenId: state.sources.chosenId ?? (isLater ? null : state.note?.installId)}) : answers,
     sources,
     backup: answers.source === 'file' ? state.backup : null}
 }
 
-const stillThere = ({answers, sources, chosenId}) => {
+const hasSettingsBack = ({state: {sources, note}, mac}) =>
+  areSettingsBack({sources: sources?.list, unfinished: note}) && sameMac(sources.mac, mac)
+
+const installIdOf = ({state: {sources}, mac, answers}) => sources && sameMac(sources.mac, mac)
+  ? sources.chosenId ?? chosenInstall({sources: sources.list, source: answers?.source})?.id ?? null : null
+
+const withoutMissingFile = ({state, answers}) => answers?.source === 'file' && !state.backup
+  ? {...answers, source: 'fresh'} : answers
+
+const stillThere = ({answers, sources, chosenId, isBack}) => {
   const isSame = ({id, key}) => chosenId ? id === chosenId : key === answers.source
-  const install = sources.isSettled ? null : installsIn(sources).find(isSame)
-  const source = isInstallKey(answers.source) ? install?.key ?? 'fresh' : answers.source
+  const install = installsIn(sources).find(isSame)
+  const source = isBack ? 'fresh'
+    : isInstallKey(answers.source) ? install?.key ?? 'fresh' : answers.source
   return answersFor({sources, source, ticks: onlyAgreed(answers)})
 }
 
@@ -509,9 +536,6 @@ const TASKS = {
 export const ACTIONS = Object.keys(TASKS)
 
 const BACK_TO_FETCH = 'back-to-fetch'
-const TRIALS = {[TRIAL_REVERTED]: 'reverted', [TRIAL_FAILED]: 'failed', [SSH_STOPPED]: 'kept',
-  [FREETVBOX_REMOVED]: 'removed', [BOX_RESTARTED]: 'failed',
-  [NOT_REMOVED]: 'failed'}
 
 const BACK_TO_FETCH_QUESTION = {kind: 'confirm', title: 'Go back to the Fetch software?',
   detail: 'The box restarts and starts the Fetch software. Your Fetch recordings stay on it.',
@@ -556,6 +580,7 @@ export const boxView = ({found, appVersion, newest = null}) => ({
   ...(isInstalledFork({found, newest}) && {isAnotherVersion: true}),
   ...(found.isSilent && {isSilent: true}),
   ...(found.isOther && {isOther: true}),
+  ...(found.isHung && {isHung: true}),
   level: found.level ?? null,
   ...(found.locked && {installedFrom: found.installedFrom ?? null,
     isUninstallKnown: Boolean(found.isUninstallKnown)})

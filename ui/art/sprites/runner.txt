@@ -1,4 +1,4 @@
-alpha 2368
+alpha 2448
 hero-run-1 0 0 75 93
 hero-run-2 80 0 75 93
 hero-run-3 160 0 75 93
@@ -154,3 +154,4 @@ shield-mark 96 2320 24 27
 runner-life 128 2320 30 27
 runner-life-used 160 2320 30 27
 runner-unlimited 192 2320 45 27
+hero-hang 240 2320 90 117

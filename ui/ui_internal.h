@@ -29,6 +29,7 @@
 #define GAP ui_px(16)
 #define CARD_RADIUS ui_px(16)
 #define MODAL_TINT_OPA LV_OPA_80
+#define MENU_DIALOG_WIDTH ui_px(580)
 #define UI_PICTURE_FADE_MS 250
 #define UI_MODAL_FLAG LV_OBJ_FLAG_USER_3
 #define UI_KEYBOARD_FLAG LV_OBJ_FLAG_USER_4
@@ -888,6 +889,7 @@ struct ui_pip_edge {
   int width;
 };
 
+void ui_pip_create(lv_obj_t *screen);
 void ui_pip_show(const struct ui_pip_view *view);
 struct ui_pip_edge ui_pip_big_edge(void);
 struct ui_pip_edge ui_pip_window_edge(void);
@@ -933,6 +935,7 @@ int ui_channel_total(void);
 int ui_radio_station_count(void);
 int ui_games_menu_shown(void);
 void ui_close_overlays(void);
+int ui_modal_showing(void);
 void ui_close_questions(void);
 void ui_show_line_refusal(const char *message);
 const char *ui_channel_label(int index);
@@ -1117,6 +1120,7 @@ int ui_recordings_focusable(void);
 int ui_recordings_paged(void);
 int ui_recordings_handle_key(enum ui_key key);
 int ui_recordings_choices_open(void);
+void ui_recordings_close_choices(void);
 void ui_recordings_focus(int focused);
 void ui_recordings_show_tab(int scheduled);
 void ui_recordings_open_recording(int index);
@@ -1197,6 +1201,7 @@ int ui_scheduled_at_root(void);
 int ui_scheduled_at_top(void);
 int ui_scheduled_options_open(void);
 int ui_scheduled_sheet_open(void);
+void ui_scheduled_close_sheet(void);
 int ui_scheduled_in_folder(void);
 int ui_scheduled_count(void);
 int ui_scheduled_items(void);

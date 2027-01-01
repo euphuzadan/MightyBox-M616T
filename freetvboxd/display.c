@@ -36,6 +36,7 @@
 #include "display.h"
 #include "display_output.h"
 #include "durable_save.h"
+#include "ended_recordings.h"
 #include "games.h"
 #include "game_art.h"
 #include "game_notice.h"
@@ -51,9 +52,8 @@
 #include "channel_scan.h"
 #include "recordings_wait.h"
 #include "bt_keymap.h"
-#include "infrared_hold.h"
 #include "game_hold.h"
-#include "key_dedupe.h"
+#include "key_presses.h"
 #include "input_shape.h"
 #include "fetch_keymap.h"
 #include "raw_button.h"
@@ -184,8 +184,6 @@ int yhw_board_exitFakeStandby(void);
 #define ODD_EVENTS_LOGGED 6
 #define MAKER_KEYMAPS "/home/hybroad/share/keymap"
 #define OWN_FETCH_KEYMAP "/tmp/freetvbox-keymap-0x4664"
-#define EVENT_HOTPLUG_CODE 0x2f
-#define EVENT_HOTPLUG_RAW 0x10000
 #define REMOTE_KEYS_FILE "/tmp/sda1/freetvbox/remote-keys.txt"
 #define RECORDINGS_ROOT "/tmp/sda1/freetvbox/alpine"
 #define VOLUME_FILE "/tmp/sda1/freetvbox/volume.txt"
@@ -257,7 +255,10 @@ static char playing_stream[UI_CHANNEL_UUID_SIZE];
 static volatile int overlay_hides_layer;
 static int layer_hidden;
 static unsigned player_request;
+static unsigned pip_cover_turn;
+static int pip_window_shows;
 static unsigned pip_sent_id;
+static unsigned ui_loop_turn;
 static unsigned pip_tune_id;
 static unsigned pip_notices_seen;
 static enum ui_player_state player_state_shown;
@@ -284,6 +285,7 @@ static int progress_position_shown = -1;
 static struct ad_break ad_breaks[AD_BREAK_LIMIT];
 static int ad_break_count;
 static uint64_t ad_breaks_skipped;
+static int skips_an_ad_break;
 static unsigned ad_marks_seen;
 static char ad_breaks_path[UI_LONG_TEXT * 2];
 static int ad_break_end_shown = -1;
@@ -308,8 +310,7 @@ static uint32_t last_input_ms;
 static uint32_t last_list_release_ms;
 static int lists_held_now;
 static unsigned library_applied;
-static struct key_dedupe last_key;
-static struct infrared_hold infrared_hold;
+static struct key_presses key_presses;
 static struct game_hold game_hold;
 static volatile int game_hold_covers_silence = 1;
 static int restarting_box;
@@ -492,11 +493,11 @@ static enum ui_seek_picture_state read_seek_picture(int64_t time_ms, int width, 
   uint32_t *pixels, int64_t *shown_ms);
 static void prepare_seek_picture(int64_t time_ms, int width, int height);
 static void apply_ad_break(int position);
+static void skip_in_player(int seconds);
 static void update_guide(void);
 static void restart_box(void);
 static int check_status(void);
 static void handle_codes(void);
-static enum ui_key key_of_signal(const struct remote_signal *signal);
 static int other_remote_wanted(uint32_t code);
 static void log_bluetooth_key(enum ui_key key, enum key_source source,
   const struct remote_signal *signal, int accepted);
@@ -504,7 +505,6 @@ static void log_extra_button(enum ui_key key, uint32_t code);
 static void take_captured_button(const struct remote_signal *signal);
 static int pad_key_goes_to_game(uint32_t code);
 static void handle_key(enum ui_key key);
-static enum key_source key_source_of(uint32_t code);
 static int show_updating_on_key(void);
 static void apply_update_notices(void);
 static void show_update_notice(enum update_notice notice, const char *version);
@@ -596,6 +596,7 @@ static void stay_on(void);
 static void standby_after_no_use(void);
 static void apply_library(unsigned *applied);
 static void show_library(unsigned *applied);
+static int library_records(const char *uuid);
 static void show_saved_lists(void);
 static void stop_deleted_stream(void);
 static void end_stream_trial(const char *kept_id);
@@ -613,6 +614,7 @@ static const struct ui_guide_channel *guide_channel_of(int number);
 static const char *title_of(const struct ui_guide_event *event);
 static void note_programme_change(int64_t moment);
 static void apply_schedule(unsigned *applied);
+static void look_after_each_end(void);
 static void apply_voice(void);
 static void apply_text_field(void);
 static void set_sleep_timer(int minutes);
@@ -1074,7 +1076,7 @@ static void *ui_thread(void *argument) {
   ui_set_pip_handlers(&pip_handlers);
   ui_set_pip_corner(settings_pip_corner());
   ui_set_speed_handler(player_set_speed);
-  ui_set_skip_handler(player_skip);
+  ui_set_skip_handler(skip_in_player);
   if (PLAYBACK_TEMPO_SWITCHED_ON) ui_set_tempo_handler(player_set_tempo);
   ui_set_seek_picture_source(&(struct ui_seek_picture_source){read_seek_picture,
     prepare_seek_picture});
@@ -1154,6 +1156,7 @@ static void *ui_thread(void *argument) {
   int64_t next_status = 0;
   keys_read_since_ms = monotonic_ms();
   for (;;) {
+    ui_loop_turn++;
     last_ui_loop_ms = monotonic_ms();
     if (hardware_ready) chip_watchdog_pet();
     apply_kids();
@@ -1170,6 +1173,7 @@ static void *ui_thread(void *argument) {
     apply_library(&library_applied);
     apply_guide(&guide_marks_applied);
     apply_schedule(&schedule_applied);
+    look_after_each_end();
     apply_live_takeback();
     apply_reminders(&reminders_applied);
     apply_voice();
@@ -1304,11 +1308,11 @@ static void *input_thread(void *argument) {
     printf("FREETVBOXD KEY %s KIND=%u AT_MS=%lld\n", input, (unsigned)kind,
       (long long)monotonic_ms());
     if (kind == EVENT_RELEASE) continue;
-    if (code == EVENT_HOTPLUG_CODE && raw == EVENT_HOTPLUG_RAW) {
+    if (input_shape_tv_connected(kind, code, raw)) {
       tv_cec_note_hotplug();
       display_output_note_hotplug();
     }
-    if (input_shape_of_tv(kind, code)) continue;
+    if (input_shape_no_button(kind, code)) continue;
     remote_push_input(code, raw, kind == EVENT_REPEAT);
   }
   return NULL;
@@ -1709,7 +1713,7 @@ static void handle_codes(void) {
       continue;
     }
     if (remote_code_is_pad(code) && (standing_by || pad_key_goes_to_game(code))) continue;
-    if (!ui_message_holds_key(key_of_signal(&signal))) note_use();
+    if (!ui_message_holds_key(key_presses_key(&signal))) note_use();
     remote_pressed_at = monotonic_seconds();
     remote_was_pressed = 1;
     if (leaves_install_stopped()) continue;
@@ -1722,26 +1726,24 @@ static void handle_codes(void) {
       continue;
     }
     if (!remote_learning()) {
-      const enum key_source source = key_source_of(code);
-      const enum ui_key key = key_of_signal(&signal);
-      if (signal.infrared && remote_button_held(key, signal.repeated, signal.at_ms)) continue;
-      const int accepted = key_dedupe_accept(&last_key, key, source, &signal);
-      log_bluetooth_key(key, source, &signal, accepted);
+      const struct key_press press = key_presses_hear(&key_presses, &signal);
+      const enum ui_key key = press.key;
+      log_bluetooth_key(key, press.source, &signal, press.accepted);
       if (signal.infrared) game_hold_learn_remote(&game_hold, key, &signal);
       const int kept = keep_game_key(key, &signal);
-      if (!accepted || signal.still_down) continue;
-      const int pressed = !signal.infrared || infrared_hold_accept(&infrared_hold, key, &signal);
-      if (kept || (!pressed && waits_for_second_start(&signal))) continue;
+      if (!press.accepted || signal.still_down) continue;
+      if (kept || (!press.starts && waits_for_second_start(&signal))) continue;
       log_extra_button(key, code);
       if (remote_switches_tv_to_box(code, key)) tv_cec_note_own_key();
-      ui_games_note_press_source(source == KEY_SOURCE_BLUETOOTH || game_takes_keys(),
-        signal.infrared ? infrared_hold.held : signal.repeated);
-      key_repeated = signal.repeated || (signal.infrared && infrared_hold.held);
+      ui_games_note_press_source(press.source == KEY_SOURCE_BLUETOOTH || game_takes_keys(),
+        signal.infrared ? key_presses.infrared.held : signal.repeated);
+      key_repeated = signal.repeated || (signal.infrared && key_presses.infrared.held);
       press_game_key(key, &signal);
       continue;
     }
     if (remote_learning_cancels(code)) {
-      key_dedupe_accept(&last_key, remote_translate(code), key_source_of(code), &signal);
+      key_dedupe_accept(&key_presses.last, remote_translate(code), key_presses_source(code),
+        &signal);
       settings_screen_cancel_remote_setup("key");
       continue;
     }
@@ -1753,7 +1755,7 @@ static void handle_codes(void) {
     }
     else settings_screen_show_learning(remote_code_is_key(code));
   }
-  const enum ui_key late = infrared_hold_late_press(&infrared_hold, monotonic_ms());
+  const enum ui_key late = infrared_hold_late_press(&key_presses.infrared, monotonic_ms());
   if (late != UI_KEY_NONE) {
     key_repeated = 0;
     ui_games_note_press_source(game_takes_keys(), 0);
@@ -1776,9 +1778,9 @@ static int keep_game_key(enum ui_key key, const struct remote_signal *signal) {
 }
 
 static int waits_for_second_start(const struct remote_signal *signal) {
-  if (!ui_game_file_showing() || !infrared_hold.waits ||
-    infrared_hold.waits_since_ms != signal->at_ms) return 1;
-  infrared_hold_press_now(&infrared_hold);
+  if (!ui_game_file_showing() || !key_presses.infrared.waits ||
+    key_presses.infrared.waits_since_ms != signal->at_ms) return 1;
+  infrared_hold_press_now(&key_presses.infrared);
   return 0;
 }
 
@@ -1813,12 +1815,6 @@ static void end_game_holds(void) {
   }
 }
 
-static enum ui_key key_of_signal(const struct remote_signal *signal) {
-  const enum ui_key key = remote_translate(signal->code);
-  if (key != UI_KEY_NONE || !signal->infrared) return key;
-  return remote_button_extra_key(signal->code);
-}
-
 static int other_remote_wanted(uint32_t code) {
   if (settings_screen_capturing_button()) return 1;
   return !remote_learning() && remote_button_extra_key(code) != UI_KEY_NONE;
@@ -1838,8 +1834,8 @@ static void log_extra_button(enum ui_key key, uint32_t code) {
 }
 
 static void take_captured_button(const struct remote_signal *signal) {
-  const enum ui_key key = key_of_signal(signal);
-  key_dedupe_accept(&last_key, key, key_source_of(signal->code), signal);
+  const enum ui_key key = key_presses_key(signal);
+  key_dedupe_accept(&key_presses.last, key, key_presses_source(signal->code), signal);
   settings_screen_capture_button(&(struct button_press){
     .code = signal->code, .key = key, .infrared = signal->infrared, .repeated = signal->repeated,
     .at_ms = signal->at_ms,
@@ -1853,11 +1849,6 @@ static void note_pad_use(void) {
 
 static int pad_key_goes_to_game(uint32_t code) {
   return ui_game_file_showing() && remote_translate(code) != UI_KEY_MENU;
-}
-
-static enum key_source key_source_of(uint32_t code) {
-  if (remote_code_is_tv_key(code)) return KEY_SOURCE_TV_REMOTE;
-  return remote_code_is_key(code) ? KEY_SOURCE_BLUETOOTH : KEY_SOURCE_INFRARED;
 }
 
 static void handle_key(enum ui_key key) {
@@ -3273,6 +3264,9 @@ static void show_library(unsigned *applied) {
     own_stream_logos_show(library_view.channels, library_view.channel_count);
   }
   recording_state_applied = state;
+  if (ended_recordings_shown(shown_recordings, shown_recording_count, library_records)) {
+    guide_refresh_marks();
+  }
   memcpy(shown_recordings, library_view.recordings,
     sizeof shown_recordings[0] * (size_t)library_view.recording_count);
   shown_recording_count = recording_state_apply(shown_recordings, library_view.recording_count,
@@ -3284,6 +3278,15 @@ static void show_library(unsigned *applied) {
   ui_set_recordings(shown_recordings, shown_recording_count);
   if (library_changed || recording_marks_changed()) show_channels();
   if (blocks_changed) display_parental_changed();
+}
+
+static int library_records(const char *uuid) {
+  for (int i = 0; i < library_view.recording_count; i++) {
+    if (!strcmp(library_view.recordings[i].uuid, uuid)) {
+      return library_view.recordings[i].recording_now;
+    }
+  }
+  return 0;
 }
 
 static void stop_deleted_stream(void) {
@@ -3336,12 +3339,25 @@ static void apply_schedule(unsigned *applied) {
     ui_set_schedule(schedule_view.recordings, schedule_view.recording_count, schedule_view.series,
       schedule_view.series_count);
     *applied = generation;
+    if (ended_recordings_shown(shown_recordings, shown_recording_count, schedule_records)) {
+      recorder_question_look_now();
+    }
   }
   struct ui_clash_prompt prompt;
   if (!kids_control() && schedule_take_clash_prompt(&prompt)) ui_show_clash_prompt(&prompt);
   char message[UI_LONG_TEXT];
   if (schedule_take_message(message, sizeof message)) ui_show_message(message);
   if (outside_stream_take_message(message, sizeof message)) ui_show_message(message);
+}
+
+static void look_after_each_end(void) {
+  static int64_t looked;
+  const int64_t now = (int64_t)time(NULL);
+  if (now == looked) return;
+  if (ended_recordings_due(shown_recordings, shown_recording_count, looked, now)) {
+    recorder_question_look_now();
+  }
+  looked = now;
 }
 
 static void apply_voice(void) {
@@ -3600,7 +3616,14 @@ static void apply_ad_break(int position) {
   const uint64_t bit = index >= 0 ? (uint64_t)1 << index : 0;
   const int skip_now = index >= 0 && settings_skip_ad_breaks() && !(ad_breaks_skipped & bit);
   ad_breaks_skipped |= skip_now ? bit : 0;
+  skips_an_ad_break = skip_now;
   ui_player_set_ad_break(end, skip_now);
+  skips_an_ad_break = 0;
+}
+
+static void skip_in_player(int seconds) {
+  if (skips_an_ad_break) player_skip_ads(seconds);
+  else player_skip(seconds);
 }
 
 static void show_media_request(unsigned request) {
@@ -3648,6 +3671,12 @@ static void show_pip_window(int index, int corner) {
 
 static void swap_pip(void) {
   pip_sent_id = player_pip_swap();
+  if (!pip_window_shows) return;
+  ui_pip_cover_for_swap();
+  lv_refr_now(NULL);
+  pip_cover_turn = ui_loop_turn;
+  present_waiting_frame();
+  if (wait_for_flip()) player_pip_window_covered();
 }
 
 static void move_pip(int corner) {
@@ -3664,18 +3693,19 @@ static void close_pip(void) {
 }
 
 static void cover_pip_window(const struct player_pip_view *pip) {
-  static int drawn;
+  pip_window_shows = pip->beside && pip->window_picture;
   if (pip->window_picture || !pip->open) {
-    drawn = 0;
+    if (pip->settled >= pip_sent_id) pip_cover_turn = 0;
     return;
   }
-  if (drawn) {
+  if (pip_cover_turn == ui_loop_turn) return;
+  if (pip_cover_turn) {
     player_pip_window_covered();
     return;
   }
-  ui_pip_cover_window();
+  ui_pip_keep_covered();
   lv_refr_now(NULL);
-  drawn = 1;
+  pip_cover_turn = ui_loop_turn;
 }
 
 static void apply_pip(const struct player_pip_view *pip) {

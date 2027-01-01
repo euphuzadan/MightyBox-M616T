@@ -1,15 +1,15 @@
 ---
 layout: home
-title: MightyBox RC3
+title: MightyBox RC4
 
 hero:
   name: >-
     <span class="hero-brand"><span class="ftv-wordmark" role="img" aria-label="MightyBox"><span class="ftv-wordmark-free" aria-hidden="true">Mighty</span><span class="ftv-wordmark-box" aria-hidden="true">Box</span></span></span>
   text: >-
-    <span class="hero-line-1">RC3 source preview</span><span class="hero-line-2">for the Fetch Mighty</span>
+    <span class="hero-line-1">RC4 source preview</span><span class="hero-line-2">for the Fetch Mighty</span>
   tagline: >-
-    MightyBox builds on James Furey’s Freetvbox v1.0.15 for the M616T.
-    RC3 is for code review only. Keep your current software in place.
+    MightyBox builds on James Furey’s Freetvbox v1.0.16 for the M616T.
+    RC4 is for code review only. Keep your current software in place.
     Installation and recovery still need hardware testing.
   actions:
     - theme: brand
@@ -40,11 +40,11 @@ features:
     linkText: Check relay settings
 ---
 
-**Reviewing RC3 requires no device or login.** The desktop app runs in simulator
+**Reviewing RC4 requires no device or login.** The desktop app runs in simulator
 mode only. The installer CLI accepts only help and version requests. There is
 no supported MightyBox installer or automatic update.
 
-RC3 identifies the source revision. The device version remains `1.0.15-mighty`.
+RC4 identifies the source revision. The device version remains `1.0.16-mighty`.
 Include the Git commit when reporting test results.
 
 The Freetvbox reference pages describe the original software. Its installer can

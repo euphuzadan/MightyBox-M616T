@@ -9,7 +9,7 @@ const ALLOWED = [
   'freetvboxd GET /(status|network|signal/groups|settings|streams|favourites|reminders|agents)',
   'freetvboxd GET /(channels/hidden|schedule/(clashes|stopping|priority)|refresh/schedule)',
   'freetvboxd GET /(parental/locked|recordings/deleted|media/places|power/wake|power/standby)',
-  'freetvboxd GET /key/(volup|voldown|mute)',
+  'freetvboxd GET /key/(volup|voldown|mute)(/answer)?',
   'freetvboxd GET /agent/(state|recording-states|screen.bmp)',
   'freetvboxd POST /agents(/check)?',
   'freetvboxd DELETE /agents/[0-9a-f]{16}',

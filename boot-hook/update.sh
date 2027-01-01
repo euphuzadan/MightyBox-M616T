@@ -127,7 +127,7 @@ revert_after_quick_boots() {
 }
 
 kids_menu_on() {
-  [ -f $settings_lock ] && [ -f $kids_menu_rules ] || return 1
+  is_gone $settings_lock || is_gone $kids_menu_rules && return 1
   ! grep -qE '^(opens=0|locked=0)$' $kids_menu_rules
 }
 
@@ -200,13 +200,18 @@ confirm() {
 }
 
 restore_previous() {
-  [ -d $previous ] || { note "no previous files to restore"; return 0; }
+  [ -d $previous ] || { previous_is_gone; return; }
   stage_previous && place_previous
+}
+
+previous_is_gone() {
+  is_gone $previous || { note "could not read the previous files"; return 1; }
+  note "no previous files to restore"
 }
 
 stage_previous() {
   for name in $data_files; do
-    [ -f $previous/$name ] || continue
+    is_gone $previous/$name && continue
     cp $previous/$name $data/$name.new && chmod 755 $data/$name.new ||
       { discard_staged_data; return 1; }
   done
@@ -216,7 +221,7 @@ stage_previous() {
 place_previous() {
   local failed=0
   for name in $data_files; do
-    if [ -f $previous/$name ]; then
+    if ! is_gone $previous/$name; then
       mv $data/$name.new $data/$name || cmp -s $previous/$name $data/$name || failed=1
     elif grep -qxF "$name" $previous/absent 2>/dev/null; then
       rm -f $data/$name
@@ -306,7 +311,7 @@ check_scripts() {
   for name in $data_files; do
     case $name in *.sh) ;; *) continue ;; esac
     [ -f $next/$name ] || continue
-    sh -n $next/$name || block_version "$1" "$name does not parse"
+    sh -n $next/$name || stop_apply "$1" "$name does not parse"
   done
 }
 
@@ -315,8 +320,8 @@ save_previous() {
   mkdir -p $previous.new || return 1
   : > $previous.new/absent
   for name in $data_files; do
-    if [ -f $data/$name ]; then cp $data/$name $previous.new/$name || return 1
-    else echo $name >> $previous.new/absent
+    if is_gone $data/$name; then echo $name >> $previous.new/absent
+    else cp $data/$name $previous.new/$name || return 1
     fi
   done
   echo "$1" > $previous.new/version || return 1
@@ -335,7 +340,7 @@ save_abilities() {
 stage_files() {
   : > $trial_files.new || return 1
   for name in $data_files; do
-    [ -f $next/$name ] || continue
+    is_gone $next/$name && continue
     cp $next/$name $data/$name.new && chmod 755 $data/$name.new || return 1
     echo "$(md5sum $next/$name | cut -d' ' -f1) $name" >> $trial_files.new || return 1
   done
@@ -353,14 +358,6 @@ stop_apply() {
   discard_staged_data
   note "apply of $1 stopped: $2"
   record_failure "$1"
-  sync
-  exit 1
-}
-
-block_version() {
-  note "apply of $1 stopped: $2"
-  echo "$1" > $state/failed
-  rm -rf $next
   sync
   exit 1
 }
@@ -444,6 +441,11 @@ stop_tvheadend() {
   if pidof tvheadend > /dev/null; then note "TVHeadend still running after ${waited}s"
   else note "TVHeadend stopped after ${waited}s"
   fi
+}
+
+is_gone() {
+  case "$(ls -d $1 2>&1)" in *": No such file or directory") return 0 ;; esac
+  return 1
 }
 
 number_in() {

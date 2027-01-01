@@ -17,6 +17,8 @@ enum kids_play_place { KIDS_PLAYS_RECORDING, KIDS_PLAYS_GAME, KIDS_PLAYS_OWN_GAM
 static struct voice_event heard_event;
 static int heard_waits;
 static int kids_pip_shown;
+static enum tv_volume_answer box_volume_answer = TV_VOLUME_NOT_REFUSED;
+static unsigned box_volume_presses;
 
 static struct ui_bluetooth box_bluetooth = {.connected = 1};
 
@@ -37,9 +39,14 @@ int sleep_timer_choice(int minutes) {
   return minutes;
 }
 
-int tv_cec_press_tv_key(uint8_t code) {
+unsigned tv_cec_press_tv_key(uint8_t code) {
   (void)code;
-  return 0;
+  return ++box_volume_presses;
+}
+
+enum tv_volume_answer tv_cec_volume_answer(unsigned press) {
+  (void)press;
+  return box_volume_answer;
 }
 
 int updates_clock_synced(void) {

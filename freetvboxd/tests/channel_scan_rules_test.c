@@ -15,6 +15,9 @@ static void test_unknown_frequencies(void);
 static void test_offsets(void);
 static void test_duplicates(void);
 static void test_worst_case(void);
+static void test_left_the_air(void);
+static void test_same_station(void);
+static void test_leftover_broadcasts(void);
 static void test_leftovers(void);
 static void test_weak_reading(void);
 static void test_better_reading(void);
@@ -32,6 +35,7 @@ static void test_both_copies_listed(void);
 static void test_no_turns(void);
 static void test_ids(void);
 static void test_pairs(void);
+static void test_moved_house(void);
 static struct channel_scan_quality measured(int strength, int rounds, int bad_rounds, int hour);
 static struct channel_scan_mux mux(uint32_t frequency, int services, int onid, int tsid,
   int added_now);
@@ -46,6 +50,9 @@ int main(void) {
   test_offsets();
   test_duplicates();
   test_worst_case();
+  test_left_the_air();
+  test_same_station();
+  test_leftover_broadcasts();
   test_leftovers();
   test_weak_reading();
   test_better_reading();
@@ -63,6 +70,7 @@ int main(void) {
   test_no_turns();
   test_ids();
   test_pairs();
+  test_moved_house();
   if (failures) {
     fprintf(stderr, "channel_scan_rules_test: %d failure%s\n", failures, failures == 1 ? "" : "s");
     return 1;
@@ -203,11 +211,70 @@ static void test_duplicates(void) {
   expect(channel_scan_duplicates(old_copies, 2, doomed) == 0, test, "muxes from before stay");
 }
 
+static void test_leftover_broadcasts(void) {
+  const char *test = "leftovers of a scan";
+  const int64_t began = 1798747445;
+  struct channel_scan_mux ten = mux(219500000, 26, 4116, 1538, 0);
+  ten.scanned_ok = 1;
+  ten.scanned_at = began + 300;
+  const struct channel_scan_service bare = {544, 0, ""};
+  const struct channel_scan_service unnumbered = {1, 0, "SBS ONE HD"};
+  const struct channel_scan_service real = {1569, 10, "10 HD"};
+  const int64_t ghosts = 1798696480;
+  expect(channel_scan_leftover(&bare, ghosts, 1, began, &ten) &&
+    channel_scan_leftover(&unnumbered, ghosts, 1, began, &ten), test, "the 17 of the first box");
+  expect(channel_scan_leftover(&bare, began + 100, 0, began, &ten), test, "no name and no number");
+  expect(channel_scan_leftover(&unnumbered, began - 1, 1, began, &ten), test,
+    "a name without a number, seen before the scan");
+  expect(!channel_scan_leftover(&unnumbered, began, 1, began, &ten), test, "seen in the scan");
+  expect(!channel_scan_leftover(&unnumbered, began - 1, 0, began, &ten), test,
+    "a frequency with no numbers at all");
+  expect(!channel_scan_leftover(&real, began - 3600, 1, began, &ten), test,
+    "a numbered broadcast with a time of the last hour");
+  expect(channel_scan_leftover(&real, ghosts, 1, began, &ten), test, "a numbered one of 14 hours ago");
+  expect(channel_scan_leftover(&unnumbered, ten.scanned_at - 901, 1, 0, &ten) &&
+    !channel_scan_leftover(&unnumbered, ten.scanned_at - 900, 1, 0, &ten), test,
+    "without a scan of our own the last scan of TVHeadend counts");
+  ten.scan_failed = 1;
+  expect(channel_scan_leftover(&real, began + 100, 1, began, &ten), test, "a failed frequency");
+}
+
+static void test_same_station(void) {
+  const char *test = "same station";
+  const struct channel_scan_service bold = {1573, 12, "10 Bold"};
+  const struct channel_scan_service shouted = {1700, 0, "10 BOLD"};
+  const struct channel_scan_service canberra = {1701, 12, "10 BOLD Canberra"};
+  const struct channel_scan_service other = {1573, 13, "10 Bold +1"};
+  const struct channel_scan_service bare = {1, 0, ""};
+  expect(channel_scan_same_station(&bold, &shouted), test, "one name in other letters");
+  expect(channel_scan_same_station(&bold, &canberra), test, "one number with a local name");
+  expect(!channel_scan_same_station(&bold, &other), test, "another name and number");
+  expect(!channel_scan_same_station(&bare, &bare), test, "nothing to compare");
+}
+
+static void test_left_the_air(void) {
+  const char *test = "off air";
+  const int64_t scan = 1798624041;
+  struct channel_scan_mux one = mux(177500000, 5, 4115, 1, 0);
+  one.scanned_ok = 1;
+  one.scanned_at = scan;
+  expect(!channel_scan_left_the_air(scan - 2 * 3600, &one), test, "two hours old is a live time");
+  expect(!channel_scan_left_the_air(scan - 3 * 3600, &one), test, "three hours is not enough");
+  expect(channel_scan_left_the_air(scan - 3 * 3600 - 1, &one), test, "more than three hours is");
+  expect(!channel_scan_left_the_air(0, &one), test, "a broadcast with no time is not judged");
+  one.scanned_ok = 0;
+  expect(!channel_scan_left_the_air(scan - 86400, &one), test, "a failed scan proves nothing");
+  expect(channel_scan_seen_together(scan - 5, scan), test, "seen in one scan");
+  expect(!channel_scan_seen_together(scan - 6, scan), test, "seen before the other came");
+}
+
 static void test_worst_case(void) {
   const char *test = "worst case";
   const int stages = 2 * CHANNEL_SCAN_SCAN_SECONDS + 2 * CHANNEL_SCAN_NUMBER_SECONDS +
-    CHANNEL_SCAN_COMPARE_SECONDS +
-    CHANNEL_SCAN_MOVE_SECONDS + CHANNEL_SCAN_MAP_SECONDS;
+    CHANNEL_SCAN_COMPARE_SECONDS + CHANNEL_SCAN_HOME_SECONDS + CHANNEL_SCAN_ARRIVAL_SECONDS +
+    CHANNEL_SCAN_TUNER_WAIT_SECONDS +
+    CHANNEL_SCAN_MOVE_SECONDS +
+    CHANNEL_SCAN_MAP_SECONDS + CHANNEL_SCAN_TIDY_SECONDS;
   expect(channel_scan_worst_case_seconds(UI_CHANNEL_SCAN_CHECKING_FREQUENCIES, 10) ==
     (10 + CHANNEL_SCAN_OFFSET_LIMIT * CHANNEL_SCAN_OFFSETS) * CHANNEL_SCAN_LOCK_SECONDS + stages,
     test, "locks, frequencies beside the centre, two scans and mapping");
@@ -595,6 +662,40 @@ static void test_pairs(void) {
   const struct channel_scan_service unnumbered = {1, 0, "7 Local"};
   expect(channel_scan_pair(&unnumbered, &copies[2]) == CHANNEL_SCAN_DIFFERENT_SERVICE, test,
     "a network with no numbers keeps its names apart");
+}
+
+static void test_moved_house(void) {
+  const char *test = "moved house";
+  struct channel_scan_mux muxes[] = {
+    mux(177500000, 8, 4115, 1282, 0), mux(226500000, 16, 4112, 545, 0),
+    mux(557500000, 16, 4112, 561, 1),
+  };
+  muxes[0].scanned_ok = muxes[1].scanned_ok = 0;
+  const struct channel_scan_reading none = {.tuner_found = 1};
+  const struct channel_scan_reading strong = reading(80, 0);
+  struct channel_scan_reading readings[] = {none, none, strong};
+  expect(channel_scan_moved_house(muxes, readings, 3), test,
+    "no old frequency locks and a new one is strong");
+  readings[1] = reading(30, 900);
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "one old one still locks, badly");
+  readings[1] = none;
+  readings[1].half_locked = 1;
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "or shows a carrier");
+  readings[1] = (struct channel_scan_reading){0};
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "or was not read: no tuner");
+  readings[1] = none;
+  expect(!channel_scan_moved_house(muxes, readings, 2), test, "the aerial is out: nothing new");
+  readings[2] = reading(49, 0);
+  readings[2].clean_samples = CHANNEL_SCAN_CLEAN_SAMPLES;
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "the new one is only faint");
+  readings[2] = reading(80, 1);
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "or has errors");
+  readings[2] = strong;
+  muxes[0].scanned_ok = 1;
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "TVHeadend read an old one");
+  muxes[0].scanned_ok = 0;
+  muxes[0].moved_away = muxes[1].moved_away = 1;
+  expect(!channel_scan_moved_house(muxes, readings, 3), test, "the channels went to a copy");
 }
 
 static struct channel_scan_quality measured(int strength, int rounds, int bad_rounds, int hour) {

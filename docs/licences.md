@@ -1,11 +1,11 @@
 ---
 title: Licences
-description: The MightyBox RC3 source preview, the Freetvbox licence, third-party notices and the licences folder on the box.
+description: The MightyBox RC4 source preview, the Freetvbox licence, third-party notices and the licences folder on the box.
 ---
 
 # Licences
 
-**MightyBox RC3 is a [source-only preview](preview.md).** @euphuzadan modified James Furey’s Freetvbox v1.0.15 on 31 December 2026. Both projects are free software under the GNU General Public License version 3 (GPL-3.0). Other projects keep their own licences.
+**MightyBox RC4 is a [source-only preview](preview.md).** @euphuzadan modified James Furey’s Freetvbox v1.0.16 on 31 December 2026. Both projects are free software under the GNU General Public License version 3 (GPL-3.0). Other projects keep their own licences.
 
 ## Contents
 
@@ -59,15 +59,15 @@ Use a fresh build directory when changing revisions. The generator refuses outpu
 
 ## Source offer
 
-RC3 has no supported binary release. The generated `SOURCE-OFFER.txt` identifies this preview and describes its source archive. The original Freetvbox release does not contain MightyBox changes.
+RC4 has no supported binary release. The generated `SOURCE-OFFER.txt` identifies this preview and describes its source archive. The original Freetvbox release does not contain MightyBox changes.
 
 To export the committed fork source for review, run this command at the root of a clean Git checkout. Choose a new output directory.
 
 ```sh
-sh tools/source-bundle.sh 1.0.15-mighty ./mighty-source freetvbox
+sh tools/source-bundle.sh 1.0.16-mighty ./mighty-source freetvbox
 ```
 
-The directory contains `freetvbox-1.0.15-mighty.tar.gz` and `freetvbox-1.0.15-mighty.ref.txt`. Compare the commit in the second file with `git rev-parse HEAD`. The device version alone cannot identify a revision.
+The directory contains `freetvbox-1.0.16-mighty.tar.gz` and `freetvbox-1.0.16-mighty.ref.txt`. Compare the commit in the second file with `git rev-parse HEAD`. The device version alone cannot identify a revision.
 
 The review archive omits separately downloaded dependencies. Before distributing any binaries, supply the matching source, dependency sources and notices alongside them. Include the matching voice kit sources if distributing that kit.
 

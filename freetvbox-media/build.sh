@@ -78,6 +78,7 @@ gcc -std=gnu11 -Wall -Wextra -Werror $FREETVBOX_MEDIA_CFLAGS -ffunction-sections
   /tmp/exfat/*.o /usr/lib/libfuse.a \
   /v/$1/lib/libavformat.a /v/$1/lib/libavcodec.a /v/$1/lib/libswscale.a /v/$1/lib/libswresample.a /v/$1/lib/libavutil.a \
   -lmbedtls -lmbedx509 -lmbedcrypto -lz -lm
+NM=nm sh /v/tools/check-box-program.sh /v/$2
 strip /v/$2
 ls -l /v/$2 | awk "{print \"SIZE\", \$5}"
 ' sh "$libraries" "$program" "$exfat_tarball"

@@ -1,9 +1,11 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "sprite_core.h"
 #include "sprite_sheet.h"
 
 #define FRAME_SIDE 8
+#define SWING_SIDE 64
 #define BACKGROUND 0xff102030U
 #define RED 0xffff0000U
 
@@ -44,6 +46,7 @@ static void test_box(void);
 static void test_polygon(void);
 static void test_draw_turned(void);
 static void test_draw_turned_within(void);
+static void test_draw_swung(void);
 static int near_red(uint32_t pixel);
 static void test_draw_fitted(void);
 static void test_rounded_ring(void);
@@ -88,6 +91,7 @@ int main(void) {
   test_polygon();
   test_draw_turned();
   test_draw_turned_within();
+  test_draw_swung();
   test_draw_fitted();
   test_rounded_ring();
   test_rotate_and_crop();
@@ -731,6 +735,41 @@ static void test_rotate_and_crop(void) {
     piece.width == 2 && piece.height == 1 && piece.pixels[1] == RED && piece.opaque, test,
     "a crop keeps the pixels inside the image and is opaque when they are");
   sprite_image_free(&piece);
+}
+
+static void test_draw_swung(void) {
+  const char *test = "draw swung";
+  static uint32_t turned_pixels[SWING_SIDE * SWING_SIDE];
+  static uint32_t swung_pixels[SWING_SIDE * SWING_SIDE];
+  const struct sprite_frame turned = {turned_pixels, SWING_SIDE, SWING_SIDE, SWING_SIDE};
+  const struct sprite_frame swung = {swung_pixels, SWING_SIDE, SWING_SIDE, SWING_SIDE};
+  struct sprite_image image;
+  expect(!sprite_image_make(&image, 30, 40), test, "the image is made");
+  for (int i = 0; i < 30 * 40; i++) {
+    const int x = i % 30;
+    const int y = i / 30;
+    const int inside = x > 2 && x < 27 && y > 2 && y < 37;
+    image.pixels[i] = inside ? 0xff000000U | (uint32_t)(x * 8) << 16 | (uint32_t)(y * 6) : 0;
+  }
+  sprite_image_prepare(&image);
+  int furthest = 0;
+  for (int degrees = -45; degrees <= 45; degrees += 5) {
+    for (int i = 0; i < SWING_SIDE * SWING_SIDE; i++) {
+      turned_pixels[i] = swung_pixels[i] = BACKGROUND;
+    }
+    const struct sprite_turn turn = {31.3f, 5.0f + (float)(degrees + 45) / 2, 1, (float)degrees};
+    sprite_draw_turned(&turned, &image, turn, SPRITE_FULL_OPACITY);
+    sprite_draw_swung(&swung, &image, turn);
+    for (int i = 0; i < SWING_SIDE * SWING_SIDE; i++) {
+      for (int shift = 0; shift < 24; shift += 8) {
+        const int apart = abs((int)(turned_pixels[i] >> shift & 0xff) -
+          (int)(swung_pixels[i] >> shift & 0xff));
+        if (apart > furthest) furthest = apart;
+      }
+    }
+  }
+  expect(furthest <= 4, test, "a swung image matches a turned one at every angle and frame edge");
+  sprite_image_free(&image);
 }
 
 static void clear_frame(void) {

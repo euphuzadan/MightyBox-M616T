@@ -1,7 +1,10 @@
 #include <ctype.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "durable_save.h"
 #include "no_use.h"
 #include "recording_rules.h"
@@ -90,11 +93,14 @@
 #define MENU_TITLE_FADE_KEY "menu_title_fade"
 #define MENU_TITLE_NAME_KEY "menu_title_name"
 #define LINE_LIMIT 256
+#define PATH_LIMIT 256
 #define DEFAULT_SCREENSAVER_MINUTES 10
 #define LONGEST_SCREENSAVER_MINUTES 60
 
 static pthread_mutex_t settings_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *settings_path;
+static int unread;
+static char *text_at_load;
 static int clock_24_hour;
 static int intro_hold_ms = DEFAULT_INTRO_HOLD_MS;
 static int tv_control = 1;
@@ -168,6 +174,13 @@ static char menu_title_name[UI_TITLE_TEXT_BYTES];
 
 static void write_file(void);
 static void fill_settings(FILE *file);
+static void print_settings(FILE *file);
+static int read_settings(const char *path, char **text);
+static void apply_lines(const char *text, const char *known);
+static int has_line(const char *text, const char *line);
+static char *present_text(void);
+static void take_back(const char *text);
+static int keep_unread_file(void);
 static int valid_sort(int value, int count);
 static enum ui_channel_filter valid_channel_filter(int value);
 static int valid_watch_channels(int value);
@@ -195,18 +208,82 @@ void settings_load(const char *path) {
   durable_save_flush();
   pthread_mutex_lock(&settings_lock);
   settings_path = path;
+  char *text = NULL;
+  unread = read_settings(path, &text);
+  apply_lines(text, NULL);
+  free(text);
+  drop_free_play_choices();
+  free(text_at_load);
+  text_at_load = unread ? present_text() : NULL;
+  if (unread) printf("FREETVBOXD SETTINGS NOT_READ\n");
+  pthread_mutex_unlock(&settings_lock);
+}
+
+static int read_settings(const char *path, char **text) {
+  size_t size = 0;
+  FILE *memory = open_memstream(text, &size);
+  if (!memory) return 1;
   FILE *file = fopen(path, "r");
+  int failed = !file && errno != ENOENT;
   char line[LINE_LIMIT];
-  while (file && fgets(line, sizeof line, file)) {
-    line[strcspn(line, "\r\n")] = '\0';
+  while (file && fgets(line, sizeof line, file)) fputs(line, memory);
+  if (file) {
+    failed = ferror(file) != 0;
+    fclose(file);
+  }
+  return fclose(memory) || failed;
+}
+
+static void apply_lines(const char *text, const char *known) {
+  char line[LINE_LIMIT];
+  for (const char *at = text ? text : ""; *at; at += strcspn(at, "\n"), at += *at == '\n') {
+    snprintf(line, sizeof line, "%.*s", (int)strcspn(at, "\r\n"), at);
     char *equals = strchr(line, '=');
-    if (!equals) continue;
+    if (!equals || (known && has_line(known, line))) continue;
     *equals = '\0';
     load_text(line, equals + 1);
   }
-  if (file) fclose(file);
+}
+
+static int has_line(const char *text, const char *line) {
+  const size_t length = strlen(line);
+  for (const char *at = strstr(text, line); at; at = strstr(at + 1, line)) {
+    if ((at == text || at[-1] == '\n') && at[length] == '\n') return 1;
+  }
+  return 0;
+}
+
+static char *present_text(void) {
+  char *text = NULL;
+  size_t size = 0;
+  FILE *memory = open_memstream(&text, &size);
+  if (!memory) return NULL;
+  print_settings(memory);
+  if (!fclose(memory)) return text;
+  free(text);
+  return NULL;
+}
+
+static void take_back(const char *text) {
+  char *changed = present_text();
+  apply_lines(text, NULL);
+  apply_lines(changed, text_at_load);
   drop_free_play_choices();
-  pthread_mutex_unlock(&settings_lock);
+  free(changed);
+}
+
+static int keep_unread_file(void) {
+  static const char *const endings[] = {"unread", "unread2", "unread3"};
+  for (size_t i = 0; i < sizeof endings / sizeof endings[0]; i++) {
+    char beside[PATH_LIMIT];
+    snprintf(beside, sizeof beside, "%s.%s", settings_path, endings[i]);
+    if (!link(settings_path, beside)) {
+      printf("FREETVBOXD SETTINGS KEPT_AS %s\n", endings[i]);
+      return 1;
+    }
+    if (errno != EEXIST) return 0;
+  }
+  return 0;
 }
 
 static void load_text(const char *key, const char *text) {
@@ -1064,7 +1141,24 @@ static void write_file(void) {
 }
 
 static void fill_settings(FILE *file) {
+  char *text = NULL;
+  const int reads_again = unread && !read_settings(settings_path, &text);
+  const int is_safe = !unread || reads_again || keep_unread_file();
   pthread_mutex_lock(&settings_lock);
+  if (reads_again) take_back(text);
+  if (is_safe) {
+    unread = 0;
+    free(text_at_load);
+    text_at_load = NULL;
+    print_settings(file);
+  } else {
+    durable_save_refuse();
+  }
+  pthread_mutex_unlock(&settings_lock);
+  free(text);
+}
+
+static void print_settings(FILE *file) {
   fprintf(file, "%s=%d\n", CLOCK_KEY, clock_24_hour ? 24 : 12);
   fprintf(file, "%s=%d\n", INTRO_HOLD_KEY, intro_hold_ms);
   fprintf(file, "%s=%d\n", SUBTITLES_KEY, subtitles);
@@ -1142,7 +1236,6 @@ static void fill_settings(FILE *file) {
   fprintf(file, "%s=%d\n", MENU_TITLE_KEY, (int)menu_title);
   fprintf(file, "%s=%d\n", MENU_TITLE_FADE_KEY, menu_title_fade);
   fprintf(file, "%s=%s\n", MENU_TITLE_NAME_KEY, menu_title_name);
-  pthread_mutex_unlock(&settings_lock);
 }
 
 static int valid_watch_channels(int value) {

@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {spawnSync} from 'node:child_process'
-import {stateCommand, parseUninstallState} from '../src/uninstall-state.js'
+import {stateCommand, parseUninstallState, phaseToShow} from '../src/uninstall-state.js'
 import {uninstall} from '../src/uninstall.js'
 import {makeBox, requestOk, boot, at, read, write, finishedTree, finalTree, STOCK, SCRIPT, BOOT_SCRIPT,
   assertUninstalled} from './uninstall-fixtures.js'
@@ -44,19 +44,19 @@ const ui = ({confirms = true} = {}) => ({step: async (label, action) => action()
   table: () => {}, line: () => {}, info: () => {}, warn: () => {}, canAnswer: () => true,
   interactive: () => true, ask: async () => 'uninstall', confirm: async () => confirms})
 
-const run = ({box, options = {}, ...more}) => uninstall({host: 'box', ui: ui(more), options,
-  connect: async () => shellOf(box), loadState: async () => ({originalMemconfig: STOCK}),
+const run = ({box, options = {}, shell = shellOf(box), ...more}) => uninstall({host: 'box', ui: ui(more), options,
+  connect: async () => shell, loadState: async () => ({originalMemconfig: STOCK}),
   saveState: async () => {}, dropCopies: async () => [], saveCopy: async () => null,
   readPayload: async () => ({data: {freetvboxd: Buffer.alloc(10)},
     copy: {}, home: {'uninstall.sh': fs.readFileSync(SCRIPT), 'boot.sh': fs.readFileSync(BOOT_SCRIPT)}})})
 
 test('the state of a box with the real uninstall script', () => {
   const box = boxWithSystemFiles()
-  assert.deepEqual(stateOf(box), {mac: MAC, level: null, installed: true, phase: 'none'})
+  assert.deepEqual(stateOf(box), {mac: MAC, level: null, installed: true, phase: 'none', neverStarts: false})
   requestOk(box, 'b')
   assert.equal(stateOf(box).phase, 'waiting')
   boot(box, {UNINSTALL_STOP_AFTER: 'fetch'})
-  assert.deepEqual(stateOf(box), {mac: MAC, level: 'b', installed: true, phase: 'stopped'})
+  assert.deepEqual(stateOf(box), {mac: MAC, level: 'b', installed: true, phase: 'stopped', neverStarts: false})
   for (const script of ['boot', 'uninstall']) {
     write(box.root, 'proc/77/cmdline', `sh\0/root/freetvbox/${script}.sh\0run\0`)
     assert.equal(stateOf(box).phase, 'running')
@@ -68,7 +68,18 @@ test('the state of a box with the real uninstall script', () => {
 test('a box without Freetvbox has no uninstall state', () => {
   const box = boxWithSystemFiles()
   fs.rmSync(at(box, 'root/freetvbox'), {recursive: true})
-  assert.deepEqual(stateOf(box), {mac: MAC, level: null, installed: false, phase: 'none'})
+  assert.deepEqual(stateOf(box), {mac: MAC, level: null, installed: false, phase: 'none', neverStarts: false})
+})
+
+test('a request that waits on a box that never starts Freetvbox counts as stopped', () => {
+  const box = boxWithSystemFiles()
+  requestOk(box, 'a')
+  for (const [start, shown] of [[`rw runlevel=4 ${STOCK}`, 'waiting'], ['rw runlevel=4 HYBROAD_SECURE_BOOT', 'stopped'],
+    ['', 'waiting']]) {
+    write(box.root, 'proc/cmdline', `${start}\n`)
+    assert.deepEqual([stateOf(box).phase, phaseToShow(stateOf(box))], ['waiting', shown], start)
+  }
+  for (const phase of ['none', 'running', 'stopped']) assert.equal(phaseToShow({phase, neverStarts: true}), phase)
 })
 
 test('the command asks for the uninstall, and the box then runs it to the end', async () => {
@@ -77,6 +88,25 @@ test('the command asks for the uninstall, and the box then runs it to the end', 
   assert.equal(stateOf(box).phase, 'waiting')
   assert.equal(boot(box).status, 0)
   assertUninstalled(box, {runlevel: '1'})
+})
+
+test('a PhoenixDVR stick in the box stops a new and an unfinished uninstall before any change', async () => {
+  const fresh = boxWithSystemFiles()
+  const stopped = boxWithSystemFiles()
+  requestOk(stopped, 'b')
+  boot(stopped, {UNINSTALL_STOP_AFTER: 'fetch'})
+  for (const box of [fresh, stopped]) {
+    const {phase} = stateOf(box)
+    const shell = shellOf(box)
+    const withStick = {...shell, run: async (command) => command.startsWith('while read -r device')
+      ? {code: 0, output: 'PHOENIX_STICK'} : shell.run(command)}
+    const options = {deleteRecordings: true}
+    await assert.rejects(run({box, options, shell: withStick}), ({message, advice}) =>
+      message === 'The PhoenixDVR USB stick is in the box.' &&
+      advice === 'Nothing was changed. Take the stick out of the box, then try again.')
+    assert.equal(stateOf(box).phase, phase)
+    assert.ok(await run({box, options}))
+  }
 })
 
 test('a second run finishes an uninstall that stopped after any step', async () => {

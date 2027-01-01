@@ -5,7 +5,7 @@ description: What Freetvbox does on a Fetch Mighty, what you need, and what stay
 
 # What Freetvbox is
 
-> **Freetvbox reference only.** MightyBox RC3 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 Freetvbox is free software that turns a Fetch Mighty set-top box into a free-to-air TV box and recorder. It replaces the Fetch software, so you don't need a Fetch account or a subscription, and it works with the Fetch remote you already have. It's built for speed, with none of the old clutter.
 

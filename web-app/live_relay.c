@@ -173,9 +173,7 @@ int live_relay_serve(int client, const char *channel_uuid, const char *channel_n
     http_reply_error(client, 503, "No tuner is free");
     status = 503;
   }
-  pthread_mutex_lock(&live_lock);
-  stream->upstream = stream->hold = -1;
-  pthread_mutex_unlock(&live_lock);
+  attach_sockets(stream, -1, -1);
   if (upstream >= 0) close(upstream);
   if (hold >= 0) close(hold);
   release_place(stream);

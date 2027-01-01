@@ -4,6 +4,7 @@ import {ONE_OFFS, keptChannelMatch, restoredFiles, rulesPlan} from './kept-setti
 import {buttonName, namesOf, unmatchedParts} from './kept-rest.js'
 import {missingLines} from './not-restored.js'
 import {currentFiles, restoreContext, stageFiles} from './kept.js'
+import {withoutUnread} from './waiting-settings.js'
 import {REGEX_SYNTAX, SAME_SHOW_SUFFIX} from './fetch-series.js'
 import {withAdvice} from './ui.js'
 
@@ -33,7 +34,7 @@ export const readBackupFile = async (file) => {
   if (found.isDirectory()) throw isAFolder()
   if (size > BACKUP_BYTES_LIMIT) throw notABackup()
   const bytes = await fs.readFile(file)
-  return {name: path.basename(file), backup: parseBackup(textOf(bytes))}
+  return {name: path.basename(file), file: path.resolve(file), backup: parseBackup(textOf(bytes))}
 }
 
 export const parseBackup = (text) => {
@@ -128,11 +129,14 @@ const restoreOn = async ({shell, client, backup, now}) => {
   const context = await restoreContext({client})
   const ruleUuids = new Map(rulesPlan({contents, context})
     .filter(({action}) => action === 'exists').map(({uuid, newUuid}) => [uuid, newUuid]))
-  const files = restoredFiles({contents, context, current: await currentFiles({shell}),
+  const current = await currentFiles({shell})
+  const planned = restoredFiles({contents, context, current,
     entryUuids: new Map(), ruleUuids, now})
   if (backup.remote_buttons) {
-    files['remote-buttons'] = buttonsText({buttons: backup.remote_buttons, index: context.index})
+    planned['remote-buttons'] = buttonsText({buttons: backup.remote_buttons, index: context.index})
   }
+  const files = withoutUnread({files: planned, unread: current.unread})
+  const isUnread = Object.keys(files).length < Object.keys(planned).length
   await stageFiles({shell, files, markers: []})
   const switchedOff = backup.series.filter(({rule}) => !titleWrittenByBox(rule.title))
     .map(({rule}) => rule.name)
@@ -142,6 +146,7 @@ const restoreOn = async ({shell, client, backup, now}) => {
     buttons: missedButtons({buttons: backup.remote_buttons, index: context.index})}
   return {
     missing,
+    isUnread,
     rules: rules.length - found.series.length,
     favourites: linesIn(files['favourites.txt']),
     settings: true,

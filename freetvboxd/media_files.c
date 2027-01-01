@@ -9,11 +9,11 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "folder_reader.h"
 #include "media_files.h"
 
 #define ROWS_READ_LIMIT 40000
 #define FIRST_ROOM 64
-#define ROW_BUFFER_BYTES 16384
 #define COMBINING_FIRST 0x300
 #define COMBINING_LAST 0x36f
 #define LATIN_FIRST 0xc0
@@ -25,22 +25,6 @@
 #else
 #define LARGE_FILE 0
 #endif
-
-struct rows {
-  int folder;
-#ifdef __linux__
-  long size;
-  long at;
-  _Alignas(8) char buffer[ROW_BUFFER_BYTES];
-#else
-  DIR *directory;
-#endif
-};
-
-struct row {
-  const char *name;
-  int type;
-};
 
 struct facts {
   int folder;
@@ -79,10 +63,8 @@ static int open_mount(const char *mount);
 static int open_below(int folder, const char *path, int flags, int *failed_with);
 static int regular_below(int folder, const char *name);
 static enum media_answer answer_of(int error);
-static int open_rows(int folder, struct rows *rows);
-static int next_row(struct rows *rows, struct row *row);
-static void close_rows(struct rows *rows);
-static enum media_answer read_rows(struct rows *rows, int top, struct media_listing *listing);
+static enum media_answer read_rows(struct folder_reader *rows, int top,
+  struct media_listing *listing);
 static int add_entry(struct media_listing *listing, int *room, const char *name,
   const struct facts *facts, enum media_kind kind);
 static int hidden(const char *name);
@@ -116,13 +98,13 @@ enum media_answer media_files_list(const char *mount, const char *folder, enum m
   const int opened = open_below(top, folder, O_DIRECTORY, &error);
   close(top);
   if (opened < 0) return answer_of(error);
-  struct rows rows;
-  if (open_rows(opened, &rows)) {
+  struct folder_reader *rows = folder_open_descriptor(opened);
+  if (!rows) {
     close(opened);
     return MEDIA_NO_MEMORY;
   }
-  const enum media_answer answer = read_rows(&rows, !folder[0], listing);
-  close_rows(&rows);
+  const enum media_answer answer = read_rows(rows, !folder[0], listing);
+  folder_close(rows);
   if (answer != MEDIA_OK) {
     media_listing_free(listing);
     return answer;
@@ -251,60 +233,18 @@ static enum media_answer answer_of(int error) {
   return error == ENOMEM ? MEDIA_NO_MEMORY : MEDIA_UNREADABLE;
 }
 
-#ifdef __linux__
-static int open_rows(int folder, struct rows *rows) {
-  rows->folder = folder;
-  rows->size = 0;
-  rows->at = 0;
-  return 0;
-}
-
-static int next_row(struct rows *rows, struct row *row) {
-  if (rows->at >= rows->size) {
-    rows->size = syscall(SYS_getdents64, rows->folder, rows->buffer, sizeof rows->buffer);
-    rows->at = 0;
-    if (rows->size <= 0) return rows->size ? -1 : 0;
-  }
-  const struct dirent64 *found = (const void *)(rows->buffer + rows->at);
-  rows->at += found->d_reclen;
-  *row = (struct row){found->d_name, found->d_type};
-  return 1;
-}
-
-static void close_rows(struct rows *rows) {
-  close(rows->folder);
-}
-#else
-static int open_rows(int folder, struct rows *rows) {
-  rows->folder = folder;
-  rows->directory = fdopendir(folder);
-  return rows->directory ? 0 : -1;
-}
-
-static int next_row(struct rows *rows, struct row *row) {
-  errno = 0;
-  const struct dirent *found = readdir(rows->directory);
-  if (!found) return errno ? -1 : 0;
-  *row = (struct row){found->d_name, found->d_type};
-  return 1;
-}
-
-static void close_rows(struct rows *rows) {
-  closedir(rows->directory);
-}
-#endif
-
-static enum media_answer read_rows(struct rows *rows, int top, struct media_listing *listing) {
+static enum media_answer read_rows(struct folder_reader *rows, int top,
+  struct media_listing *listing) {
   int room = 0;
   for (int count = 0; ; count++) {
-    struct row row;
-    const int found = next_row(rows, &row);
+    struct folder_entry row;
+    const int found = folder_next(rows, &row);
     if (found <= 0) return found ? answer_of(errno) : MEDIA_OK;
     if (hidden(row.name)) continue;
     const enum media_kind kind = media_kind_of(row.name);
     if (kind == MEDIA_OTHER && row.type == DT_REG) continue;
     struct facts facts;
-    if (read_facts(rows->folder, row.name, &facts)) {
+    if (read_facts(folder_descriptor(rows), row.name, &facts)) {
       if (errno == EIO || errno == ENODEV) return MEDIA_GONE;
       continue;
     }

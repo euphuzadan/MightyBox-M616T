@@ -6,11 +6,11 @@ import {fileURLToPath} from 'node:url'
 export const DOWNLOAD_PAGES = []
 export const VERSION_FILES = ['freetvboxd/freetvboxd.c', 'installer/package.json']
 const RELEASE_VERSION = /^[1-9]\d*\.\d+\.\d+-mighty$/
-const USAGE = 'Usage: node tools/set-version.mjs 1.0.15-mighty [repository folder]'
+const USAGE = 'Usage: node tools/set-version.mjs 1.0.16-mighty [repository folder]'
 
 export const setVersion = async ({root, version}) => {
   if (typeof version !== 'string' || !RELEASE_VERSION.test(version)) {
-    throw new Error(`${version} is not a MightyBox version such as 1.0.15-mighty.`)
+    throw new Error(`${version} is not a MightyBox version such as 1.0.16-mighty.`)
   }
   if (version.length > 15) {
     throw new Error('The MightyBox device version must be at most 15 characters.')

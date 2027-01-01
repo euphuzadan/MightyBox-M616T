@@ -21,6 +21,8 @@ static void test_lockout_survives_restart(void);
 static void test_clear(void);
 static void test_pin_id(void);
 static void test_bad_file(void);
+static void test_unreadable_file(void);
+static void test_read_error(void);
 static void test_read_only_folder(void);
 static void read_file(char *out, size_t size);
 static void write_file(const char *text);
@@ -38,6 +40,8 @@ int main(void) {
   test_clear();
   test_pin_id();
   test_bad_file();
+  test_unreadable_file();
+  test_read_error();
   test_read_only_folder();
   unlink(lock_file);
   if (failures) {
@@ -229,6 +233,54 @@ static void test_bad_file(void) {
   settings_lock_load(lock_file, 0);
   settings_lock_state(0, &state);
   expect(!state.on, "bad file", "a hash with no salt means no lock");
+}
+
+static void test_unreadable_file(void) {
+  char kept[300];
+  snprintf(kept, sizeof kept, "%s.kept", lock_file);
+  settings_lock_set("2468");
+  rename(lock_file, kept);
+  expect(!symlink(lock_file, lock_file), "unreadable", "a file that does not open is there");
+  settings_lock_load(lock_file, 0);
+  struct settings_lock_state state;
+  settings_lock_state(0, &state);
+  expect(state.on, "unreadable", "the lock stays on");
+  int wait = -1;
+  for (int i = 0; i < 6; i++) {
+    expect(settings_lock_check("2468", 0, &wait) == SETTINGS_LOCK_WRONG && !wait, "unreadable",
+      "no PIN opens it, and no try is counted");
+  }
+  struct stat info;
+  expect(!lstat(lock_file, &info) && S_ISLNK(info.st_mode), "unreadable",
+    "no wrong PIN writes over the file");
+  const unsigned before = settings_lock_generation();
+  rename(kept, lock_file);
+  expect(settings_lock_check("1111", 0, &wait) == SETTINGS_LOCK_WRONG, "unreadable",
+    "a wrong PIN stays wrong once the file reads again");
+  expect(settings_lock_generation() != before, "unreadable", "the generation moves");
+  expect(settings_lock_check("2468", 0, &wait) == SETTINGS_LOCK_RIGHT, "unreadable",
+    "the right PIN opens it without a restart");
+  settings_lock_state(0, &state);
+  expect(state.pin_id[0], "unreadable", "the PIN has its id again");
+}
+
+static void test_read_error(void) {
+  unlink(lock_file);
+  mkdir(lock_file, 0700);
+  settings_lock_load(lock_file, 0);
+  struct settings_lock_state state;
+  settings_lock_state(0, &state);
+  expect(state.on, "read error", "the lock stays on");
+  expect(settings_lock_clear() == 0, "read error", "a reset of the PIN always turns it off");
+  int wait = -1;
+  settings_lock_state(0, &state);
+  expect(!state.on && settings_lock_check("1111", 0, &wait) == SETTINGS_LOCK_OFF, "read error",
+    "the lock is off until the next start");
+  rmdir(lock_file);
+  expect(settings_lock_set("1357") == 0, "read error", "a new PIN is saved");
+  settings_lock_load(lock_file, 0);
+  expect(settings_lock_check("1357", 0, &wait) == SETTINGS_LOCK_RIGHT, "read error",
+    "the new PIN works after a restart");
 }
 
 static void test_read_only_folder(void) {

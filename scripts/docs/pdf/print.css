@@ -5,7 +5,7 @@
 @page {
   size: A4;
   margin: 22mm 20mm 20mm;
-  @top-left { content: "MightyBox RC3"; font: 8pt Figtree; color: #5a6672; }
+  @top-left { content: "MightyBox RC4"; font: 8pt Figtree; color: #5a6672; }
   @top-right { content: string(chapter); font: 8pt Figtree; color: #5a6672; }
   @bottom-left { content: "Source preview only · Do not install"; font: 8pt Figtree; color: #5a6672; }
   @bottom-right { content: counter(page) " of " counter(pages); font: 8pt Figtree; color: #5a6672; }

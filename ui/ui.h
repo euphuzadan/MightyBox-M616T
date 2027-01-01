@@ -10,6 +10,7 @@
 
 #define UI_TUNERS 4
 #define UI_LEARNABLE_LAST UI_KEY_MUTE
+#define UI_LIVE_RETURN_MARGIN_SECONDS 3600
 #define UI_TEXT 64
 #define UI_LONG_TEXT 128
 #define UI_CHANNEL_UUID_SIZE 40
@@ -283,6 +284,9 @@ struct ui_weak_result {
   int channels_added;
 };
 
+#define UI_FIRST_FREE_NUMBER 350
+#define UI_LAST_FREE_NUMBER 799
+
 struct ui_channel_scan_status {
   enum ui_channel_scan_stage stage;
   enum ui_channel_scan_refusal refusal;
@@ -295,6 +299,14 @@ struct ui_channel_scan_status {
   int channels_after;
   int channels_moved;
   int faint_added;
+  int channels_separated;
+  int channels_replaced;
+  int channels_renumbered;
+  int listed_renumbered;
+  int renumbered_beside_new;
+  int numbers_shared;
+  int first_new_number;
+  int channels_in_use;
   int not_compared;
   int no_signal;
   int stopping;
@@ -1281,6 +1293,8 @@ int ui_pip_sync(const struct ui_pip_truth *truth);
 void ui_pip_set_window_bars(int narrow_picture);
 void ui_pip_set_small(int small);
 void ui_pip_cover_window(void);
+void ui_pip_cover_for_swap(void);
+void ui_pip_keep_covered(void);
 void ui_pip_show_window_picture(void);
 void ui_set_speed_handler(ui_speed_fn speed);
 void ui_player_set_stream(const struct ui_stream_now *stream);
@@ -1296,6 +1310,7 @@ void ui_player_set_tempo_allowed(int allowed);
 void ui_player_end_tempo(void);
 void ui_set_seek_picture_source(const struct ui_seek_picture_source *source);
 void ui_set_skip_handler(ui_skip_fn skip);
+int ui_return_to_live(void);
 void ui_set_recording_handler(ui_recording_fn recording);
 void ui_set_deleted_handler(ui_recording_fn deleted);
 void ui_player_update(enum ui_player_state state, const char *message);
@@ -1652,7 +1667,7 @@ void ui_game_file_failed(const char *message);
 void ui_set_resolution(enum ui_resolution setting, const char *format_now,
   const char *format_of_automatic);
 void ui_set_surround_sound(enum ui_surround_sound choice);
-void ui_set_picture_rate(enum ui_picture_rate rate);
+void ui_set_picture_rate(int hertz);
 void ui_set_picture_rate_handler(void (*choose)(enum ui_picture_rate rate));
 void ui_set_four_three(enum ui_four_three choice);
 void ui_set_four_three_handler(void (*choose)(enum ui_four_three choice));

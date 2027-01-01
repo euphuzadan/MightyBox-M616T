@@ -18,6 +18,38 @@ static int looks(struct pip_arrival *arrival, uint32_t displayed, uint32_t pts, 
   return pip_arrival_look(arrival, &(struct pip_look){1, displayed, pts}, now_ms);
 }
 
+static void test_calm(void) {
+  const char *test = "calm";
+  struct pip_arrival arrival;
+  int64_t now_ms = 0;
+  uint32_t shown = 0;
+  pip_arrival_begin(&arrival, PIP_NEW_DECODER);
+  pip_arrival_wait_for_calm(&arrival, PIP_CALM_LIMIT_MS);
+  for (; now_ms < 500; now_ms += 20) looks(&arrival, ++shown, 0, now_ms);
+  expect(!looks(&arrival, shown, 0, now_ms + 200), test, "half a second of calm is too short");
+  now_ms += 220;
+  const int64_t again_ms = now_ms;
+  while (!looks(&arrival, ++shown, 0, now_ms)) now_ms += 20;
+  expect(now_ms - again_ms == PIP_CALM_MS, test, "the wait begins again after a stand");
+  pip_arrival_begin(&arrival, PIP_NEW_DECODER);
+  pip_arrival_wait_for_calm(&arrival, 20000);
+  for (now_ms = 10000; now_ms < 13000; now_ms += 20) {
+    pip_arrival_hold_calm(&arrival, now_ms);
+    expect(!looks(&arrival, ++shown, 0, now_ms), test, "it waits for the main decoder");
+  }
+  for (; now_ms < 13500; now_ms += 20) looks(&arrival, ++shown, 0, now_ms);
+  const int64_t fell_ms = now_ms;
+  shown = 0;
+  while (!looks(&arrival, ++shown, 0, now_ms)) now_ms += 20;
+  expect(now_ms - fell_ms == PIP_CALM_MS, test, "a counter that falls begins the wait again");
+  pip_arrival_begin(&arrival, PIP_NEW_DECODER);
+  pip_arrival_wait_for_calm(&arrival, 30000);
+  for (now_ms = 25000; now_ms < 30000; now_ms += 200) {
+    expect(!looks(&arrival, ++shown, 0, now_ms), test, "a picture with stands waits");
+  }
+  expect(looks(&arrival, ++shown, 0, 30000), test, "but not without end");
+}
+
 static void test_arrivals(void) {
   const char *test = "arrivals";
   struct pip_arrival arrival;
@@ -129,6 +161,7 @@ int main(void) {
   test_window_rects();
   test_separate_windows();
   test_arrivals();
+  test_calm();
   test_sizes();
   test_tuners();
   test_ui_rules();

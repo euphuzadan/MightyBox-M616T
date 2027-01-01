@@ -10,6 +10,11 @@
 #define DESCRIPTOR_EAC3 0x7a
 #define DESCRIPTOR_EXTENSION 0x7f
 #define EXTENSION_SUPPLEMENTARY_AUDIO 0x06
+#define STREAM_PRIVATE_SECTIONS 0x05
+#define STREAM_PRIVATE_DATA 0x06
+#define STREAM_HEVC 0x24
+#define STREAM_DSMCC_FIRST 0x0a
+#define STREAM_DSMCC_LAST 0x0d
 #define AUDIO_TYPE_DESCRIPTION 3
 #define EDITORIAL_DESCRIPTION 1
 #define TELETEXT_TYPE_SUBTITLE 2
@@ -58,6 +63,8 @@ static int find_pmt_pids(const unsigned char *data, size_t size, uint16_t *pids,
 static int read_program(const unsigned char *data, size_t size, uint16_t pmt_pid,
   struct ts_tracks *tracks);
 static int read_streams(const unsigned char *section, unsigned end, struct ts_tracks *tracks);
+static int section_is_whole(const unsigned char *section, const unsigned char *packet);
+static int never_video(unsigned stream_type);
 static void read_descriptors(const unsigned char *at, unsigned length, struct stream_facts *facts);
 static void read_teletext(const unsigned char *at, unsigned length, struct stream_facts *facts);
 static const char *audio_codec(unsigned stream_type, const struct stream_facts *facts);
@@ -143,7 +150,9 @@ static int read_program(const unsigned char *data, size_t size, uint16_t pmt_pid
     if (!section || section[0] != 0x02) continue;
     const unsigned end = section_end(section, data + at);
     if (end < 12) continue;
-    return read_streams(section, end, tracks);
+    const int failed = read_streams(section, end, tracks);
+    tracks->only_sound &= !failed && section_is_whole(section, data + at);
+    return failed;
   }
   return 1;
 }
@@ -151,6 +160,7 @@ static int read_program(const unsigned char *data, size_t size, uint16_t pmt_pid
 static int read_streams(const unsigned char *section, unsigned end, struct ts_tracks *tracks) {
   unsigned at = 12 + (((section[10] & 0x0f) << 8) | section[11]);
   int found = 0;
+  int maybe_video = 0;
   while (at + 5 <= end) {
     const unsigned stream_type = section[at];
     const uint16_t pid = (uint16_t)(((section[at + 1] & 0x1f) << 8) | section[at + 2]);
@@ -160,6 +170,8 @@ static int read_streams(const unsigned char *section, unsigned end, struct ts_tr
     read_descriptors(section + at + 5, length, &facts);
     const char *codec = audio_codec(stream_type, &facts);
     if (codec) add_audio(tracks, pid, codec, &facts);
+    maybe_video |= !codec && !never_video(stream_type);
+    tracks->has_hevc |= stream_type == STREAM_HEVC;
     if (facts.teletext_subtitle && !tracks->teletext_pid) {
       tracks->teletext_pid = pid;
       tracks->subtitle_page = facts.page;
@@ -168,7 +180,18 @@ static int read_streams(const unsigned char *section, unsigned end, struct ts_tr
     at += 5 + length;
   }
   order_main_first(tracks);
+  tracks->only_sound = tracks->audio_count && !maybe_video && at == end;
   return !found;
+}
+
+static int section_is_whole(const unsigned char *section, const unsigned char *packet) {
+  const unsigned length = ((section[1] & 0x0f) << 8) | section[2];
+  return section + 3 + length <= packet + TS_PACKET_SIZE;
+}
+
+static int never_video(unsigned stream_type) {
+  return stream_type == STREAM_PRIVATE_SECTIONS || stream_type == STREAM_PRIVATE_DATA ||
+    (stream_type >= STREAM_DSMCC_FIRST && stream_type <= STREAM_DSMCC_LAST);
 }
 
 static void read_descriptors(const unsigned char *at, unsigned length, struct stream_facts *facts) {

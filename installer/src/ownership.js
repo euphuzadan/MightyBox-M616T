@@ -30,7 +30,7 @@ export const cliOwnershipLines = [OWNERSHIP_BOX_LINE, OWNERSHIP_SUBSCRIPTION_LIN
 
 export const OWNERSHIP_TICK = 'This box is mine to change, and my Fetch account is closed.'
 
-export const OWNERSHIP_LINK_LABEL = 'Is my box mine to change?'
+export const OWNERSHIP_LINK_LABEL = 'How to check'
 
 export const showOwnership = ({ui}) => {
   ui.title(OWNERSHIP_TITLE)

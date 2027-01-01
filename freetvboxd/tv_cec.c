@@ -44,6 +44,7 @@ int NEXUS_Cec_GetStatus(void *cec, void *status);
 #define CEC_NAME_LIMIT 14
 #define CEC_OUTBOX_SIZE 16
 #define CEC_KEY_PAIR 2
+#define CEC_ANSWER_LOOK_US 20000
 #define CEC_KEY_FRAME_LIMIT 8
 #define CEC_ADDRESS_BYTES_BEFORE_OPCODE 2
 #define CEC_ABORT_WRONG_MODE 0x01
@@ -72,6 +73,7 @@ static pthread_cond_t outbox_filled = PTHREAD_COND_INITIALIZER;
 static volatile int hotplug_noted;
 static struct tv_follow follow;
 static struct tv_power_report power_report;
+static struct tv_volume tv_volume;
 static struct tv_ask_plan ask_plan = {.awake = 1};
 static char osd_name[CEC_NAME_LIMIT + 1];
 static struct cec_box box = {
@@ -153,7 +155,9 @@ static void receive_message(const uint8_t *buffer, unsigned length, const uint8_
 static void log_frame(const struct cec_frame *frame);
 static void answer_frame(const struct cec_frame *frame, uint8_t logical);
 static void post_replies(const struct cec_reply *replies, int count);
-static void post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]);
+static int post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]);
+static void send_key_press(const struct cec_reply *press);
+static void note_key_refusal(const struct cec_frame *frame);
 static int key_pair_fits(void);
 static void add_to_outbox(const struct cec_reply *reply);
 static unsigned outbox_room(void);
@@ -242,14 +246,43 @@ int tv_cec_tv_busy_elsewhere(void) {
   return busy;
 }
 
-int tv_cec_press_tv_key(uint8_t code) {
-  if (!ready) return -1;
-  const struct cec_reply press[CEC_KEY_PAIR] = {
+unsigned tv_cec_press_tv_key(uint8_t code) {
+  const struct cec_reply pair[CEC_KEY_PAIR] = {
     {"USER_CONTROL_PRESSED", CEC_ADDRESS_TV, CEC_USER_CONTROL_PRESSED, {code}, 1},
     {"USER_CONTROL_RELEASED", CEC_ADDRESS_TV, CEC_USER_CONTROL_RELEASED, {0}, 0},
   };
-  post_key_pair(press);
-  return 0;
+  pthread_mutex_lock(&reply_lock);
+  const unsigned press = tv_volume_press(&tv_volume, code, monotonic_ms());
+  pthread_mutex_unlock(&reply_lock);
+  const int reachable = ready;
+  if (reachable && post_key_pair(pair)) return press;
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_drop(&tv_volume, press, reachable ? TV_VOLUME_NO_ROOM : TV_VOLUME_LOST);
+  pthread_mutex_unlock(&reply_lock);
+  return press;
+}
+
+enum tv_volume_answer tv_cec_volume_answer(unsigned press) {
+  pthread_mutex_lock(&reply_lock);
+  const enum tv_volume_answer answer = tv_volume_answer(&tv_volume, press, monotonic_ms());
+  pthread_mutex_unlock(&reply_lock);
+  return answer;
+}
+
+enum tv_volume_answer tv_cec_newest_volume_answer(void) {
+  pthread_mutex_lock(&reply_lock);
+  const enum tv_volume_answer answer = tv_volume_recent_answer(&tv_volume, monotonic_ms());
+  pthread_mutex_unlock(&reply_lock);
+  return answer;
+}
+
+enum tv_volume_answer tv_cec_await_volume_answer(unsigned press) {
+  enum tv_volume_answer answer = tv_cec_volume_answer(press);
+  while (answer == TV_VOLUME_WAITING) {
+    usleep(CEC_ANSWER_LOOK_US);
+    answer = tv_cec_volume_answer(press);
+  }
+  return answer;
 }
 
 void tv_cec_note_own_key(void) {
@@ -516,9 +549,21 @@ static void *outbox_thread(void *argument) {
     const struct cec_reply reply = outbox[outbox_tail];
     outbox_tail = (outbox_tail + 1) % CEC_OUTBOX_SIZE;
     pthread_mutex_unlock(&box_lock);
-    send_reply(&reply);
+    if (reply.opcode == CEC_USER_CONTROL_PRESSED) send_key_press(&reply);
+    else send_reply(&reply);
   }
   return NULL;
+}
+
+static void send_key_press(const struct cec_reply *press) {
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_note_sending(&tv_volume, press->operands[0]);
+  pthread_mutex_unlock(&reply_lock);
+  const int rc = send_message(press->name, press->destination, press->opcode,
+    (int)press->operand_count + 1, press->operands);
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_note_sent(&tv_volume, rc == 0, monotonic_ms());
+  pthread_mutex_unlock(&reply_lock);
 }
 
 static void *query_thread(void *argument) {
@@ -942,6 +987,7 @@ static void receive_message(const uint8_t *buffer, unsigned length, const uint8_
   }
   log_frame(&frame);
   read_reply(&frame);
+  note_key_refusal(&frame);
   answer_frame(&frame, logical);
   handle_key_frame(&frame);
 }
@@ -1023,13 +1069,14 @@ static void post_replies(const struct cec_reply *replies, int count) {
   pthread_mutex_unlock(&box_lock);
 }
 
-static void post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]) {
+static int post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]) {
   pthread_mutex_lock(&box_lock);
   const int fits = key_pair_fits();
   for (int i = 0; fits && i < CEC_KEY_PAIR; i++) add_to_outbox(&pair[i]);
   if (fits) pthread_cond_signal(&outbox_filled);
   pthread_mutex_unlock(&box_lock);
   if (!fits) printf("FREETVBOXD CEC KEY_NOT_QUEUED\n");
+  return fits;
 }
 
 static int key_pair_fits(void) {
@@ -1075,6 +1122,15 @@ static void handle_key_frame(const struct cec_frame *frame) {
   if (!settings_tv_remote()) return;
   if (key != UI_KEY_NONE) remote_push_tv_key(key, !first_press);
   else remote_push_tv_still_down(hold.key);
+}
+
+static void note_key_refusal(const struct cec_frame *frame) {
+  const int refuses = frame->source == CEC_ADDRESS_TV && frame->opcode == CEC_FEATURE_ABORT &&
+    frame->operand_count >= 1 && frame->operands[0] == CEC_USER_CONTROL_PRESSED;
+  if (!refuses) return;
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_note_abort(&tv_volume, monotonic_ms());
+  pthread_mutex_unlock(&reply_lock);
 }
 
 static void read_reply(const struct cec_frame *frame) {

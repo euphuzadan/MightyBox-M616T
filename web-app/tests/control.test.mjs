@@ -275,6 +275,18 @@ test('keys: each freetvboxd refusal keeps its own message', async () => {
   assert.equal((await call('POST', '/api/v1/keys/nosuchkey')).status, 404)
 })
 
+test('keys: a volume tap returns at once, and its answer is asked apart from it', async () => {
+  const answer = async () => (await call('GET', '/api/v1/keys/answer')).json()
+  assert.deepEqual(await answer(), {answer: 'sent'})
+  await fetch(`${freetvboxd}/mock/refuse-volume?on=1`)
+  const tapped = await call('POST', '/api/v1/keys/volup')
+  const refused = await answer()
+  await fetch(`${freetvboxd}/mock/refuse-volume?on=0`)
+  assert.equal(tapped.status, 200)
+  assert.deepEqual(refused, {answer: 'refused'})
+  assert.equal((await fetch(`${base}/api/v1/keys/answer`)).status, 401)
+})
+
 test('keys: the game pad marks a tap and a held button', async () => {
   for (const press of ['tap', 'held']) {
     const response = await call('POST', `/api/v1/keys/left/${press}`)

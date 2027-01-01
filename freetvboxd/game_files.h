@@ -60,6 +60,8 @@ void game_file_display_name(const char *file_name, char *out, size_t size);
 void game_file_save_path(const char *game_path, const char *saves, const char *suffix, char *out,
   size_t size);
 int game_file_clear_progress(const char *saves, const char *file_name);
+#define GAME_FILE_MISSING 1
+#define GAME_FILE_FOLDER_UNREAD 2
 int game_file_delete(const char *folder, const char *saves, const char *file_name);
 int game_file_compare(const void *one, const void *other);
 int game_files_scan(const char *const *folders, const int *on_usb, int folder_count,

@@ -5,7 +5,7 @@ description: Use MightyBox from your AI apps, your own scripts or a terminal wit
 
 # Developer tools
 
-> **MightyBox RC3 is a [source preview](preview.md).** You can review the tools locally without pairing a device or supplying credentials. The interfaces below can change a running box.
+> **MightyBox RC4 is a [source preview](preview.md).** You can review the tools locally without pairing a device or supplying credentials. The interfaces below can change a running box.
 
 On an existing development box, open Settings › System › Developer on the TV or in the [web app](/using-web-app). Here you can manage AI app access, review the HTTP API and add SSH keys.
 
