@@ -2,6 +2,12 @@
 
 ## Unreleased · RC3 source preview updates
 
+### Optional SAT>IP tuner recovery
+
+- Check for an empty secondary adapter list every 60 seconds. Request rediscovery after two eligible checks. After four, recheck service availability, recording safety and process identity before asking the supervisor to restart only its secondary child.
+- Defer recovery during playback, subscriptions, scans, updates and the 30 minutes before a padded recording start. Limit restarts to two per watchdog run, at least 30 minutes apart.
+- Add [build instructions and regression tests](tools/tuner-recovery/README.md) covering outages, successful rediscovery, restart limits and incomplete recording data. The supervisor and site configuration are supplied separately.
+
 ### Remote and HDMI
 
 - Accept alternate infrared Select (0xc500) while retaining Fetch OK (0x1004) for outgoing commands.

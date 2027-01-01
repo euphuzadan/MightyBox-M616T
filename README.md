@@ -15,6 +15,7 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 ## Updates since RC3
 
+- **Tuner recovery** — The optional [SAT>IP watchdog](tools/tuner-recovery/README.md) can rediscover a missing four-tuner server after it comes back online. It checks for active viewing and upcoming recordings before acting. It requires a separately supervised secondary TVHeadend and is disabled unless you start it.
 - **Remote control** — Both the original Fetch OK code and the alternate infrared centre button select an item. Outgoing OK still uses the original code.
 - **HDMI input** — Ordinary navigation and Select no longer request a switch to MightyBox. Use Menu or Guide on the Fetch remote or a supported Bluetooth remote to request the input. Power and wake handling are unchanged.
 - **Startup** — The boot log now shows when the box waits for drivers or storage, mounts the disk and starts the TV software and supporting services. Disk retries distinguish a missing device from a failed mount.
