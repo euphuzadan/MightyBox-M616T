@@ -1,0 +1,66 @@
+--- a/src/dvr/dvr_rec.c
++++ b/src/dvr/dvr_rec.c
+@@ -1092,6 +1092,45 @@ static char *dvr_find_next_path_component(char *path)
+   return NULL;
+ }
+-
++
++/* Preserve custom profiles and leave escaping, local time and collisions to TVH. */
++static char *
++mighty_recording_pattern(char *pattern, const dvr_entry_t *de, char *out, size_t len)
++{
++  unsigned season = de->de_epnum.s_num, episode = de->de_epnum.e_num;
++  epg_episode_num_t ep = {0};
++  char s[5], e[5], tail;
++  const char *sub;
++
++  if (strcmp(pattern, "$t$n.$x"))
++    return pattern;
++  if ((!season || !episode) && de->de_bcast) {
++    epg_broadcast_get_epnum(de->de_bcast, &ep);
++    if ((season && ep.s_num && season != ep.s_num) ||
++        (episode && ep.e_num && episode != ep.e_num))
++      goto date_only;
++    if (!season) season = ep.s_num;
++    if (!episode) episode = ep.e_num;
++  }
++  if (!season || !episode) {
++    sub = lang_str_get(de->de_subtitle, NULL);
++    if (!sub || (sscanf(sub, "Episode %4[0-9] of Season %4[0-9]%c", e, s, &tail) != 2 &&
++                 sscanf(sub, "S%4[0-9]E%4[0-9]%c", s, e, &tail) != 2))
++      goto date_only;
++    if ((season && season != (unsigned)atoi(s)) ||
++        (episode && episode != (unsigned)atoi(e)))
++      goto date_only;
++    season = atoi(s);
++    episode = atoi(e);
++  }
++  if (season && episode) {
++    snprintf(out, len, "$t - S%02uE%02u - %%Y-%%m-%%d$n.$x", season, episode);
++    return out;
++  }
++date_only:
++  snprintf(out, len, "$t - %%Y-%%m-%%d$n.$x");
++  return out;
++}
++
+ /**
+  * Filename generator
+  *
+@@ -1103,6 +1142,7 @@ static int
+ pvr_generate_filename(dvr_entry_t *de, const streaming_start_t *ss)
+ {
+   char filename[PATH_MAX];
++  char mighty_pattern[80];
+   char path[PATH_MAX + 1];
+   char ptmp[PATH_MAX];
+   char number[16];
+@@ -1146,6 +1186,6 @@ pvr_generate_filename(dvr_entry_t *de, const streaming_start_t *ss)
+   path[l++] = '/';
+   path[l] = '\0';
+-
++
+-  fmtstr = cfg->dvr_pathname;
++  fmtstr = mighty_recording_pattern(cfg->dvr_pathname, de, mighty_pattern, sizeof(mighty_pattern));
+   while (*fmtstr == '/')
+     fmtstr++;

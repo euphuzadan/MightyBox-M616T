@@ -4,7 +4,7 @@ pkgname=tvheadend
 # they use a "rolling release" model
 pkgver=4.3_git20260214
 _commit=5abbcda4d8c82d2d4889452a7056a7bfcd728fc6
-pkgrel=2
+pkgrel=3
 pkgdesc="TV Streaming server for linux"
 url="https://tvheadend.org/"
 arch="all"
@@ -57,6 +57,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/tvheadend/tvheadend/archive/
 	0017-iptv-open-a-plain-HTTP-stream-again-when-a-service-n.patch
 	0018-epg-shorten-the-event-on-air-when-it-overlaps.patch
 	0019-dvr-do-not-book-an-ended-event-for-an-autorec.patch
+	0020-mightybox-recording-names.patch
 	"
 builddir="$srcdir/$pkgname-$_commit"
 

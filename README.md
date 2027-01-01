@@ -34,6 +34,12 @@ A fresh installation from this checkout, watching a recording grow over HDMI, re
 
 ## Recording and playback
 
+New recordings use the scheduled start date in the box’s local time. With the default TVHeadend filename pattern, a recording might appear as `Paramedics - S05E13 - 2027-01-01.ts`. MightyBox uses guide numbers first and can fill gaps from a subtitle such as `Episode 13 of Season 5` or `S05E13`.
+
+If either number is still missing, the filename uses just the title and date, for example `RBT - 2027-01-01.ts`. A second recording with the same name gets a suffix such as `-1.ts`. Existing files and custom filename patterns stay unchanged.
+
+To run the 14 filename regression checks from the repository root, use `node recorder/test-recording-names.cjs` with a C11 compiler available as `cc`, or `node recorder/test-recording-names.cjs zig cc` with Zig.
+
 On firmware `1.0.2622`, MightyBox uses Freetvbox’s reopen fallback when a recording grows past its previous end. It remembers the last valid position if the decoder clock resets and respects Pause and Stop while waiting. You may notice a short pause. The hardware diagnostic identified this mode and six simulated playback scenarios passed.
 
 The ARM daemon handles large directory offsets and rejects symbolic links in the save directory. Startup leaves existing recovery files in place. Keep the boot files, daemon, media helper and games runner together as a matched set.
