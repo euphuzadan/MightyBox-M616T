@@ -11,7 +11,9 @@ import {deleteKeptSets, listKeptSets} from './kept.js'
 import {clearFetchFiles, parseRecordingSpace, recordingSpaceCommand} from './clear-fetch.js'
 import {PVR_DIR, RECORDINGS_DIR_ON_HOST} from './fetch-recordings.js'
 import {laterSources} from './install-choices.js'
+import {missingLines} from './not-restored.js'
 import {bringAcross} from './bring-across.js'
+import {SOME_UNREAD} from './source-choice.js'
 import {askOnce} from './http-reply.js'
 import {ADMIN_USERNAME, createClient} from './tvheadend.js'
 import {redactSecrets} from './redact.js'
@@ -27,9 +29,11 @@ import {readSignalReport} from './signal-report.js'
 import {runLibraryCheck} from './library-check.js'
 import {requireSameBox} from './same-box.js'
 import {installedVersionCommand, versionIn} from './silent-box.js'
-import {processLines, withoutDeviceNames} from './log-lines.js'
+import {processLines, startLines} from './log-lines.js'
 import {READABLE, withReportDrive} from './report-drive.js'
-import {canGoBackToFetch} from './fetch-return.js'
+import {offersWayBack} from './fetch-return.js'
+import {readLibraryFacts, withLibraryFacts} from './library-facts.js'
+import {HOOK_PATH} from './memconfig.js'
 import {isEraseAgreed} from './drive-words.js'
 import {withAdvice} from './ui.js'
 
@@ -49,12 +53,17 @@ export const status = async ({host}) => {
   }
 }
 
-export const doctor = async ({host, mac = null, connect = connectToBox, now = Date.now}) => {
+export const doctor = async ({host, mac = null, connect = connectToBox, now = Date.now,
+  readPayload = loadPayload}) => {
   const shell = await connect({host})
   try {
     const report = await readReport({host, mac, shell: withinTime({shell, now}), rawShell: shell})
     const {error} = await shell.run('true', {timeoutMs: LAST_CHECK_MS})
     if (error) throw lostBox(error)
+    if (!report.box.cmdline.includes(HOOK_PATH)) {
+      report.libraryFacts = await readLibraryFacts({shell, limitMs: LIBRARY_MS,
+        compat: compatFiles(await readPayload().catch(() => null))})
+    }
     return redactSecrets(report)
   } finally {
     shell.close?.()
@@ -64,6 +73,7 @@ export const doctor = async ({host, mac = null, connect = connectToBox, now = Da
 const REPORT_MS = 150000
 const PART_MS = 30000
 const LAST_CHECK_MS = 15000
+const LIBRARY_MS = 60000
 
 export const isShortReport = ({drive, storage}) => !READABLE.includes(drive) ||
   typeof storage === 'string'
@@ -121,7 +131,7 @@ const startLogs = async ({read}) => {
   const starts = {}
   for (const name of START_LOGS) {
     const output = await read(`grep -aE '${START_LINES}' ${box.DATA_DIR}/${name} 2>/dev/null | head -120`)
-    if (output) starts[name] = withoutDeviceNames(output)
+    if (output) starts[name] = startLines(output)
   }
   return starts
 }
@@ -148,11 +158,12 @@ export const resetPin = async ({host, ui}) => {
 export const check = async ({host, ui, options = {}, onReadingDrive}) => {
   const shell = await connectToBox({host})
   try {
-    const facts = await checkBox({shell, onReadingDrive})
-    const payload = await loadPayload().catch(() => null)
-    const assessment = await assessCompatibility({shell, facts, ui, compat: compatFiles(payload),
+    const compat = compatFiles(await loadPayload().catch(() => null))
+    const facts = await withLibraryFacts({shell, ui, compat,
+      work: () => checkBox({shell, onReadingDrive})})
+    const assessment = await assessCompatibility({shell, facts, ui, compat,
       options: {...options, checkLibraries: true}})
-    return {...facts, assessment, canGoBackToFetch: await canGoBackToFetch({shell, found: facts})}
+    return {...facts, assessment, canGoBackToFetch: await offersWayBack({shell, found: facts})}
   } finally {
     shell.close?.()
   }
@@ -247,7 +258,7 @@ export const bringInOnBox = async ({chosen, bring = bringAcross, restart = resta
   const {host, ui} = access
   return onOwnBox(access, async ({shell, mac}) => {
     const client = await signedInClient({shell, mac, host, ui})
-    await ui.step('Save a copy of the Fetch settings on the box', () => snapshotFetchData({shell}))
+    await ui.step('Save a copy of the Fetch settings on the box', () => snapshotFetchData({shell, ui}))
     const across = await bring({shell, client, ui, mac, chosen, isLater: true})
     if (!across.needsRestart) return {mac, across}
     const isRecording = await recordsNow({client}).catch(() => true)
@@ -272,15 +283,18 @@ export const importFromFetch = async ({options = {}, ...access}) => onOwnBox(acc
     const client = await signedInClient({shell, mac, host, ui})
     if (!options.dryRun) {
       await ui.step('Save a copy of the Fetch settings on the box',
-        () => snapshotFetchData({shell}))
+        () => snapshotFetchData({shell, ui}))
     }
     const plan = await ui.step('Read the Fetch recordings and settings',
       () => planFetchImport({shell, client, includeDeleted: options.includeDeleted}))
     if (plan.source === 'none') {
-      throw new Error('No Fetch database or backup files on this box.')
+      throw new Error(plan.isUnread ? SOME_UNREAD : 'No Fetch database or backup files on this box.')
     }
+    if (plan.isUnread) ui.warn(SOME_UNREAD)
     showFetchPlan({ui, plan, redact: options.redact})
     if (options.dryRun) return {dryRun: true}
-    return applyFetchImport({shell, client, ui, plan, redact: options.redact,
+    const done = await applyFetchImport({shell, client, ui, plan, redact: options.redact,
       fixImported: options.fixImported})
+    missingLines({renamed: done.nameless}).forEach((line) => ui.warn(line))
+    return done
   })

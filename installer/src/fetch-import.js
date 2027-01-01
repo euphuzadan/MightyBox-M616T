@@ -6,6 +6,7 @@ import {DATA_DIR} from './box.js'
 import {assertChannelsComplete, countChannels} from './tvheadend.js'
 import {NO_CHANNELS_YET, SCAN_FIRST} from './scan-words.js'
 import {withAdvice} from './ui.js'
+import {isSettingReadable} from './waiting-settings.js'
 import {seriesPlan, createSeriesRules} from './fetch-series.js'
 import {favouritesPlan, favouritesText, readFavourites, writeFavourites, fetchFavouriteWords,
   FAVOURITES_FILE} from './fetch-favourites.js'
@@ -24,9 +25,12 @@ export const installImportDone = async ({shell}) =>
 export const markInstallImportDone = ({shell}) =>
   shell.run(`date > ${INSTALL_IMPORT_MARKER} && sync`)
 
+const readOffered = async ({shell}) =>
+  (await shell.run(`cat ${DATA_DIR}/channel-scan.offered 2>/dev/null`)).output || ''
+
 export const planFetchImport = async ({shell, client, includeDeleted = false}) => {
   await requireChannels({client})
-  await assertChannelsComplete({client}).catch((error) => {
+  await assertChannelsComplete({client, offered: await readOffered({shell})}).catch((error) => {
     throw withAdvice(new Error(`The Fetch import needs every channel first. ${error.message}`),
       'Run "freetvbox install" again to rescan the channels, then import from Fetch.')
   })
@@ -37,9 +41,12 @@ export const planFetchImport = async ({shell, client, includeDeleted = false}) =
     importedFileNames: await importedFileNamesOf({client})})
   const imported = (await client.call('dvr/entry/grid_finished?limit=5000')).entries
     .filter((entry) => /^fetch-import /.test(entry.comment || ''))
-  const currentSettings = await readSettings({shell})
+  const canReadSettings = await isSettingReadable({shell, name: 'settings.conf'})
+  const canReadFavourites = await isSettingReadable({shell, name: 'favourites.txt'})
+  const currentSettings = canReadSettings ? await readSettings({shell}) : ''
   return {
     source: sources.source,
+    isUnread: Boolean(sources.isUnread || library.isCut || !canReadSettings || !canReadFavourites),
     context,
     library: library.recordings,
     recordings,
@@ -48,9 +55,9 @@ export const planFetchImport = async ({shell, client, includeDeleted = false}) =
     relink: relinkPlan({entries: imported, rows: sources.recordings, context,
       progressKeys: await readProgressKeys({shell})}),
     series: seriesPlan({seriesTags: sources.seriesTags, rules: context.rules, context}),
-    favourites: favouritesPlan({sources, context}),
-    existingFavourites: await readFavourites({shell}),
-    settings: settingsPlan({sources, current: currentSettings}),
+    favourites: canReadFavourites ? favouritesPlan({sources, context}) : [],
+    existingFavourites: canReadFavourites ? await readFavourites({shell}) : [],
+    settings: canReadSettings ? settingsPlan({sources, current: currentSettings}) : [],
     currentSettings,
     timezone: timezoneOf(sources.userEnv),
     parental: parentalPlan({localSettings: sources.localSettings,
@@ -116,7 +123,8 @@ const settingsRows = (plan) => [
 
 export const applyFetchImport = async ({shell, client, ui, plan, redact = false,
   fixImported = false}) => {
-  const done = {recordings: 0, notMoved: 0, relinked: 0, series: 0, favourites: 0, settings: 0, parental: 0}
+  const nameless = []
+  const done = {recordings: 0, nameless, notMoved: 0, relinked: 0, series: 0, favourites: 0, settings: 0, parental: 0}
   if (plan.recordings.length && await ui.confirm(
     `Move ${plan.recordings.length} Fetch recordings into TVHeadend? Files move on the same ` +
     'drive; nothing is copied.', 'import-recordings')) {
@@ -131,6 +139,7 @@ export const applyFetchImport = async ({shell, client, ui, plan, redact = false,
     }
     done.recordings = results.filter((r) => r.outcome === 'imported').length
     done.notMoved = failed.length
+    nameless.push(...results.filter((r) => r.isNameless && r.outcome === 'imported').map(({title}) => title))
   }
   if (fixImported && plan.relink.length &&
     await ui.confirm(relinkQuestion(plan.relink), 'fix-imported')) {
@@ -203,6 +212,7 @@ const applySettings = async ({shell, ui, plan}) => {
   const text = mergedSettings({current: plan.currentSettings, plan: plan.settings})
   if (!text) return 0
   const additions = plan.settings.filter((entry) => entry.action === 'add')
+  if (!await isSettingReadable({shell, name: 'settings.conf'})) return 0
   if (!await ui.confirm(`Copy ${additions.map(settingText).join(' and ')} from Fetch ` +
     '(used after the next restart)?', 'import-settings')) return 0
   await ui.step(`Save the settings in ${SETTINGS_FILE}`, () => writeSettings({shell, text}))

@@ -6,8 +6,11 @@ import path from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {DATA_DIR} from '../src/box.js'
 import {makeFailureReport, readBoxDetails, saveFailureReport} from '../src/failure-report.js'
-import {boxLogLines, processLines} from '../src/log-lines.js'
+import {boxLogLines, cecLines, processLines, startLines} from '../src/log-lines.js'
+import {redactSecrets} from '../src/redact.js'
 import {doctor, isShortReport} from '../src/manage.js'
+import {showLoginReport} from '../src/login-report.js'
+import {readSignalReport} from '../src/signal-report.js'
 import {closeDriveCommand} from '../src/report-drive.js'
 import {bootFactsCommand} from '../src/boot-facts.js'
 
@@ -166,6 +169,216 @@ test('a report holds only the last 20 video library errors, apart from the PIP l
   assert.deepEqual(videoLibraryErrorLines, errors.slice(-20))
 })
 
+const pipHealth = (minute, stillMs = 20) => [0, 1].map((tile) =>
+  `FREETVBOXD PIP HEALTH TILE=${tile} RC=0 STILL_MS=${stillMs} DECODED=${minute * 1500}`)
+const PIP_OPENING = ['FREETVBOXD PIP COMMAND KIND=0 ID=4 VALUE=1 TARGET=tv OPEN=0 AT_MS=5000',
+  'FREETVBOXD PIP DECODER TILE=0 SIZE=1920x1088 HANDLE=0x1 AT_MS=5010',
+  'FREETVBOXD PIP WINDOW TILE=1 HANDLE=0x2 CONNECTOR=0x3 ADD_INPUT=0 AT_MS=5020',
+  'FREETVBOXD PIP PLACE TILE=0 RECT=0,0 3840x2160 Z=0 RC=0 AT_MS=5030']
+const OUTPUT_4K = 'FREETVBOXD OUTPUT START SETTING=unchosen LISTS_1080P=2 LISTS_1080I=2 LISTS_720P=2 ' +
+  'KEPT=2160p50'
+
+const pipLinesOf = async (logs) => {
+  const box = await boxWithLogs(logs)
+  const {lastPictureInPictureLines} = await readBoxDetails(box)
+  await fs.rm(box.directory, {recursive: true})
+  return lastPictureInPictureLines
+}
+
+test('a report holds the last opening of the small picture after an hour of health lines', async () => {
+  const minutes = Array.from({length: 60}, (_, minute) => pipHealth(minute)).flat()
+  const lines = await pipLinesOf({'freetvboxd.log': [OUTPUT_4K, ...PIP_OPENING, ...minutes]})
+  assert.deepEqual(lines, [OUTPUT_4K, ...PIP_OPENING, ...pipHealth(0), ...pipHealth(59)])
+})
+
+test('a report holds the opening and the output format after many later lines', async () => {
+  const moves = Array.from({length: 300}, (_, move) => `FREETVBOXD PIP MOVE ONE_UPDATE HOLD_RC=${move}`)
+  const lines = await pipLinesOf({'freetvboxd.log': [OUTPUT_4K, ...PIP_OPENING, ...moves]})
+  assert.deepEqual(lines.slice(0, 5), [OUTPUT_4K, ...PIP_OPENING])
+  assert.equal(lines.at(-1), moves.at(-1))
+  assert.ok(lines.length < 100)
+})
+
+test('a report holds each health line of a small picture that stands still', async () => {
+  const lines = await pipLinesOf({'freetvboxd.log': [...PIP_OPENING, ...pipHealth(0),
+    ...pipHealth(1, 3100), ...pipHealth(2), ...pipHealth(3)]})
+  assert.deepEqual(lines, [...PIP_OPENING, ...pipHealth(0), ...pipHealth(1, 3100), ...pipHealth(3)])
+})
+
+test('a report holds the start and the way back to 4K after many later lines', async () => {
+  const back = ['FREETVBOXD OUTPUT TRY SETTING=1080p HZ=50 FROM=2160p50 TO=1080p50',
+    'FREETVBOXD OUTPUT REVERT TO=2160p50 FAILED=0 NEXT_WAIT_MS=0',
+    'FREETVBOXD OUTPUT TIMEOUT FORMAT=2160p50 REVERTED=1']
+  const start = [OUTPUT_4K, ...back]
+  assert.deepEqual(await pipLinesOf({'freetvboxd.log': start}), start)
+  const moves = Array.from({length: 300}, (_, move) => `FREETVBOXD PIP MOVE HOLD_RC=${move}`)
+  const lines = await pipLinesOf({'freetvboxd.log': [...start, ...moves]})
+  assert.deepEqual(lines.slice(0, 2), [OUTPUT_4K, back[2]])
+})
+
+test('a report holds the format that a person kept, without the name of the TV', async () => {
+  const kept = 'FREETVBOXD OUTPUT KEPT SETTING=1080p FORMAT=1080p50'
+  const lines = await pipLinesOf({'freetvboxd.log': [OUTPUT_4K,
+    'FREETVBOXD OUTPUT TV CONNECTED MAKER=ABC MODEL=LOUNGE', kept]})
+  assert.deepEqual(lines, [OUTPUT_4K, kept])
+})
+
+test('a report keeps the lines that tell why the picture of a recording or live TV went away', () => {
+  const lines = ['FREETVBOXD PLAYER GROWING LENGTH_MS=60000 WRITTEN=1 FED=1',
+    'FREETVBOXD PLAYER GROWING FEED_REFUSED OFFSET=42112 KNOWN=1',
+    'FREETVBOXD PLAYER WAITS_FOR_MORE AT_MS=61000 LENGTH_MS=62000 RC=0',
+    'FREETVBOXD PLAYER STREAM_OPEN AT_MS=5 FROM_MS=1 BEHIND_MS=4 TARGETED=0 RC=0',
+    'FREETVBOXD PLAYER SWITCH_BEGIN AT_MS=5 HOLD_RC=-1',
+    'FREETVBOXD PLAYER STREAM_TICK POSITION_MS=9 PAUSED=0 RESTARTED=1 PTS=4',
+    'FREETVBOXD TIMESHIFT NO_DATA MS=2100', 'FREETVBOXD TIMESHIFT DISK_LOW FREE_MB=900 STOPPING']
+  assert.deepEqual(boxLogLines(lines.join('\n')), lines)
+  assert.deepEqual(boxLogLines('FREETVBOXD PLAYER STREAM_TICK POSITION_MS=9 RESTARTED=0 PTS=4'),
+    ['FREETVBOXD PLAYER …'])
+  assert.deepEqual(boxLogLines('FREETVBOXD PLAYER RECORDING URL=file:///recordings/Harbour.ts RC=0'),
+    ['FREETVBOXD PLAYER …'])
+})
+
+const OPENING = ['FREETVBOXD PLAYER SWITCH_BEGIN AT_MS=22626947 HOLD_RC=0',
+  'FREETVBOXD PLAYER FILE_READS=812 SPACED=3',
+  'FREETVBOXD PLAYER RECORDING URL=file:///recordings/PLAYER SKIP Harbour Kids.ts RC=0',
+  'FREETVBOXD PLAYER PICTURE_SETTLED AT_MS=22627296 SHOWN=1 WAITED_MS=300 SWITCH_MS=349 PTS=2924349088 ' +
+    'TARGETED=0 TARGET_PTS=0 ERROR_MS=0 START_PTS_RC=0 UNFREEZE=0',
+  'FREETVBOXD PLAYER SWITCH_END AT_MS=22627290 MODE_RC=0 OUTPUTS_KEPT=2',
+  'FREETVBOXD PLAYER MOTION AT_MS=22628346 SINCE_KEY_MS=1399 HELD_MS=1050 FROM_PTS=1 PTS=2 STEP_MS=40',
+  'FREETVBOXD PLAYER RESTARTED_HERE AT_MS=695620 STOP_RC=0 FAILED=0 CAUSE=old_end',
+  'FREETVBOXD PLAYER GROWING LENGTH_MS=695600 WRITTEN=1 FED=1 AT_MS=22628400 LIBRARY=3056f1b8']
+const SHOWN_OPENING = OPENING.filter((line) => !line.includes('URL='))
+const START_RECORDING = 'FREETVBOXD PLAYER RECORDING URL=file:///recordings/Harbour-Kids.ts RC=0'
+const LIVE_SWITCH = [...OPENING.filter((line) => /SWITCH_|SETTLED|MOTION/.test(line)),
+  'FREETVBOXD PLAYER START TUNER=1 FREQUENCY=627500000 RC=0', 'FREETVBOXD PLAYER LIVE_RETURN REASON=X HELD=0 RC=0']
+
+const recordingLinesOf = async (logs) => {
+  const box = await boxWithLogs(logs)
+  const {lastRecordingLines} = await readBoxDetails(box)
+  await fs.rm(box.directory, {recursive: true})
+  return lastRecordingLines
+}
+
+test('a report holds the last lines of recordings from three starts, with no title', async () => {
+  const older = 'FREETVBOXD PLAYER RESTARTED_HERE AT_MS=5 STOP_RC=0 FAILED=0'
+  const lines = await recordingLinesOf({'freetvboxd.older.log': [older], 'freetvboxd.previous.log': ['x'],
+    'freetvboxd.log': [START_RECORDING, ...OPENING, 'FREETVBOXD KEY CODE=5', 'FREETVBOXD VOICE HEARD="x"']})
+  assert.deepEqual(lines, [older, ...SHOWN_OPENING])
+  assert.deepEqual(redactSecrets(lines), lines)
+})
+
+test('an opening stays in the report after an hour of other channels and skips', async () => {
+  const skip = 'FREETVBOXD PLAYER SKIP DELTA_MS=30000 FROM_MS=1 TO_MS=30001 RC=0'
+  const lines = await recordingLinesOf({'freetvboxd.log': [START_RECORDING, ...OPENING,
+    ...Array(60).fill(LIVE_SWITCH).flat()]})
+  assert.deepEqual(lines, [...SHOWN_OPENING, ...LIVE_SWITCH.slice(0, 4)])
+  const skipped = await recordingLinesOf({'freetvboxd.log': [START_RECORDING, ...OPENING, ...Array(300).fill(skip)]})
+  assert.equal(skipped.length, 40)
+  assert.deepEqual(skipped.slice(0, 2), OPENING.slice(-2))
+})
+
+test('a report of a box with no recording lines has an empty list', async () => {
+  assert.deepEqual(await recordingLinesOf({'freetvboxd.log': LIVE_SWITCH.slice(-1)}), [])
+})
+
+test('a report keeps each line about a recording, and masks only the one with the title', () => {
+  const lines = [...SHOWN_OPENING, 'FREETVBOXD PLAYER ENDED_BEFORE_IT_BEGAN TRY=1 AT_MS=5',
+    'FREETVBOXD PLAYER TEMPO_STUCK CHOSEN=150 PTS=5 USES=1',
+    'FREETVBOXD PLAYER SKIP DELTA_MS=-10000 FROM_MS=20000 TO_MS=10000 RC=0']
+  assert.deepEqual(boxLogLines(lines.join('\n')), lines)
+  assert.deepEqual(boxLogLines(START_RECORDING), ['FREETVBOXD PLAYER …'])
+})
+
+const PLAYER_LINES = ['DOLBY BEFORE AC3=0 DDP=0', 'DOLBY OFF AC3_AND_EAC3_CHANNELS_CAN_BE_SILENT',
+  'SURROUND_SOUND REASON=START CHOICE=stereo_only HDMI_MODE=0 PCM_ACTIVE=1',
+  'START TUNER=1 FREQUENCY=627500000 BAND=1 VIDEO=4600/H264 AUDIO=4602/AAC-LATM PCR=4600 RC=0',
+  'STALLED CALL=SEEK WAITED_MS=5 PLAN=AFTER_UPDATE ENDS_AT=0 RESTARTS=0', 'RESCUE SAVE_FAILED',
+  'RECORDING_TRACKS RC=0 AUDIO=1 TELETEXT=4605 PAGE=8a1 ONLY_SOUND=0',
+  'TEMPO_ALLOWED=1 HEIGHT=720 RATE_CODE=3', 'MOTION STILL_MS=5 ACTION=START_AGAIN MEDIA=live FIFO=1/2',
+  'MOTION START_AGAIN RC=0', 'MOTION BACK PTS=5',
+  'LIVE_RETUNE SERVICE=0123456789abcdef0123456789abcdef DECODER_REOPENED=0',
+  'LIVE_RETURN REASON=CAUGHT_UP HELD=0 RC=0', 'RESTARTED_HERE AT_MS=5 STOP_RC=0 FAILED=0 CAUSE=old_end',
+  'GROWING LENGTH_MS=5 WRITTEN=1 FED=1 AT_MS=5 LIBRARY=3056f1b8', 'GROWING ENDED LENGTH_MS=5',
+  'GROWING REFUSED RC=-200', 'GROWING FEED_REFUSED OFFSET=5 KNOWN=1', 'GROWING FEED_BEGINS OFFSET=5',
+  'WAITS_FOR_MORE AT_MS=5 LENGTH_MS=6 RC=0', 'PLAYS_ON AT_MS=5 LENGTH_MS=6 RC=0',
+  'STREAM_OPEN AT_MS=5 RC=0', 'SHIFT_OPEN SEGMENT=1 RC=0', 'SWITCH_BEGIN AT_MS=5 HOLD_RC=-1',
+  'SWITCH_END AT_MS=5 MODE_RC=0 OUTPUTS_KEPT=2', 'PICTURE_SETTLED AT_MS=5 SHOWN=1',
+  'SKIP DELTA_MS=-10000 FROM_MS=5 TO_MS=0 RC=0', 'TEMPO_STUCK CHOSEN=150 PTS=5 USES=1',
+  'FILE_READS=812 SPACED=3', 'ENDED_BEFORE_IT_BEGAN TRY=1 AT_MS=5',
+  'STREAM_TICK POSITION_MS=9 RESTARTED=1 PTS=4'].map((words) => `FREETVBOXD PLAYER ${words}`)
+const OTHER_LINES = ['MAKER_START RC=0', 'TUNER TAG=1 PARSER_BAND=1', 'PIP PLACE TILE=1 RC=0',
+  'OUTPUT SET HD=5 SD=1', 'INPUT LAYOUT=proven', 'CRASH SIGNAL=11', 'TIMESHIFT NO_DATA MS=5',
+  'STALL RUN=1'].map((words) => `FREETVBOXD ${words}`)
+const PRIVATE_WORDS = ['VOICE HEARD="secret words"', 'GUIDE SERIES TITLE=Secret Show CHANNEL=Example',
+  'AD_SCAN STARTED PID=1 PATH=/recordings/Secret-Show.ts', 'PLAYER RECORDING URL=file:///Secret.ts RC=0']
+
+test('a player line in its usual shape stays whole', () => {
+  assert.deepEqual(boxLogLines(PLAYER_LINES.join('\n')), PLAYER_LINES)
+  assert.deepEqual(boxLogLines(OTHER_LINES.join('\n')), OTHER_LINES)
+})
+
+const DIRTY_LOG = PRIVATE_WORDS.flatMap((words) => [
+  'INPUT RESULT=5', 'CHANNEL SCAN DROP FREQUENCY=5 RC=0', 'SIGNAL_CHECK TUNER=1 STATE=1', 'PREEMPT TUNER=1 GUIDE_GRAB',
+  'TVHEADEND_LOGINS ADMIN=created', 'TIMESHIFT NO_DATA MS=5', 'TUNER TAG=1', 'PIP PLACE TILE=1 RC=0', 'OUTPUT SET HD=5',
+  'CRASH SIGNAL=11', 'STALL RUN=1', 'CEC ACTIVE=1', 'PLAYER SKIP RC=0', 'READY HTTP=1'].flatMap((start) => [
+  `FREETVBOXD ${start}FREETVBOXD ${words}`, `FREETVBOXD ${start}${words}`, `FREETVBOXD FREETVBOXD ${start}${words}`,
+  `FREETVBOXD ${words}FREETVBOXD ${start}`, `${words}FREETVBOXD ${start}`])).join('\n')
+const CLEAN_LINE = 'FREETVBOXD INPUT LAYOUT=proven'
+const dirtyBox = () => {
+  const read = []
+  return {read, close: () => {}, run: async (command) => {
+    if (command.includes('/signal/groups')) return {code: 0, output: '{"tuner_free":false,"groups":[]}'}
+    if (!/freetvboxd[.\w]*\.log|FREETVBOXD|\$name/.test(command)) return crashedBox.run(command)
+    read.push(command)
+    return {code: 0, output: `${DIRTY_LOG}\n${CLEAN_LINE}`}
+  }}
+}
+
+test('every part of a report that reads our log leaves the private words out, before the last mask too', async () => {
+  const box = dirtyBox()
+  const details = await readBoxDetails(box)
+  assert.doesNotMatch(JSON.stringify(details), /secret/i)
+  assert.ok(details.remote.includes(CLEAN_LINE))
+  const {log} = await readSignalReport({shell: box, pause: async () => {}})
+  assert.doesNotMatch(log.join(), /secret/i)
+  assert.ok(log.includes(CLEAN_LINE))
+  const count = box.read.length
+  const report = await doctor({host: '192.168.1.51', connect: async () => box})
+  assert.ok(box.read.length > 2 * count, 'the start logs are read as well')
+  assert.doesNotMatch(JSON.stringify(report), /secret/i)
+})
+
+test('the last mask of a report also hides the words of a log line that no part has masked', () => {
+  const lines = DIRTY_LOG.split('\n').filter((line) => line.split('FREETVBOXD ').length > 2)
+  assert.doesNotMatch(JSON.stringify(redactSecrets({raw: lines, text: lines.join('\n')})), /secret/i)
+  assert.deepEqual(redactSecrets([CLEAN_LINE, `Tuner log: ${CLEAN_LINE}`, 'https://github.com/furey/freetvbox']),
+    [CLEAN_LINE, `Tuner log: ${CLEAN_LINE}`, 'https://github.com/furey/freetvbox'])
+})
+
+test('the login report leaves the words of a second log line out', async () => {
+  const shown = []
+  await showLoginReport({error: Object.assign(new Error('x'), {status: 401}), shell: dirtyBox(),
+    ui: {info: (text) => shown.push(text)}})
+  assert.doesNotMatch(shown.join(), /secret/i)
+  assert.ok(shown.join().includes(CLEAN_LINE))
+})
+
+test('two lines written into one never show the words of the second', () => {
+  for (const words of PRIVATE_WORDS) {
+    for (const line of [...PLAYER_LINES, ...OTHER_LINES]) {
+      assert.doesNotMatch(boxLogLines(`${line}FREETVBOXD ${words}`).join(), /secret/i, line)
+      assert.doesNotMatch(boxLogLines(`FREETVBOXD ${line}FREETVBOXD ${words}`).join(), /secret/i, line)
+    }
+    for (const line of PLAYER_LINES) {
+      assert.doesNotMatch(boxLogLines(`${line}${words}`).join(), /secret/i, `${line}${words}`)
+      assert.doesNotMatch(boxLogLines(`${line} ${words}`).join(), /secret/i, `${line} ${words}`)
+    }
+    const starts = startLines(`FREETVBOXD OUTPUT SET HD=5FREETVBOXD ${words}\nFREETVBOXD READY`)
+    assert.equal(starts, 'FREETVBOXD OUTPUT …\nFREETVBOXD READY')
+    assert.deepEqual(cecLines(`FREETVBOXD CEC ACTIVE=1FREETVBOXD ${words}`), ['FREETVBOXD CEC …'])
+  }
+})
+
 test('a report keeps the lines that decide why a remote does nothing or a crash happens', () => {
   const lines = ['FREETVBOXD INPUT FETCH_KEYMAP=added RAW_BUTTON=missing',
     'FREETVBOXD INPUT LAYOUT=proven',
@@ -219,7 +432,7 @@ for (const word of ['DRIVE_MOUNTED', 'DRIVE_BUSY', 'DRIVE_WAITING', 'DRIVE_UNKNO
     assert.equal(isShortReport(report), word !== 'DRIVE_MOUNTED')
     assert.ok(commands.length > 30)
     for (const command of commands.filter((text) => text !== bootFactsCommand() && !text.includes(word))) {
-      const plain = command.replace(/[0-9&]*>\s*(\/dev\/null|&[0-9])/g, '')
+      const plain = command.replace(/[0-9&]*>\s*(\/dev\/null|&[0-9])/g, '').replace(/kill -[09] \$pid/g, '')
       assert.doesNotMatch(plain, COMMANDS_THAT_WRITE, command)
       assert.doesNotMatch(plain, /umount/, command)
     }

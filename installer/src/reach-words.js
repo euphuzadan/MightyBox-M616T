@@ -1,12 +1,12 @@
 export const CONNECTING = 'Connecting to the box…'
 export const MOVING = 'Moving the box to your home network…'
 
-export const LOOKING = 'Looking for the box… This can take a minute.'
+export const LOOKING = 'Searching for the box… This can take a minute.'
 
 export const DARK_TV = {
   title: 'Is the TV black, or is there no IP address on it?',
-  text: 'After the keys, that usually means the box is in Service Mode and not dead. The ' +
-    'installer can look for the address itself.',
+  text: 'After the keys, the box is usually in Service Mode, not dead. The installer can search ' +
+    'for its address.',
   button: 'Find it for me',
 }
 

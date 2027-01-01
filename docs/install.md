@@ -25,9 +25,9 @@ If you've put PhoenixDVR on the box, read [Move from PhoenixDVR](/from-phoenix) 
 
 | Computer                             | Download                                                                                                                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.15-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.15-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Windows.exe)                     |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.16-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.16-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.16-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Windows.exe)                     |
 
 If you're not sure which Mac you have, choose Apple menu › **About This Mac**. It lists a **Chip** if it's Apple silicon, or a **Processor** if it's Intel.
 
@@ -115,7 +115,7 @@ This video shows the whole install with the installer, with the wait of about 20
 
 2. Plug one end of the network cable into the port labelled **INTERNET** on the back of the box, and push until it clicks.
 3. Plug the other end into a free port on the back of your router or modem. Those ports are usually in a row, labelled **LAN** or numbered 1 to 4. Leave the one labelled **WAN** or **INTERNET** on the router alone.
-4. Check that the TV aerial cable is in the box. If you don't have one, see [No aerial](#no-aerial).
+4. If you have a TV aerial, check that its cable is in the RF IN socket on the back of the box. If you don't have one, see [No aerial](#no-aerial).
 5. Turn on the TV and choose the input for the box.
 6. If the box is yours to change, tick the line that says so and click **Next**. If you're not sure, read [Is my box mine to change?](/faq#is-my-box-mine-to-change)
 
@@ -165,12 +165,13 @@ If the TV goes black after the keys and stays that way, carry on to the next ste
 
    ![The "Let the installer reach the box" window on a Mac, with Continue and Cancel](/installer/installer-network-change.png)
 
-4. Untick anything you don't want from Fetch. If you've had Freetvbox before or you choose a [backup file](/backup), pick the recordings you want, then the one place your settings come from: your last install, a backup file, a fresh start or Fetch.
+4. Leave **Find my TV channels** chosen if the aerial is connected. If it isn't, choose [Install without TV channels](#no-aerial).
+5. Untick anything you don't want from Fetch. If you've had Freetvbox before or you choose a [backup file](/backup), pick the recordings you want, then the one place your settings come from: your last install, a backup file, a fresh start or Fetch.
 
-   ![The page before the install, with Fetch recordings, series recordings, favourite channels, settings and the parental lock ticked](/installer/installer-confirm.png)
+   ![The page before the install, with the choice of TV channels, and Fetch recordings, series recordings, favourite channels, settings and the parental lock ticked](/installer/installer-confirm.png)
 
-5. Click **Install**.
-6. Stay nearby until the box is back from its first restart. After that you can leave it, as long as the computer and the box stay on and the installer stays open. Don't touch the remote while the TV shows "Installing".
+6. Click **Install**.
+7. Stay nearby until the box is back from its first restart. After that you can leave it, as long as the computer and the box stay on and the installer stays open. Don't touch the remote while the TV shows "Installing".
 
 It usually takes about 20 minutes. You're done when the installer shows "Freetvbox is ready". If Fetch was on your Wi-Fi, the box joins it again and you can unplug the network cable; the installer tells you when that's safe. If Fetch used a cable, leave it in for now.
 
@@ -180,26 +181,30 @@ Now pick up the remote and go to [First-run setup](/first-run).
 
 ## If the install stops
 
-The installer shows what went wrong and how to fix it. Do that, then click **Try again**. If you closed it by accident or the computer lost power, open it again and find the box. It offers **Finish the install**, with the choices you made the first time.
+The installer shows what went wrong and how to fix it. Do that, then click **Try again**. If you closed it by accident or the computer lost power, open it again and find the box. It offers **Finish the install**, with the choices you made the first time. On the command line, run the same command again. For TV channels, recordings and settings, press Enter to keep your choice from last time. If your settings are back already, Enter keeps the settings on the box.
 
-If the box doesn't come back after its first restart, switch it off at the wall and on again. The TV may then show the Service Mode screen with a new IP address, so click **Find the box again** and type that one. If the installer shows [No TV signal](#no-aerial), check that the aerial cable is in the RF IN socket on the back of the box.
+If the box doesn't come back after its first restart, switch it off at the wall and on again. The TV may then show the Service Mode screen with a new IP address, so click **Find the box again** and type that one. If the installer shows [No TV signal](#no-tv-signal), check that the aerial cable is in the RF IN socket on the back of the box.
 
 If it still won't finish, click **Copy the details for a bug report** and paste them into a thread in [Discussions](https://github.com/furey/freetvbox/discussions) on GitHub. There are no passwords in there.
 
 ## No aerial
 
-When the installer finds no TV signal, it shows "No TV signal". Check that the aerial cable is in the RF IN socket on the back of the box and in the wall, then click **Try again**.
+If you don't have an aerial, or it isn't connected yet, choose **Install without TV channels** on the page before the install. The installer then doesn't look for channels, so it's done in about 10 minutes. Games, [videos on USB](/your-media#usb-stick) and [your own TV and radio streams](/your-streams) work without an aerial. The command line has the same question. Add `--without-tv` if nobody is there to answer.
 
-If you don't have an aerial, click **Continue without TV**. Games, [videos on USB](/your-media#usb-stick) and [your own TV and radio streams](/your-streams) work without one. On the command line, choose **Continue without TV**, or add `--without-tv` if nobody is there to answer.
+Your recordings and settings from Fetch need TV channels first. They stay on the hard drive until then.
 
 When you connect an aerial later:
 
 1. On the TV, open Live TV and press OK to scan for channels. It takes about 5 minutes.
 2. If you chose recordings or settings to bring in, open the installer again after the scan. The TV reminds you when the scan ends. Click **Freetvbox is already on my box**, then choose **Bring in recordings or settings**. They stay on the hard drive until then.
 
-On a version of the Fetch box that Freetvbox hasn't been tested on, the installer says so before you continue. It plays a short video to check the picture and sound, but it can't check TV without a signal. If TV doesn't work after the scan, [uninstall Freetvbox](/uninstall) to go back to the Fetch software.
+On a version of the Fetch box that Freetvbox hasn't been tested on, the installer says so before you install. It plays a short video to check the picture and sound, but it can't check TV without channels. If TV doesn't work after the scan, [uninstall Freetvbox](/uninstall) to go back to the Fetch software.
 
-To leave the box as it was, click **Go back to Fetch** instead. The box then restarts in Service Mode with the Fetch software.
+### No TV signal
+
+If you chose **Find my TV channels** and there's no signal, the installer shows "No TV signal". Check that the aerial cable is in the RF IN socket on the back of the box and in the wall, then click **Try again**. To go on without an aerial, click **Continue without TV**.
+
+On an untested version, you can also click **Go back to Fetch** there to leave the box as it was. The box then restarts in Service Mode with the Fetch software.
 
 ## Fetch recordings
 

@@ -10,6 +10,7 @@ export const INSTALL_PHASES = [
 ]
 
 export const INSTALL_SECONDS = [20, 60, 60, 360, 300, 90, 120, 60]
+export const INSTALL_SECONDS_WITHOUT_TV = [20, 60, 60, 360, 0, 0, 0, 80]
 export const UNINSTALL_SECONDS = [10, 20, 60, 120, 90]
 export const CLEAR_FETCH_SECONDS = [10, 180]
 
@@ -95,6 +96,8 @@ const INSTALL_LABELS = [
   [/^Get TVHeadend ready for channels$/, 3],
   [/^Confirm the boot settings once SSH works$/, 3],
   [/^Set up voice search/, 3],
+  [/^Finish the TVHeadend set-up without TV channels$/, 3],
+  [/^Play a test video without TV channels$/, 3],
   [/^Find TV channels on each frequency/, 4],
   [/^Set up TVHeadend and scan channels$/, 4],
   [/^Finish the TVHeadend set-up without a signal$/, 4],
@@ -124,7 +127,8 @@ const UNINSTALL_LABELS = [
   [/^Copy the Fetch start-up setting to the box$/, 1],
   [/^Copy the uninstall start-up files to the box$/, 1],
   [/^Read the settings to keep$/, 1],
-  [/^Start the uninstall and restart the box$/, 2],
+  [/^Start the uninstall( and restart the box)?$/, 2],
+  [/^Run the remaining uninstall steps$/, 3],
   [/^Follow the uninstall on the box$/, 3],
   [/^Wait for the box to start the Fetch software$/, 4]
 ]
@@ -191,7 +195,8 @@ const STEP_LINES = [
   [/^Set up voice search/, 'Downloading voice search'],
   [/^Find TV channels on each frequency/, 'Looking for a signal'],
   [/^Finish the TVHeadend set-up without a signal$/, 'No signal found'],
-  [/^Play a test video$/, 'Playing a test video'],
+  [/^Finish the TVHeadend set-up without TV channels$/, 'Finishing the recorder'],
+  [/^Play a test video/, 'Playing a test video'],
   [/^Record a 30 second test$/, 'Recording 30 seconds of TV'],
   [/^Wait for TVHeadend to restart with the live channel list$/, 'Checking the channel list'],
   [/^Try live TV, a channel change and the test recording$/, 'Trying live TV and the recording'],
@@ -226,8 +231,10 @@ export const drivePlan = {phases: DRIVE_PHASES, labels: DRIVE_LABELS}
 
 export const erasePlan = {phases: ERASE_PHASES, labels: ERASE_LABELS}
 
+export const SCAN_PHASE = INSTALL_PHASES.indexOf('Find TV channels')
 export const RECORDING_PHASE = INSTALL_PHASES.indexOf('Record a 30-second test')
 export const BRING_IN_PHASE = INSTALL_PHASES.indexOf('Bring in your recordings and settings')
+export const TV_PHASES = [SCAN_PHASE, RECORDING_PHASE, BRING_IN_PHASE]
 
 export const phaseOfLabel = ({plan, label}) =>
   plan.labels.find(([pattern]) => pattern.test(label))?.[1] ?? null

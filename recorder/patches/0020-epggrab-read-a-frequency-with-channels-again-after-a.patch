@@ -1,0 +1,58 @@
+From 460a434902c1ac2002129b7bab57af2dc7b27c40 Mon Sep 17 00:00:00 2001
+From: James Furey <1914481+furey@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:13:24 +1100
+Subject: [PATCH 20/21] epggrab: read a frequency with channels again after a
+ round without a guide
+
+---
+ src/epggrab/module/eit.c | 5 +++++
+ src/epggrab/otamux.c     | 7 ++++---
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/src/epggrab/module/eit.c b/src/epggrab/module/eit.c
+index e6213be..0d8e96e 100644
+--- a/src/epggrab/module/eit.c
++++ b/src/epggrab/module/eit.c
+@@ -1488,6 +1488,11 @@ static int _eit_tune
+     }
+   }
+ 
++  /* A round that found no guide must not end the search for good */
++  LIST_FOREACH(s, &mm->mm_services, s_dvb_mux_link)
++    if (LIST_FIRST(&s->s_channels))
++      return 1;
++
+   return r;
+ }
+ 
+diff --git a/src/epggrab/otamux.c b/src/epggrab/otamux.c
+index aa9cf9a..2e41f63 100644
+--- a/src/epggrab/otamux.c
++++ b/src/epggrab/otamux.c
+@@ -34,6 +34,7 @@
+ 
+ #define EPGGRAB_OTA_MIN_TIMEOUT     30
+ #define EPGGRAB_OTA_MAX_TIMEOUT   7200
++#define EPGGRAB_OTA_DATA_TIMEOUT   120
+ 
+ #define EPGGRAB_OTA_DONE_COMPLETE    0
+ #define EPGGRAB_OTA_DONE_TIMEOUT     1
+@@ -313,12 +314,12 @@ epggrab_ota_start ( epggrab_ota_mux_t *om, mpegts_mux_t *mm )
+   mtimer_arm_rel(&om->om_timer, epggrab_ota_timeout_cb, om,
+                  sec2mono(epggrab_ota_timeout_get() + grace));
+   mtimer_arm_rel(&om->om_data_timer, epggrab_ota_data_timeout_cb, om,
+-                 sec2mono(30 + grace)); /* 30 seconds to receive any EPG info */
++                 sec2mono(EPGGRAB_OTA_DATA_TIMEOUT + grace));
+   if (strempty(modname)) {
+-    mtimer_arm_rel(&om->om_data_timer, epggrab_ota_handlers_timeout_cb, om,
++    mtimer_arm_rel(&om->om_handlers_timer, epggrab_ota_handlers_timeout_cb, om,
+                    sec2mono(5 + grace));
+   } else {
+-    mtimer_disarm(&om->om_data_timer);
++    mtimer_disarm(&om->om_handlers_timer);
+   }
+   if (modname) {
+     LIST_FOREACH(m, &epggrab_modules, link)
+-- 
+2.39.3 (Apple Git-146)
+

@@ -2,10 +2,6 @@
 #include "channel_scan_signal.h"
 #include "freetvboxd.h"
 
-#ifndef CHANNEL_SCAN_TUNER_WAIT_SECONDS
-#define CHANNEL_SCAN_TUNER_WAIT_SECONDS CHANNEL_SCAN_LOCK_SECONDS
-#endif
-
 static volatile int readings_cut;
 
 static struct channel_scan_reading read_once(const struct channel_scan_tuning *tuning);

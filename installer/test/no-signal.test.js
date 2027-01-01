@@ -9,8 +9,8 @@ process.env.FREETVBOX_HOME = home
 const {isNoSignal, noSignal, searchUntilAnswered} = await import('../src/no-signal.js')
 const {noSignalPage, signalPageText} = await import('../src/no-signal-words.js')
 const {finishSteps} = await import('../src/guide.js')
-const {withoutTvLines} = await import('../src/scan-words.js')
-const {isWaitingForChannels} = await import('../src/waiting-import.js')
+const {inTheTerminal, withoutTvLines} = await import('../src/scan-words.js')
+const {isWaitingForChannels, waitingImport} = await import('../src/waiting-import.js')
 const {playTrialVideo} = await import('../src/welcome-trial.js')
 const {tryVideo, videoProblem, didTvWork} = await import('../src/trial-tv.js')
 const {failTrial, runsFreetvbox, stopWithoutSignal, trialResultOf} =
@@ -22,7 +22,8 @@ const {createUi, StepError} = await import('../src/ui.js')
 const {withStepNames} = await import('../src/step-names.js')
 const {planFetchImport} = await import('../src/fetch-import.js')
 const {readBoxFacts} = await import('../src/box-facts.js')
-const {BRING_IN_PHASE, RECORDING_PHASE} = await import('../src/phases.js')
+const {ensureNetwork} = await import('../src/tvheadend.js')
+const {BRING_IN_PHASE, RECORDING_PHASE, SCAN_PHASE, installPlan, phaseOfLabel, stepLine} = await import('../src/phases.js')
 
 after(() => fs.rmSync(home, {recursive: true, force: true}))
 
@@ -43,7 +44,7 @@ const asked = async ({searches, answers, ui, ...rest}) => {
 }
 
 test('a search that finds channels asks nothing', async () => {
-  const {events, result} = await asked({searches: [async () => 'found'], answers: [], withoutTv: true})
+  const {events, result} = await asked({searches: [async () => 'found'], answers: []})
   assert.deepEqual([events, result], [[], 'found'])
 })
 
@@ -67,11 +68,47 @@ test('--yes and a run with no terminal never go on without TV by themselves', as
   }
 })
 
-test('--without-tv answers only a search that found nothing', async () => {
-  const {events, result} = await asked({searches: [none], answers: [], withoutTv: true})
+const HAS_CHANNELS = {withoutTv: true, hasChannels: async () => true}
+
+test('an install without TV never looks for a signal, also with an aerial in the box, and finishes the set-up', async () => {
+  const prepared = []
+  const {events, result} = await asked({searches: [() => assert.fail('it looked for a signal')], answers: [],
+    withoutTv: true, prepare: async (facts) => prepared.push(facts)})
+  assert.deepEqual([events, result, prepared], [[], null, [{isSkipped: true}]])
+})
+
+test('on a box that has channels, --without-tv answers only a search that found nothing', async () => {
+  const {events, result} = await asked({searches: [none], answers: [], ...HAS_CHANNELS})
   assert.deepEqual([events, result], [['prepare'], null])
+  assert.equal((await asked({searches: [async () => 'found'], answers: [], ...HAS_CHANNELS})).result, 'found')
   const busy = new Error('The tuners were busy.')
-  assert.equal((await asked({searches: [async () => { throw busy }], answers: [], withoutTv: true})).result, busy)
+  assert.equal((await asked({searches: [async () => { throw busy }], answers: [], ...HAS_CHANNELS})).result, busy)
+})
+
+test('a later scan adds every frequency to the network that an install without TV leaves empty', async () => {
+  const networks = []
+  const muxes = []
+  const client = {call: async (name, {conf, uuid} = {}) => {
+    if (name.startsWith('mpegts/network/grid')) return {entries: networks}
+    if (name.startsWith('mpegts/mux/grid')) return {entries: muxes}
+    if (name === 'mpegts/network/create') return networks.push({...conf, uuid: 'n'}) && {uuid: 'n'}
+    if (name === 'mpegts/network/mux_create') muxes.push({...conf, network_uuid: uuid})
+    return {entries: []}
+  }}
+  const at = {client, freetvboxdUrl: 'http://127.0.0.1:9990'}
+  await ensureNetwork(at)
+  assert.deepEqual([networks.length, muxes.length], [1, 0])
+  const tunings = [177500000, 191625000].map((frequency) => ({frequency, bandwidth: 7}))
+  assert.deepEqual((await ensureNetwork({...at, tunings})).added, tunings.map(({frequency}) => frequency))
+  assert.deepEqual([networks.length, muxes.length], [1, 2])
+})
+
+test('the steps of an install without TV stand in the recorder step, not in the search', () => {
+  for (const label of ['Finish the TVHeadend set-up without TV channels', 'Play a test video without TV channels']) {
+    assert.equal(installPlan.phases[phaseOfLabel({plan: installPlan, label})], 'Set up the recorder')
+    assert.doesNotMatch(stepLine(label), /signal/)
+  }
+  assert.equal(phaseOfLabel({plan: installPlan, label: 'Play a test video'}), SCAN_PHASE)
 })
 
 test('the page names the aerial first and says what is different', () => {
@@ -105,6 +142,39 @@ test('the last lines name the scan, the import and the untested TV', () => {
   assert.deepEqual(titles({isWithoutTv: true}), ['TV channels'])
   assert.deepEqual(titles({isWithoutTv: true, waitsForImport: true, needsTvTest: true}),
     ['TV channels', 'Recordings and settings', 'TV isn’t tested'])
+})
+
+test('the last lines name the backup file, the recordings, or both', () => {
+  const words = (chosen) => withoutTvLines({isWithoutTv: true, ...waitingImport(chosen)}).at(-1).text
+  const [bringIn, file] = [/Bring in recordings or settings/, /restore your backup file/]
+  const says = (chosen) => [bringIn, file].map((each) => each.test(words(chosen)))
+  assert.deepEqual(says({answers: {source: 'fetch', 'import-series': true}}), [true, false])
+  assert.deepEqual(says({answers: {source: 'file', 'import-recordings': false}}), [false, true])
+  assert.deepEqual(says({answers: {source: 'file', 'import-recordings': true}}), [true, true])
+  assert.deepEqual(says({answers: {source: 'fresh', 'import-recordings': false}, isFileGone: true}), [false, true])
+  assert.deepEqual(waitingImport(null), {waitsForImport: false, recordingsWait: false, fileWaits: false})
+})
+
+test('the command line names its own command, and the app its own buttons', () => {
+  const facts = {isWithoutTv: true, waitsForImport: true}
+  const textOf = (more) => withoutTvLines({...facts, ...more}).at(-1).text
+  assert.match(textOf(), /open this installer again, choose “.+”, then “Bring in recordings or settings”\.$/)
+  for (const more of [{}, {fileWaits: true, recordingsWait: true}]) {
+    const text = textOf({...more, bringIn: inTheTerminal('192.0.2.41')})
+    assert.match(text, /After the scan, run "freetvbox bring-in 192\.0\.2\.41"\./)
+    assert.doesNotMatch(text, /installer|choose “/)
+  }
+})
+
+test('a hard drive that was not read still gets its line, with and without a file', () => {
+  const chosen = (source, isUnread) => ({answers: {source}, sources: {isUnread}})
+  assert.deepEqual(waitingImport(chosen('fresh', false)), {waitsForImport: false, recordingsWait: false, fileWaits: false})
+  assert.deepEqual(waitingImport(chosen('fresh', true)), {waitsForImport: true, recordingsWait: true, fileWaits: false})
+  assert.deepEqual(waitingImport(chosen('file', true)), {waitsForImport: true, recordingsWait: true, fileWaits: true})
+  assert.equal(isWaitingForChannels(chosen('fresh', true)), true)
+  const unread = waitingImport({answers: {source: 'fresh'}, sources: {isFetchUnread: true}})
+  assert.deepEqual(unread, {waitsForImport: true, recordingsWait: true, fileWaits: false})
+  assert.match(withoutTvLines({isWithoutTv: true, ...unread}).at(-1).text, /Bring in recordings or settings/)
 })
 
 test('an import waits only if the person chose something', () => {

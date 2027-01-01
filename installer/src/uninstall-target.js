@@ -2,13 +2,15 @@ import {boxNameIn, passwordForBox} from './box-login.js'
 import {uniqueBoxes, parseBoxChoice} from './guide.js'
 import {findEveryBox, probeEveryBox} from './silent-box.js'
 import {knownBoxes} from './state.js'
+import {hasNoReply, noReplyInUninstall} from './no-reply-words.js'
 import {openShell} from './telnet.js'
 import {withAdvice} from './ui.js'
-import {readUninstallState, UNINSTALL_PHASES} from './uninstall-state.js'
+import {phaseToShow, readUninstallState, UNINSTALL_PHASES} from './uninstall-state.js'
 
 export const UNFINISHED = 'unfinished'
 
-const SIGN_IN_MS = 6000
+const SIGN_IN_MS = 15000
+const READ_STATE_MS = 15000
 const PROBE_MS = 3000
 const HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i
 const NOT_FOUND_TIPS = [
@@ -61,17 +63,17 @@ export const isNewerVersion = (version, than) => {
 
 const labelBox = async ({found, readBoxes = knownBoxes, open = openShell, readMac}) => {
   if (found.kind !== 'service-mode') return found
-  const {shell, locked} = await signIn({found, open, readBoxes, readMac})
+  const {shell, locked, isHung} = await signIn({found, open, readBoxes, readMac})
   if (locked) return {...found, locked: true, ...await knownFactsOf({found, readBoxes})}
-  if (!shell) return found
+  if (!shell) return isHung ? {...found, isHung} : found
   try {
-    const {mac, level, installed, phase} = await readUninstallState({shell})
+    const {mac, level, installed, phase, neverStarts} = await readUninstallState({shell, timeoutMs: READ_STATE_MS})
     const facts = {...found, mac: found.mac || mac, freetvbox: installed}
     return phase === UNINSTALL_PHASES.none
       ? facts
-      : {...facts, kind: UNFINISHED, uninstall: phase, level}
-  } catch {
-    return found
+      : {...facts, kind: UNFINISHED, uninstall: phaseToShow({phase, neverStarts}), level}
+  } catch (error) {
+    return hasNoReply(error) ? {...found, isHung: true} : found
   } finally {
     shell.close?.()
   }
@@ -91,7 +93,7 @@ const signIn = async ({found, open, readBoxes, readMac}) => {
     return {shell: await open({host: found.host, timeoutMs: SIGN_IN_MS,
       passwordFor: passwordForBox({host: found.host, readBoxes, readMac})})}
   } catch (error) {
-    return {locked: error.code === 'auth'}
+    return {locked: error.code === 'auth', isHung: hasNoReply(error)}
   }
 }
 
@@ -125,8 +127,9 @@ const describeTarget = ({kind, version, host, mac}) => {
   return `${name} at ${host}${mac ? ` (MAC ${mac})` : ''}`
 }
 
-const otherLine = ({host, locked}) => locked
+const otherLine = ({host, locked, isHung}) => locked
   ? `${host} asks for a login. If that is the address of the box, type it below.`
+  : isHung ? noReplyInUninstall(host)
   : `The box at ${host} is in Service Mode and has no Freetvbox.`
 
 const unreadLine = ({host}) => `Another device, at ${host}, asks for a login. If that is the box ` +

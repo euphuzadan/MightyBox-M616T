@@ -470,11 +470,15 @@ static void restore_staged(void) {
   uint8_t key[ED25519_PUBLIC_KEY_BYTES];
   char staged[UPDATE_VERSION_TEXT] = "";
   read_line(NEXT_VERSION_FILE, staged, sizeof staged);
-  if (!staged[0]) return;
+  if (!staged[0]) {
+    game_art_pack_keep_waiting("");
+    return;
+  }
   struct update_manifest manifest;
   const int usable = !read_public_key(key) && newer_and_wanted(staged) &&
     verify_directory(NEXT_DIRECTORY, key, &manifest) == UPDATE_RESULT_NONE &&
     !strcmp(manifest.version, staged);
+  game_art_pack_keep_waiting(usable ? manifest.game_art : "");
   if (!usable) {
     remove_tree(NEXT_DIRECTORY);
     return;

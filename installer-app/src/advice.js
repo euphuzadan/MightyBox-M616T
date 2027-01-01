@@ -76,8 +76,10 @@ const RULES = [
     'Then click Try again.'],
   [/Run "freetvbox install" again to rescan the channels, then import from Fetch\./,
     'Click Try again to scan the channels again.'],
-  [/To start the Fetch software again, run "freetvbox start-fetch [^"]+"\. The command then lists the next steps\./,
+  [/To remove them and start the Fetch software, run "freetvbox start-fetch [^"]+"\./,
     'To go back to Fetch, search for the box again and choose it.'],
+  [/leave the stick out and run "freetvbox start-fetch [^"]+"\./, 'leave the stick out, then search for the box again and choose it.'],
+  [/To do that, run "freetvbox start-fetch [^"]+"\./, 'To do that, search for the box again and choose it.'],
   [/If the TV then shows the Service Mode screen, try again\./,
     'If the TV then shows the Service Mode screen, click Back and search again.'],
   [/Run the same command to try again\./, 'Click Connect to try again.'],
@@ -92,6 +94,7 @@ const RULES = [
   [/run "freetvbox doctor <address>" and add its output to a bug report\./, BUG_REPORT],
   [/Run "freetvbox find" to see it, then run install again\./, 'Click Find the box again.'],
   [/To finish it now, run install again\./, 'To finish it now, click Try again.'],
+  [/When the TV shows Freetvbox, run install again\./, 'When the TV shows Freetvbox, click Try again.'],
   [/, then run install again\./g, '. Then click Try again.'],
   [/Run install again\./g, 'Click Try again.']
 ]
@@ -105,9 +108,16 @@ export const guiAdvice = (advice) => {
 export const nameButton = ({text, buttons}) => String(text ?? '')
   .replace(/([Cc]lick )(Try again|Search again|Find the box again)/g, (words, click, label) => {
     if (buttons.includes(label)) return words
-    const isLost = label === 'Search again' && buttons.includes('Find the box again')
-    return `${click}${isLost ? 'Find the box again' : buttons[0]}`
+    const canSearch = label !== 'Try again'
+    if (canSearch && buttons.includes('Find the box again')) return `${click}Find the box again`
+    if (canSearch && buttons.includes('Search again')) return `${click}Search again`
+    return `${click}${canSearch && buttons.includes('Back') ? 'Back and search again' : buttons[0]}`
   })
+
+export const nameTryAgain = ({text, label}) => String(text ?? '')
+  .replace('Click Connect', `Click ${label}`)
+  .replace(/\b(then|and) try (again|once more)\b/gi, (_, joint, more) => `${joint} click ${label} ${more}`)
+  .replace(/^Try again\b/, `Click ${label} again`)
 
 export const describeFailure = (error) => ({
   message: markExact(error?.cause?.message || error?.message || String(error)),

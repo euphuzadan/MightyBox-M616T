@@ -44,8 +44,8 @@ const SHOWN_TEXT = [
   ['Tomorrow 6:00 pm', 'Tomorrow 6:00pm'],
   ['Thursday 9:30 pm', 'Thursday 9:30pm'],
   ['Saturday 11:00 am', 'Saturday 11:00am'],
-  ['"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 0, 0, 0, 0, 0, 0}',
-    '"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 1, 4, 1, 90, 0, 0}'],
+  ['"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 0, 0, 0, 0, 0, 0, 0}',
+    '"10, 10 Bold, 10 Peach, Nickelodeon", "10", 4, 1, 4, 1, 90, 0, 0, 0}'],
 ]
 
 const withShownText = (source) => SHOWN_TEXT.reduce((text, [sample, shown]) => {

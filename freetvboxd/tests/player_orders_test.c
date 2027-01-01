@@ -39,6 +39,11 @@
 #define TEXT 160
 #define ORDER_TEXT 2048
 #define SHOWN_LIMIT 40
+#ifdef PRETEND_LIBRARY
+#define MOVES_THE_SOUND 1
+#else
+#define MOVES_THE_SOUND 0
+#endif
 #define SHORT_SAMPLES 12000
 #define SHORT_WALKS 600
 #if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
@@ -109,6 +114,7 @@ struct wish {
   int window;
   int window_item;
   int sound_in_window;
+  int sound_moves;
   int hurries_on;
   int hurries_back;
   int either;
@@ -223,6 +229,7 @@ static void press_subtitles(void);
 static void press_seek(void);
 static void open_window(void);
 static void swap_window(void);
+static void follow_the_sound(void);
 static void close_window(void);
 static void change_channel(int item);
 static void moves_to(int64_t lowest_ms, int64_t highest_ms);
@@ -798,6 +805,7 @@ static void open_window(void) {
   wish.window = 1;
   wish.window_item = wish.item == PRETEND_ITEMS - 1 ? 0 : PRETEND_ITEMS - 1;
   wish.sound_in_window = 0;
+  wish.sound_moves = MOVES_THE_SOUND;
   wish.paused = 0;
   wish.speed = 1;
   wish.shifted = 0;
@@ -809,12 +817,22 @@ static void open_window(void) {
 
 static void swap_window(void) {
   if (!wish.window) return;
+  follow_the_sound();
+  wish.sound_moves = 0;
   const int big = wish.item;
   wish.item = wish.window_item;
   wish.window_item = big;
   wish.sound_in_window = !wish.sound_in_window;
   wish.track = 0;
   player_pip_swap();
+}
+
+static void follow_the_sound(void) {
+  struct player_view view;
+  player_read(&view);
+  if (!wish.sound_moves || !view.pip.open || !view.pip.window_focused) return;
+  wish.sound_moves = 0;
+  wish.sound_in_window = 1;
 }
 
 static void close_window(void) {
@@ -825,6 +843,7 @@ static void close_window(void) {
 
 static void change_channel(int item) {
   if (wish.bad && item == PRETEND_BAD_ITEM) return;
+  follow_the_sound();
   if (wish.sound_in_window) wish.window_item = item;
   else wish.item = item;
   if (!wish.sound_in_window) wish.track = 0;
@@ -1069,6 +1088,7 @@ static const char *wrong_window(const struct player_view *view,
   if (strcmp(view->pip.big_service, big) || strcmp(view->pip.window_service, window)) {
     return "the box names the wrong channels in picture in picture";
   }
+  follow_the_sound();
   const int sounding = truth->tile_sounding;
   if (sounding < 0 || truth->silenced) return "picture in picture has no sound";
   const int sound_item = wish.sound_in_window ? wish.window_item : wish.item;

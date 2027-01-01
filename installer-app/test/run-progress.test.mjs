@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createNameQueue, cutMiddle, isSlow, knownShare, liveWords, LONGEST_NAME, planOf, progressAt,
+import {createNameQueue, cutMiddle, isInstallPlan, isSlow, knownShare, liveWords, LONGEST_NAME, planOf, progressAt,
   quietWords, timeWords} from '../src/renderer/run-progress.js'
 import {INSTALL_PHASES, UNINSTALL_PHASES, usualMinutes} from '../../installer/src/phases.js'
 
@@ -83,4 +83,13 @@ test('a quiet step says so after 20 seconds, and a slow one has a limit', () => 
   assert.equal(quietWords({quietSeconds: 25, secondsInPhase: 125}), 'Still working, 2 minutes on this step')
   assert.equal(isSlow({plan: install, index: 7, secondsInPhase: 151}), true)
   assert.equal(isSlow({plan: install, index: 4, secondsInPhase: 300}), false)
+})
+
+test('an install without TV channels has its own times, and its bar never stands past the end', () => {
+  const plan = planOf('install', {skipsTv: true})
+  assert.equal(plan.seconds.length, INSTALL_PHASES.length)
+  assert.deepEqual([usualMinutes(plan.seconds), plan.seconds[4], plan.seconds[5]], [10, 0, 0])
+  assert.equal(isInstallPlan(plan) && isInstallPlan(install), true)
+  assert.equal(isInstallPlan(planOf('uninstall')), false)
+  assert.ok(progressAt({plan, index: 7, event: null, secondsInPhase: 0}).overall < 1)
 })

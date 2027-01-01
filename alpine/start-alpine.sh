@@ -150,7 +150,6 @@ ssh_state() {
   in_alpine timeout $host_shell_seconds host-shell -c true < /dev/null 2>&1 | head -n 3 | sed 's/^/HOST_SHELL /'
   host_shell_works && echo "HOST_SHELL works" || echo "HOST_SHELL fails"
   ls -ldn $root/root $root/root/.ssh $root/root/.ssh/authorized_keys 2>&1 | sed 's/^/KEYS /'
-  iptables -L INPUT -n 2> /dev/null | grep -E 'policy|dpt:22' | sed 's/^/RULE /'
   tail -n 20 $ssh_log 2> /dev/null | sed -e 's/ key [^ ]*:[^ ]*/ key .../' -e 's/ fingerprint .*/ fingerprint .../' -e 's/ from .*/ from .../' -e 's/^/LOG /'
 }
 case "$1" in

@@ -1,9 +1,11 @@
+#include <stdio.h>
 #include "ui_settings_rows.h"
 
 static const char *const rate_names[UI_PICTURE_RATE_COUNT] = {"50 Hz", "60 Hz"};
 
 static lv_obj_t *rate_rows[UI_PICTURE_RATE_COUNT];
 static enum ui_picture_rate chosen = UI_PICTURE_RATE_50;
+static char summary[16] = "50 Hz";
 static void (*choose_rate)(enum ui_picture_rate rate);
 
 void ui_picture_rate_create(lv_obj_t *page) {
@@ -30,19 +32,21 @@ void ui_picture_rate_choose(int row) {
 }
 
 int ui_picture_rate_row(void) {
-  return chosen;
+  return chosen < UI_PICTURE_RATE_COUNT ? (int)chosen : 0;
 }
 
 const char *ui_picture_rate_summary(void) {
-  return rate_names[chosen];
+  return summary;
 }
 
 const char *ui_picture_rate_name(enum ui_picture_rate rate) {
   return rate_names[rate == UI_PICTURE_RATE_60 ? UI_PICTURE_RATE_60 : UI_PICTURE_RATE_50];
 }
 
-void ui_set_picture_rate(enum ui_picture_rate rate) {
-  chosen = rate == UI_PICTURE_RATE_60 ? UI_PICTURE_RATE_60 : UI_PICTURE_RATE_50;
+void ui_set_picture_rate(int hertz) {
+  snprintf(summary, sizeof summary, "%d Hz", hertz);
+  chosen = hertz == 60 ? UI_PICTURE_RATE_60 : hertz == 50 ? UI_PICTURE_RATE_50
+    : UI_PICTURE_RATE_COUNT;
   ui_settings_refresh_status();
 }
 

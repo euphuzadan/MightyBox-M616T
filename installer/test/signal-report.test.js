@@ -27,6 +27,10 @@ const SERVICES = [service(184.5, 'SBS ONE'), service(184.5, 'SBS Chill'),
   {...service(184.5, 'Data'), channel: []}, service(571.5, '7 Brisbane'), service(571.5, '7two')]
 const GUIDE_MUXES = MUXES.map((each) => ({...each, epg: 101, epg_module_id: 'eit',
   eit_tsid_nocheck: false, uuid: muxId(Number(each.iptv_url.split('/').at(-1)) / 1e6)}))
+const GUIDE_CUTS = ['FREETVBOXD PREEMPT TUNER=1 FREQUENCY=184500000 GUIDE_GRAB',
+  'FREETVBOXD PREEMPT TUNER=2 FREQUENCY=571500000 GUIDE_GRAB_FOR_RECORDING']
+const GUIDE_MARKS = [`${muxId(184.5)}:\t"complete": 1,`, `${muxId(571.5)}:\t"complete": 1,`,
+  `${muxId(571.5)}:\t\t\t\t"${'b'.repeat(32)}"`, `${muxId(578.5)}:\t"complete": 0,`].join('\n')
 const GUIDE_IDS = '     38 4e 03 01 32 02\n     62 50 03 01 32 02\n'
 
 const boxWith = ({checks = 0, isTunerFree = true, isGuideRead = false} = {}) => {
@@ -40,6 +44,8 @@ const boxWith = ({checks = 0, isTunerFree = true, isGuideRead = false} = {}) => 
     ['/mpegts/service/grid', () => isGuideRead ? JSON.stringify({entries: SERVICES}) : ''],
     ['/epg/events/grid', () => JSON.stringify({entries: [{channelUuid: 'channel-7 Brisbane'}]})],
     ['/stream/mux/', () => GUIDE_IDS],
+    ['PREEMPT', () => `${GUIDE_CUTS.join('\n')}\n`],
+    ['otamux', () => isGuideRead ? GUIDE_MARKS : ''],
     ['tvheadend.log', () => `${GUIDE_LOG.join('\n')}\n`],
     ['/channels/scan', () => JSON.stringify(SCAN)],
     ['channel-scan-last.json', () => JSON.stringify(RECORD)],
@@ -105,7 +111,7 @@ test('a box in Service Mode, or a closed shell, gives an empty list at once', as
   const shell = {run: async () => { throw new Error('closed') }}
   const time = clock()
   assert.deepEqual(await read(shell, time), {frequencies: [], lastScan: null, boxScan: null,
-    installScan: null, log: [], guideLog: []})
+    installScan: null, log: [], guideLog: [], guideCuts: []})
   assert.equal(time.time.ms, 0)
 })
 
@@ -119,6 +125,25 @@ test('each frequency shows which channels have a guide and how the recorder read
   assert.equal(facts[571.5].channelsWithGuide, 1)
   assert.deepEqual(facts[571.5].channelsWithoutGuide, ['7two'])
   assert.deepEqual(guideLog, GUIDE_LOG)
+})
+
+test('guide reads that lost their tuner have their own lines, beside the lines of the scan', async () => {
+  const {log, guideCuts} = await read(boxWith())
+  assert.deepEqual([log, guideCuts], [LOG, GUIDE_CUTS])
+})
+
+test('no command needs more than the plain patterns of the factory shell', async () => {
+  const shell = boxWith({isGuideRead: true})
+  await read(shell)
+  assert.deepEqual(shell.asked.filter((command) => /\{\d+\}|\[\[:/.test(command)), [])
+})
+
+test('each frequency shows the mark of the recorder and its last guide read', async () => {
+  const {frequencies} = await read(boxWith({isGuideRead: true}))
+  assert.deepEqual(frequencies.map(({frequency, guideReadDone, guideServices, lastGuideRead}) =>
+    [frequency / 1e6, guideReadDone, guideServices, lastGuideRead]), [
+    [177.5, null, 0, null], [184.5, true, 0, '2026-12-29 16:01:33'], [571.5, true, 1, null],
+    [578.5, false, 0, null]])
 })
 
 test('a frequency with no guide at all shows the ids inside its guide data', async () => {

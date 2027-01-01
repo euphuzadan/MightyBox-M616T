@@ -110,7 +110,8 @@ export const createGuiUi = ({plan, emit, prompt, answers = null, now = Date.now,
 
   const record = (text) => log.push(`${new Date(now()).toISOString()} ${text}`)
 
-  const moveTo = (phase) => {
+  const moveTo = (wanted) => {
+    const phase = wanted === null ? null : firstNotSkipped(wanted)
     if (phase === null || phase <= state.phase) return
     dropProgress()
     state.progressAt = -Infinity
@@ -118,6 +119,8 @@ export const createGuiUi = ({plan, emit, prompt, answers = null, now = Date.now,
     state.phase = phase
     emit({type: 'phase', index: phase, status: 'running'})
   }
+
+  const firstNotSkipped = (phase) => skipped.has(phase) ? firstNotSkipped(phase + 1) : phase
 
   const leavePhasesBefore = (phase) => {
     for (let index = Math.max(state.phase, 0); index < phase; index++) {

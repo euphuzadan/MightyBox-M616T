@@ -1,6 +1,6 @@
 #include "ui_guide_internal.h"
 
-#define CONFIRM_WIDTH ui_px(560)
+#define CONFIRM_WIDTH MENU_DIALOG_WIDTH
 #define CONFIRM_PAD ui_px(24)
 #define CONFIRM_ROW_HEIGHT ui_px(52)
 #define CONFIRM_ROWS 2
@@ -28,6 +28,7 @@ void ui_guide_confirm_create(lv_obj_t *parent) {
   lv_obj_set_style_bg_color(card, lv_color_hex(COLOUR_SURFACE_2), 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(card, ui_px(6), 0);
+  lv_obj_center(card);
   full_width_text(card, ui_fonts.section, COLOUR_TEXT_1, "End recording?");
   programme_label = full_width_text(card, ui_fonts.meta, COLOUR_TEXT_2, "");
   lv_label_set_long_mode(programme_label, LV_LABEL_LONG_MODE_DOTS);
@@ -44,9 +45,6 @@ void ui_guide_confirm_show(const char *programme) {
   style_rows();
   lv_obj_remove_flag(backdrop, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(backdrop);
-  lv_obj_update_layout(card);
-  lv_obj_set_pos(card, CONTENT_X + (CONTENT_WIDTH - CONFIRM_WIDTH) / 2,
-    CONTENT_Y + (CONTENT_HEIGHT - lv_obj_get_height(card)) / 2);
 }
 
 void ui_guide_confirm_hide(void) {

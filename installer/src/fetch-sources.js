@@ -2,6 +2,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {DATA_DIR} from './box.js'
+import {DRIVE_GUIDE} from './drive-words.js'
+import {COPY_SCRIPT_FILE, COPY_WORK_DIR, fetchCopyScript} from './fetch-copy-script.js'
+import {UNREAD_CODE, firstReadable, isGone, readOrTell, readsWhole} from './readable-files.js'
+import {withAdvice} from './ui.js'
 
 export const FETCH_DATABASES_DIR = '/tmp/sda1/chrome_config/fetch-user/databases'
 export const WEBSQL_RELATIVE = 'https_mw.fetchtv.com.au_0/1'
@@ -17,10 +21,11 @@ export const TEXT_FILES = {
 const DUMP_DIR = '/tmp/sda1'
 const BUN_SQLITE = {module: 'bun:sqlite', className: 'Database', readOnlyOptions: {readonly: true}}
 const NODE_SQLITE = {module: 'node:sqlite', className: 'DatabaseSync', readOnlyOptions: {readOnly: true}}
-const SNAPSHOT_SOURCES = [
-  FETCH_DATABASES_DIR,
-  ...DUMP_TABLES.map((table) => `${DUMP_DIR}/sql_backup_${table}.txt`),
+export const COPY_MS = 420000
+export const SNAPSHOT_SOURCES = [
   ...Object.values(TEXT_FILES),
+  ...DUMP_TABLES.map((table) => `${DUMP_DIR}/sql_backup_${table}.txt`),
+  FETCH_DATABASES_DIR,
 ]
 const KEPT_LOCAL_SETTINGS = ['GEN2_FAVORITE_CHANNELS', 'CAPTIONS', 'AUTO_RESOLUTION',
   'LAST_CHANNEL_ID', 'STB_RATING']
@@ -28,34 +33,48 @@ const KEPT_USER_ENV = ['time_zone', 'time_zone_change', 'subtitles']
 const KEPT_OUTPUT = ['video_hd_tvsystem']
 const KEPT_DATA_STORE = ['LOCAL_SETTINGS', 'LAST_WATCHED']
 
-export const snapshotCommand = () => {
-  const copies = SNAPSHOT_SOURCES.map((source) =>
-    `{ [ ! -e ${source} ] || cp -rp ${source} ${SNAPSHOT_DIR}/; }`)
-  return `if [ -e ${SNAPSHOT_DIR}/taken ]; then echo SNAPSHOT_KEPT; ` +
-    `elif mkdir -p ${SNAPSHOT_DIR} && chmod 700 ${SNAPSHOT_DIR} && ${copies.join(' && ')} && ` +
-    `chmod -R go-rwx ${SNAPSHOT_DIR} && date > ${SNAPSHOT_DIR}/taken && sync; ` +
-    'then echo SNAPSHOT_SAVED; else echo SNAPSHOT_FAILED; fi'
+export const snapshotFetchData = async ({shell, ui, limits}) => {
+  await shell.run(`mkdir -p ${COPY_WORK_DIR}`)
+  await shell.upload({data: Buffer.from(fetchCopyScript({sources: SNAPSHOT_SOURCES, copy: SNAPSHOT_DIR,
+    limits})),
+    path: COPY_SCRIPT_FILE})
+  const {output} = await shell.run(`sh ${COPY_SCRIPT_FILE}`, {timeoutMs: COPY_MS})
+  await shell.run(`rm -rf ${COPY_WORK_DIR}`)
+  const notCopied = [...output.matchAll(/^NOT_COPIED (.*)$/gm)].map(([, name]) => name.trim())
+  notCopied.forEach((name) => ui?.note?.(`Not in the copy of the Fetch settings, because it couldn't be read: ${name}`))
+  if (output.includes('SNAPSHOT_KEPT')) return {saved: false, directory: SNAPSHOT_DIR, notCopied}
+  if (output.includes('SNAPSHOT_SAVED')) return {saved: true, directory: SNAPSHOT_DIR, notCopied}
+  if (output.includes('SNAPSHOT_UNFINISHED')) {
+    ui?.note?.('The copy of the Fetch settings is not finished, because the hard drive took too long or gave an error.')
+    return {saved: false, isUnfinished: true, directory: SNAPSHOT_DIR, notCopied}
+  }
+  if (output.includes('SNAPSHOT_FULL')) {
+    throw Object.assign(withAdvice(new Error(FULL_DISK[0]), FULL_DISK[1]), {code: 'drive-full'})
+  }
+  if (output.includes('SNAPSHOT_NOT_WRITTEN')) {
+    throw withAdvice(new Error(UNWRITABLE_DRIVE[0]), UNWRITABLE_DRIVE[1])
+  }
+  ui?.note?.(`The copy of the Fetch settings ended with: ${output.slice(-300) || 'no reply'}`)
+  throw new Error(`Could not save a copy of the Fetch settings in ${SNAPSHOT_DIR}.`)
 }
 
-export const snapshotFetchData = async ({shell}) => {
-  const {output} = await shell.run(snapshotCommand(), {timeoutMs: 300000})
-  if (output.includes('SNAPSHOT_KEPT')) return {saved: false, directory: SNAPSHOT_DIR}
-  if (!output.includes('SNAPSHOT_SAVED')) {
-    throw new Error(`Could not save a copy of the Fetch settings in ${SNAPSHOT_DIR}.`)
-  }
-  return {saved: true, directory: SNAPSHOT_DIR}
-}
+export const FULL_DISK = ['The hard disk is full.', 'Delete some recordings, then try again.']
+export const UNWRITABLE_DRIVE = ['The hard drive can\'t be written to.', 'Switch the box off and on at ' +
+  'the wall, then try again. If you see this message again, the drive may be failing. ' +
+  `Guide: ${DRIVE_GUIDE}`]
 
 export const readFetchSources = async ({shell}) => {
-  const tables = await readWebSql({shell}) || await readDumps({shell})
+  const webSql = await readWebSql({shell})
+  const tables = webSql.tables || await readDumps({shell})
+  const isUnread = Boolean(tables.isUnread || (tables.source === 'none' && webSql.isUnread))
   const userEnv = await readUserEnv({shell})
-  const output = keep(parseIni(await readText({shell, file: TEXT_FILES.output})), KEPT_OUTPUT)
-  const dvb = parseDvb(await readText({shell, file: TEXT_FILES.dvb}))
-  return {...tables, userEnv, output, dvb}
+  const output = keep(parseIni((await readText({shell, file: TEXT_FILES.output})).text), KEPT_OUTPUT)
+  const dvb = parseDvb((await readText({shell, file: TEXT_FILES.dvb})).text)
+  return {...tables, isUnread, userEnv, output, dvb}
 }
 
 export const userEnvCommand = () =>
-  `{ cat ${TEXT_FILES.userEnv} 2>/dev/null || cat ${SNAPSHOT_DIR}/user_env.txt 2>/dev/null; } | ` +
+  `${firstReadable([TEXT_FILES.userEnv, `${SNAPSHOT_DIR}/user_env.txt`])} | ` +
   `sed 's/"pin" *: *"[^"]*"/"pin":""/g'`
 
 export const readUserEnv = async ({shell}) =>
@@ -129,34 +148,41 @@ export const parseIni = (text) => Object.fromEntries(String(text || '').split('\
   .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
 
 const readWebSql = async ({shell}) => {
-  if (!shell.download) return null
+  let isUnread = false
   for (const file of [WEBSQL_FILE, `${SNAPSHOT_DIR}/databases/${WEBSQL_RELATIVE}`]) {
-    const {output} = await shell.run(`[ -s ${file} ] && echo PRESENT`)
-    if (!output.includes('PRESENT')) continue
+    const {output} = await shell.run(webSqlStateCommand(file))
+    if (output.includes('UNREAD')) isUnread = true
+    if (!output.includes('PRESENT') || !shell.download) continue
     const tables = await parseWebSql(await shell.download(file).catch(() => null))
-    if (tables) return tables
+    if (tables) return {tables, isUnread: false}
+    isUnread = true
   }
-  return null
+  return {tables: null, isUnread}
 }
+
+export const webSqlStateCommand = (file) => `if ${readsWhole(file)}; then ` +
+  `[ ! -s ${file} ] || echo PRESENT; elif ! ${isGone(file)}; then echo UNREAD; fi`
 
 const readDumps = async ({shell}) => {
   const texts = {}
+  let isUnread = false
   for (const table of DUMP_TABLES) {
-    texts[table] = await readText({shell, file: `${DUMP_DIR}/sql_backup_${table}.txt`,
-      timeoutMs: 120000})
+    const read = await readText({shell, file: `${DUMP_DIR}/sql_backup_${table}.txt`,
+      timeoutMs: 180000})
+    texts[table] = read.text
+    isUnread ||= read.isUnread
   }
   if (!Object.values(texts).some(Boolean)) {
-    return {source: 'none', recordings: [], seriesTags: [], localSettings: {}, lastWatched: [],
+    return {source: 'none', isUnread, recordings: [], seriesTags: [], localSettings: {}, lastWatched: [],
       guideTitles: new Map(), guideShows: new Map()}
   }
-  return parseDumps(texts)
+  return {...parseDumps(texts), isUnread}
 }
 
-const readText = async ({shell, file, timeoutMs = 60000}) => {
-  const name = path.posix.basename(file)
-  const {code, output} = await shell.run(`cat ${file} 2>/dev/null || cat ${SNAPSHOT_DIR}/${name} ` +
-    '2>/dev/null', {timeoutMs})
-  return code === 0 ? output : ''
+const readText = async ({shell, file, timeoutMs = 120000}) => {
+  const copy = `${SNAPSHOT_DIR}/${path.posix.basename(file)}`
+  const {code, output} = await shell.run(readOrTell([file, copy]), {timeoutMs})
+  return {text: code === 0 ? output : '', isUnread: code === UNREAD_CODE}
 }
 
 const tablesOf = (database) => {

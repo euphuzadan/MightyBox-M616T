@@ -9,8 +9,11 @@
 #define KIND_SYSTEM 0x100
 #define CODE_TV_CABLE 0x64
 #define CODE_TV_HOTPLUG 0x2f
+#define CODE_TV_HOTPLUG_2698 0x31
+#define RAW_TV_CONNECTED 0x10000
 #define REMOTE_FAMILY_MASK 0xffffu
 
+static int is_cable_event(uint32_t kind, uint32_t code);
 static int holds_a_digit(uint32_t word);
 static int is_digit(uint32_t code);
 static uint32_t turned(uint32_t half);
@@ -20,8 +23,16 @@ int input_shape_known(uint32_t kind, uint32_t code) {
 }
 
 int input_shape_of_tv(uint32_t kind, uint32_t code) {
-  const int is_cable = kind == KIND_TV_CONNECTED || kind == KIND_TV_REMOVED;
-  return (is_cable && code == CODE_TV_CABLE) || (kind == KIND_SYSTEM && code == CODE_TV_HOTPLUG);
+  return is_cable_event(kind, code) || (kind == KIND_SYSTEM && code == CODE_TV_HOTPLUG);
+}
+
+int input_shape_no_button(uint32_t kind, uint32_t code) {
+  return kind == KIND_SYSTEM || is_cable_event(kind, code);
+}
+
+int input_shape_tv_connected(uint32_t kind, uint32_t code, uint32_t raw) {
+  const int is_hotplug = code == CODE_TV_HOTPLUG || code == CODE_TV_HOTPLUG_2698;
+  return kind == KIND_SYSTEM && is_hotplug && raw == RAW_TV_CONNECTED;
 }
 
 int input_shape_correct_layout(const uint32_t *event, struct maker_event_layout *layout) {
@@ -77,6 +88,10 @@ int input_result_is_new(struct input_notes *notes, int result, int interrupted) 
   if (notes->result_count == INPUT_NOTES) return 0;
   notes->results[notes->result_count++] = result;
   return 1;
+}
+
+static int is_cable_event(uint32_t kind, uint32_t code) {
+  return (kind == KIND_TV_CONNECTED || kind == KIND_TV_REMOVED) && code == CODE_TV_CABLE;
 }
 
 static int holds_a_digit(uint32_t word) {

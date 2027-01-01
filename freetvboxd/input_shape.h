@@ -20,6 +20,8 @@ struct input_notes {
 
 int input_shape_known(uint32_t kind, uint32_t code);
 int input_shape_of_tv(uint32_t kind, uint32_t code);
+int input_shape_no_button(uint32_t kind, uint32_t code);
+int input_shape_tv_connected(uint32_t kind, uint32_t code, uint32_t raw);
 int input_shape_correct_layout(const uint32_t *event, struct maker_event_layout *layout);
 void input_shape_text(const uint32_t *event, char *out, size_t size);
 void input_remote_text(uint32_t raw, char *out, size_t size);

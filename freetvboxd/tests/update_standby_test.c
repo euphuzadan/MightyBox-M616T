@@ -8,6 +8,9 @@
 #include "updates.c"
 #include "update_standby.c"
 
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#include "update_fixtures.h"
+
 const char games_runner_sha256[] = "";
 const char media_helper_sha256[] = "";
 
@@ -15,6 +18,7 @@ static int failures;
 static int standing;
 static int standing_after_start;
 static int runner_failed;
+static char waiting_art[UPDATE_TAG_TEXT] = "not told";
 
 static void test_update_in_standby_keeps_the_marker(void);
 static void test_go_back_in_standby_keeps_the_marker(void);
@@ -37,6 +41,7 @@ static void test_own_version_name_gets_the_next_release(void);
 static void test_own_version_name_waits_for_a_yes(void);
 static void test_other_source_is_named(void);
 static void test_kit_key_never_opens_updates(void);
+static void test_waiting_update_keeps_its_art(void);
 static void run_alone(void (*test)(void));
 static void begin(int standing_by, const char *script);
 static void set_standing(int standing_by);
@@ -68,6 +73,7 @@ int main(void) {
   run_alone(test_own_version_name_waits_for_a_yes);
   run_alone(test_other_source_is_named);
   run_alone(test_kit_key_never_opens_updates);
+  run_alone(test_waiting_update_keeps_its_art);
   if (failures) return 1;
   printf("update_standby_test: all passed\n");
   return 0;
@@ -110,6 +116,26 @@ static void test_kit_key_never_opens_updates(void) {
   expect(check() == UPDATE_RESULT_NO_KEY, "kit key: no updates");
   put(PUBLIC_KEY_FILE, "ff112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n");
   expect(!updates_read_kit_key(key) && key[0] == 0xff, "update key: opens the kits first");
+}
+
+static void test_waiting_update_keeps_its_art(void) {
+  begin(0, "exit 0\n");
+  snprintf(status.current, sizeof status.current, "1.0.0");
+  restore_staged();
+  expect(!waiting_art[0], "no waiting update: no pack to keep");
+  mkdir(WORK_DIRECTORY, 0755);
+  mkdir(NEXT_DIRECTORY, 0755);
+  put(PUBLIC_KEY_FILE, fixture_public_key);
+  put(NEXT_VERSION_FILE, "9.9.9\n");
+  put(NEXT_DIRECTORY "/" MANIFEST_NAME, fixture_with_game_art);
+  put(NEXT_DIRECTORY "/" SIGNATURE_NAME, fixture_with_game_art_signature);
+  put(NEXT_DIRECTORY "/freetvboxd", fixture_freetvboxd);
+  put(NEXT_DIRECTORY "/watchdog.sh", "#!/bin/sh\n");
+  restore_staged();
+  expect(!strcmp(waiting_art, "game-art-0a1b2c3d"), "waiting update: its pack is kept");
+  put(NEXT_DIRECTORY "/freetvboxd", "damaged");
+  restore_staged();
+  expect(!waiting_art[0], "damaged waiting update: no pack to keep");
 }
 
 static void test_other_source_is_named(void) {
@@ -337,6 +363,10 @@ void durable_save_flush(void) {}
 void boot_cause_before_clean_reboot(void) {}
 int uninstall_requested(void) { return 0; }
 int reset_now_waiting(void) { return 0; }
+void game_art_pack_keep_waiting(const char *tag) {
+  snprintf(waiting_art, sizeof waiting_art, "%s", tag);
+}
+
 int game_art_pack_prefetch(const char *tag) { return tag == NULL; }
 cJSON *tvh_get_json(const char *path) { return path ? NULL : NULL; }
 

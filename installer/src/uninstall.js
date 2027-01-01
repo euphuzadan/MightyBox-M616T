@@ -6,9 +6,11 @@ import {loadPayload, receiverOf, goodBootCopyCommand, cleanRebootCommand} from '
 import {loadBoxState, saveBoxState} from './state.js'
 import {CONNECTION_FAILED} from './ssh.js'
 import {requireSameBox} from './same-box.js'
+import {requireNoStick, stickInBox} from './phoenix-dvr.js'
 import {withAdvice} from './ui.js'
-import {validateOriginal, hasOurTokens, stripOurTokens} from './memconfig.js'
-import {readUninstallState, UNINSTALL_PHASES} from './uninstall-state.js'
+import {filesStay, fewFilesLeft, returnPlan} from './fetch-return.js'
+import {hasOurTokens, isOriginalOf, skipsMemorySetting} from './memconfig.js'
+import {phaseToShow, readUninstallState, UNINSTALL_PHASES} from './uninstall-state.js'
 import {saveComputerCopy, dropStaleCopies, keptIdsOnBox, KEPT_DIR} from './kept.js'
 
 export const UNINSTALL_SCRIPT = `${box.INSTALL_DIR}/uninstall.sh`
@@ -25,7 +27,6 @@ export const finishQuestion = (level) => 'The last uninstall on this box did not
   `${RECORDINGS_WORDS[level]}. Finish it now?`
 export const PUT_BACK_QUESTION = 'The box has no usable copy of the Fetch start-up setting. ' +
   'This computer has one that matches. Copy it to the box?'
-const HANDOVER_FILE = `${box.INSTALL_DIR}/uninstall/handover`
 const HANDED_OVER = 'handed over'
 export const UNINSTALL_LOST = 'uninstall-lost'
 export const NOT_RESTARTED = 'uninstall-not-restarted'
@@ -77,18 +78,21 @@ export const uninstall = async ({host, mac: expected = null, ui, options = {}, c
       return await dryRun({shell, ui, payload, level: chosen || 'b'})
     }
     if (options.dryRun) return showUnfinished({ui, state})
+    if (state.phase !== UNINSTALL_PHASES.running) await requireNoStick({shell, stop: stickInBox})
+    const facts = await box.describeBox(shell)
+    const isRunHere = skipsMemorySetting(facts.cmdline)
     if (options.finish || state.phase !== UNINSTALL_PHASES.none) {
-      return await finish({shell, ui, state, loadState, chosen, onStart, onLevel,
+      return await finish({shell, ui, payload, state, loadState, chosen, onStart, onLevel, isRunHere,
         asked: options.finish && !options.askToFinish})
     }
-    const facts = await box.describeBox(shell)
     requireSameBox({expected, mac: facts.mac})
     if (!facts.installed) throw notInstalled()
-    await prepareBootSetting({shell, ui, mac: facts.mac, loadState})
+    await prepareBootSetting({shell, ui, mac: facts.mac, loadState, isRunHere})
+    if (isRunHere) await prepareToRunHere({shell})
     const level = chosen || await askComingBack({ui})
     onLevel(level)
     return await requestUninstall({host, mac: facts.mac, shell, ui, payload, level, saveState,
-      saveCopy, dropCopies, onStart})
+      saveCopy, dropCopies, onStart, isRunHere})
   } catch (error) {
     throw error.code === 'no-answer' ? withAdvice(error, NOTHING_MORE_DELETED) : error
   } finally {
@@ -115,17 +119,36 @@ const reachBox = ({host, ui, connect}) => ui.step(`Connect to the box at ${host}
 const notInstalled = () => withAdvice(new Error('Freetvbox is not installed on this box.'),
   'Nothing was changed.')
 
-const prepareBootSetting = async ({shell, ui, mac, loadState}) => {
+export const prepareToRunHere = async ({shell}) => {
+  await shell.run(box.mountDriveCommand())
+  await shell.run(setClockCommand({seconds: Math.floor(Date.now() / 1000)}))
+}
+
+export const setClockCommand = ({seconds}) =>
+  `[ "$(date +%s)" -ge ${EARLIEST_CLOCK} ] || ` +
+    `date -u -s "${new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ')}" > /dev/null 2>&1`
+
+const scriptCommand = ({script = UNINSTALL_SCRIPT, isRunHere = false} = {}) =>
+  `${isRunHere ? 'UNINSTALL_NEVER_STARTS=1 ' : ''}sh ${script}`
+
+const EARLIEST_CLOCK = 1577836800
+
+const prepareBootSetting = async ({shell, ui, mac, loadState, isRunHere}) => {
   const current = await currentBootSettings({shell})
+  if (!current && isRunHere) throw filesStay()
+  if (isRunHere && await hasOnlyFolder({shell})) throw fewFilesLeft()
   if (!current) return
   if (!await bootSettingUsable({shell, current})) {
     await putBackBootSetting({shell, ui, mac, current, loadState})
   }
-  if (current.some((value) => hasOurTokens(value))) return
+  if (isRunHere || current.some((value) => hasOurTokens(value))) return
   throw withAdvice(new Error('This box does not start Freetvbox, so the uninstall can\'t run ' +
     'when it restarts.'), `${NOTHING_DELETED} Run "freetvbox install" from this computer to ` +
     'repair Freetvbox, then uninstall it.')
 }
+
+const hasOnlyFolder = async ({shell}) =>
+  (await returnPlan({shell, found: await box.describeBox(shell)})).work === 'folder'
 
 const currentBootSettings = async ({shell}) => {
   const {copies} = await box.readEnvironment(shell)
@@ -137,10 +160,6 @@ const bootSettingUsable = async ({shell, current}) => {
   const {output} = await shell.run(`cat ${box.INSTALL_DIR}/memconfig.original 2>/dev/null`)
   return isOriginalOf({original: output.trim(), current})
 }
-
-export const isOriginalOf = ({original, current}) => Boolean(original) &&
-  !validateOriginal(original) && !hasOurTokens(original) &&
-  current.every((value) => stripOurTokens(value) === original)
 
 const putBackBootSetting = async ({shell, ui, mac, current, loadState}) => {
   const original = (await loadState(mac))?.originalMemconfig
@@ -159,7 +178,9 @@ const putBackBootSetting = async ({shell, ui, mac, current, loadState}) => {
 
 const dryRun = async ({shell, ui, payload, level}) => {
   await shell.upload({data: payload.home['uninstall.sh'], path: DRY_RUN_SCRIPT, mode: '755'})
-  const {code, output} = await shell.run(`sh ${DRY_RUN_SCRIPT} plan ${level} 2>&1; ` +
+  const isRunHere = skipsMemorySetting((await box.describeBox(shell)).cmdline)
+  const script = scriptCommand({script: DRY_RUN_SCRIPT, isRunHere})
+  const {code, output} = await shell.run(`${script} plan ${level} 2>&1; ` +
     `rm -f ${DRY_RUN_SCRIPT}`, {timeoutMs: 600000})
   if (code !== 0) throw incompleteAnswer()
   ui.line(output)
@@ -184,30 +205,34 @@ const askComingBack = async ({ui}) => {
   }
 }
 
-const requestUninstall = async ({host, mac, shell, ui, payload, level, saveState, saveCopy,
-  dropCopies, onStart}) => {
-  const {code: summaryCode, output: summaryText} = await ui.step('Read what the uninstall would do', async () => {
-    await shell.upload({data: payload.home['uninstall.sh'], path: DRY_RUN_SCRIPT, mode: '755'})
-    return shell.run(`sh ${DRY_RUN_SCRIPT} summary ${level} 2>&1; rm -f ${DRY_RUN_SCRIPT}`,
-      {timeoutMs: 300000})
-  })
-  const blocked = refusalIn(summaryText)
+export const readSummary = async ({shell, payload, level, isRunHere}) => {
+  await shell.upload({data: payload.home['uninstall.sh'], path: DRY_RUN_SCRIPT, mode: '755'})
+  const {code, output} = await shell.run(`${scriptCommand({script: DRY_RUN_SCRIPT, isRunHere})} ` +
+    `summary ${level} 2>&1; rm -f ${DRY_RUN_SCRIPT}`, {timeoutMs: 300000})
+  const blocked = refusalIn(output)
   if (blocked) throw withAdvice(new Error(blocked), NOTHING_DELETED)
-  const summary = parseSummary(summaryText)
-  if (summaryCode !== 0 || SUMMARY_COUNTS.some((name) => summary[name] === undefined)) {
+  const summary = parseSummary(output)
+  if (code !== 0 || SUMMARY_COUNTS.some((name) => summary[name] === undefined)) {
     throw incompleteAnswer()
   }
-  showFacts({ui, host, mac, level, summary})
+  return summary
+}
+
+const requestUninstall = async ({host, mac, shell, ui, payload, level, saveState, saveCopy,
+  dropCopies, onStart, isRunHere}) => {
+  const summary = await ui.step('Read what the uninstall would do',
+    () => readSummary({shell, payload, level, isRunHere}))
+  showFacts({ui, host, mac, level, summary, isRunHere})
   const answer = await ui.ask('Type "uninstall" to go on: ')
   if (answer !== 'uninstall' && !(answer === null && await ui.confirm('Uninstall?'))) {
     return {cancelled: true}
   }
-  const {keptText, keptIds} = await prepareBox({shell, ui, payload, level}).catch((error) => {
+  const {keptText, keptIds} = await prepareBox({shell, ui, payload, level, isRunHere}).catch((error) => {
     throw error.advice ? error : withAdvice(error, `${NOTHING_DELETED} Run this command again.`)
   })
   onStart()
-  const {id, restarted} = await ui.step('Start the uninstall and restart the box',
-    () => sendRequest({shell, level}))
+  const {id, restarted} = await ui.step(isRunHere ? 'Start the uninstall'
+    : 'Start the uninstall and restart the box', () => sendRequest({shell, level, isRunHere}))
   await saveState({mac, level}).catch(({message}) =>
     ui.warn(`The date of the uninstall could not be saved on this computer (${message}).`))
   await dropCopies(level === 'b' ? {mac, keep: [], includeConfirmed: true} : {mac, keep: keptIds})
@@ -222,10 +247,12 @@ const requestUninstall = async ({host, mac, shell, ui, payload, level, saveState
       NOT_RESTARTED),
       `${SWITCH_OFF_AND_ON} Do it within 10 minutes, or the box cancels the uninstall.`)
   }
-  return {mac, level, keptCopy}
+  if (!isRunHere) return {mac, level, keptCopy}
+  return {...await runSteps({shell, ui, isRunHere, state: {mac, level, phase: UNINSTALL_PHASES.waiting}}),
+    keptCopy}
 }
 
-const prepareBox = async ({shell, ui, payload, level}) => {
+const prepareBox = async ({shell, ui, payload, level, isRunHere}) => {
   await ui.step('Copy the uninstall start-up files to the box',
     () => uploadBootFiles({shell, payload}))
   const keeps = level !== 'b'
@@ -233,17 +260,19 @@ const prepareBox = async ({shell, ui, payload, level}) => {
     ? await ui.step('Read the settings to keep', () => readKeptSettings({shell}))
     : null
   const keptIds = keeps ? await keptIdsOnBox({shell}) : []
-  await copyScreen({shell, ui, program: payload.data.freetvboxd,
-    receiver: receiverOf(payload)})
+  if (!isRunHere) {
+    await copyScreen({shell, ui, program: payload.data.freetvboxd, receiver: receiverOf(payload)})
+  }
   return {keptText, keptIds}
 }
 
 const SUMMARY_COUNTS = ['fetch_recordings', 'set_aside', 'freetvbox_recordings',
   'freetvbox_bytes', 'kept_recordings']
 
-const sendRequest = async ({shell, level}) => {
-  const answer = await shell.run(`sh ${UNINSTALL_SCRIPT} request ${level} 2>&1 && ` +
-    cleanRebootCommand({installDir: box.INSTALL_DIR}), {timeoutMs: 300000})
+export const sendRequest = async ({shell, level, isRunHere = false}) => {
+  const request = `${scriptCommand({isRunHere})} request ${level} 2>&1`
+  const answer = await shell.run(isRunHere ? request
+    : `${request} && ${cleanRebootCommand({installDir: box.INSTALL_DIR})}`, {timeoutMs: 300000})
     .catch((error) => ({code: CONNECTION_FAILED, output: '', error}))
   const {code, output} = answer
   const refusal = refusalIn(output)
@@ -312,10 +341,21 @@ const cancel = async ({host, ui, connect, dropCopies}) => {
   }
 }
 
-const uploadBootFiles = async ({shell, payload}) => {
+export const endInFetch = async ({shell}) => {
+  const {code, output} = await shell.run(`${scriptCommand({isRunHere: true})} back-to-fetch 2>&1`)
+  if (code === 0) return
+  throw withAdvice(new Error(refusalIn(output) ?? 'The box didn\'t confirm that it goes back to Fetch.'),
+    NOTHING_MORE_DELETED)
+}
+
+const uploadScript = async ({shell, payload}) => {
   await shell.upload({data: payload.home['uninstall.sh'], path: UNINSTALL_SCRIPT, mode: '755'})
-  const {code: parses} = await shell.run(`sh -n ${UNINSTALL_SCRIPT}`)
-  if (parses !== 0) throw new Error('The uninstall script does not parse on the box.')
+  const {code} = await shell.run(`sh -n ${UNINSTALL_SCRIPT}`)
+  if (code !== 0) throw new Error('The uninstall script does not parse on the box.')
+}
+
+export const uploadBootFiles = async ({shell, payload}) => {
+  await uploadScript({shell, payload})
   const {code: ready} = await shell.run(`grep -q ${BOOT_TOKEN} ${box.INSTALL_DIR}/boot.sh && ` +
     `grep -q ${BOOT_TOKEN} ${box.INSTALL_DIR}/boot.sh.good`)
   if (ready === 0) return
@@ -324,7 +364,7 @@ const uploadBootFiles = async ({shell, payload}) => {
   if (code !== 0) throw new Error('The new boot files do not parse on the box.')
 }
 
-const showFacts = ({ui, host, mac, level, summary}) => {
+const showFacts = ({ui, host, mac, level, summary, isRunHere}) => {
   ui.title('Uninstall Freetvbox')
   ui.table([
     ['Box', `${host}, MAC address ${mac}`],
@@ -334,7 +374,8 @@ const showFacts = ({ui, host, mac, level, summary}) => {
     ['Ends in', level === 'c' ? 'Service Mode, ready for "freetvbox install"' : 'the Fetch software'],
   ])
   ui.line()
-  ui.info('The box restarts, runs the uninstall for about 5 minutes, and restarts again.')
+  ui.info(isRunHere ? 'The uninstall takes about 5 minutes. Then the box restarts.'
+    : 'The box restarts, runs the uninstall for about 5 minutes, and restarts again.')
   if (level !== 'c') {
     ui.info('The Fetch software needs a Fetch subscription. A cancelled box can stay ' +
       'cancelled.')
@@ -362,15 +403,15 @@ const deletedRows = (summary) => [
 const gigabytes = (bytes) => (bytes / 1e9).toFixed(1)
 
 const showUnfinished = ({ui, state}) => {
-  ui.info(state.phase === UNINSTALL_PHASES.waiting
+  ui.info(phaseToShow(state) === UNINSTALL_PHASES.waiting
     ? `An uninstall is waiting for this box to restart. It ${RECORDINGS_WORDS[state.level]}.`
     : 'An uninstall has started on this box and has not finished. It ' +
       `${RECORDINGS_WORDS[state.level]}. Without --dry-run, this command offers to finish it.`)
   return {dryRun: true}
 }
 
-const finish = async ({shell, ui, state, loadState, chosen, onStart, onLevel, asked}) => {
-  requireStopped(state)
+const finish = async ({shell, ui, payload, state, loadState, chosen, onStart, onLevel, asked, isRunHere}) => {
+  if (!isRunHere || state.phase !== UNINSTALL_PHASES.waiting) requireStopped(state)
   requireSameChoice({state, chosen})
   onLevel(state.level)
   if (!asked && !chosen && !ui.interactive?.()) throw levelNeeded()
@@ -380,24 +421,97 @@ const finish = async ({shell, ui, state, loadState, chosen, onStart, onLevel, as
     await putBackBootSetting({shell, ui, mac: state.mac, current, loadState})
   }
   await shell.run(box.mountDriveCommand())
+  await uploadScript({shell, payload})
   onStart()
+  return runSteps({shell, ui, state, isRunHere})
+}
+
+export const runSteps = async ({shell, ui, state, isRunHere = false, onStage = stageTeller(ui)}) => {
+  const verb = state.phase === UNINSTALL_PHASES.waiting ? 'run' : 'run --finish'
   const {code, output} = await ui.step('Run the remaining uninstall steps', () =>
-    shell.run(`[ -e ${HANDOVER_FILE} ] && echo ${HANDED_OVER}; ` +
-      `UNINSTALL_NO_RETRY=1 sh ${UNINSTALL_SCRIPT} run --finish 2>&1`, {timeoutMs: 1800000})
-      .catch(({message}) => ({code: CONNECTION_FAILED, output: message})))
+    startAndFollow({shell, command: `${scriptCommand({isRunHere})} ${verb}`, onStage}))
   if (code === CONNECTION_FAILED) {
     throw withAdvice(withCode(new Error('The connection dropped while the box ran the uninstall.'),
       UNINSTALL_LOST),
-      'Look at the TV. If it shows the Fetch software, the uninstall is done. If nothing ' +
-      'changes for 10 minutes, switch the box off and on at the wall, then run this command again.')
+      `Look at the TV. If it shows ${state.level === 'c' ? 'the Service Mode screen' : 'the Fetch software'}, ` +
+      'the uninstall is done. If nothing changes for 10 minutes, switch the box off and on at the wall, then run this command again.')
   }
+  if (code === NOT_STARTED) {
+    throw withAdvice(new Error(`The uninstall didn't start on the box (${output || 'no reason given'}).`),
+      NOTHING_MORE_DELETED)
+  }
+  if (code === STILL_RUNS) throw stillRuns()
   if (code !== 0) {
     throw withAdvice(new Error(`The uninstall stopped: ${stopReasonIn(output)}`),
-      'Run this command again. If it stops again, start a discussion on GitHub and say what the TV shows.')
+      isRunHere && LEAVES_FILES.test(output) ? TRY_AGAIN_HERE
+        : 'Run this command again. If it stops again, start a discussion on GitHub and say what the TV shows.')
   }
   return {finished: true, level: state.level, mac: state.mac,
     filesStay: output.split('\n').some((line) => line.trim() === HANDED_OVER)}
 }
+
+const LEAVES_FILES = /^UNINSTALL_FAILED step=(check|fetch|keep|delete|trim|splash) /m
+const TRY_AGAIN_HERE = 'Run this command again. After the third stop, the box leaves the files that it ' +
+  'can\'t remove on the hard drive and goes on.'
+
+export const stageTeller = (ui) => {
+  let last = null
+  return (stage) => {
+    if (stage === last) return
+    last = stage
+    const tell = ui.detail ?? ui.info
+    tell?.(stage)
+  }
+}
+
+export const startAndFollow = async ({shell, command, onStage, limitMs = RUN_LIMIT_MS}) => {
+  const ask = (text) => shell.run(text, {timeoutMs: FOLLOW_MS})
+    .catch(({message}) => ({code: CONNECTION_FAILED, output: message}))
+  const started = await ask(startRunCommand(command))
+  if (started.code !== 0) return started
+  const deadline = Date.now() + limitMs
+  for (;;) {
+    const {code, output} = await ask(followRunCommand())
+    if (code === CONNECTION_FAILED) return {code, output}
+    const lines = output.split('\n').map((line) => line.trim())
+    const said = lines.filter((line) => !line.startsWith('RUN_')).join('\n')
+    const ended = valueIn({lines, mark: 'RUN_ENDED'})
+    if (ended !== null) return {code: Number(ended), output: said}
+    if (valueIn({lines, mark: 'RUN_PID'}) === null && lines.includes('RUN_GONE')) {
+      return {code: NOT_STARTED, output: said}
+    }
+    if (lines.includes('RUN_GONE')) return {code: 1, output: `${said}\nthe box stopped part way`}
+    const stage = valueIn({lines, mark: 'RUN_STAGE'})
+    if (stage) onStage(stage)
+    if (Date.now() >= deadline) return {code: STILL_RUNS, output: said}
+  }
+}
+
+const startRunCommand = (command) => `rm -f ${RUN_LOG}; setsid sh -c 'echo "RUN_PID $$"; ` +
+  'UNINSTALL_NO_RETRY=1 UNINSTALL_FOLLOWED=1 ' +
+  `${command}; echo "RUN_ENDED $?"' < /dev/null > ${RUN_LOG} 2>&1 & ` +
+  `n=0; while [ ! -s ${RUN_LOG} ] && [ $n -lt ${START_SECONDS} ]; do ${TICK}; n=$((n+1)); done; ` +
+  `[ -s ${RUN_LOG} ]`
+
+export const followRunCommand = () => `n=0; while [ $n -lt ${FOLLOW_SECONDS} ] && ` +
+  `! grep -q "^RUN_ENDED " ${RUN_LOG}; do ${TICK}; n=$((n+1)); done; ` +
+  `pid=$(sed -n "s/^RUN_PID //p" ${RUN_LOG}); { [ -n "$pid" ] && kill -0 $pid 2>/dev/null; } || ` +
+  '{ for file in /proc/[0-9]*/cmdline; do tr "\\000" " " < $file; echo; done 2>/dev/null | ' +
+  'grep -q "freetvbox/uninstall[.]sh"; } || echo RUN_GONE; ' +
+  `sed -n "s/^\\(Stage [0-9]* of [0-9]*: [^.]*\\)[.].*/RUN_STAGE \\1/p" ` +
+  `${box.INSTALL_DIR}/uninstall/screen 2>/dev/null; cat ${RUN_LOG}`
+
+const RUN_LOG = '/tmp/freetvbox-uninstall-run.log'
+const TICK = 'sleep ${FREETVBOX_TICK:-1}'
+const STILL_RUNS = 'still-runs'
+const NOT_STARTED = 'not-started'
+const START_SECONDS = 40
+const FOLLOW_SECONDS = 5
+const FOLLOW_MS = 60000
+const RUN_LIMIT_MS = 1800000
+
+const valueIn = ({lines, mark}) =>
+  lines.find((line) => line.startsWith(`${mark} `))?.slice(mark.length + 1) ?? null
 
 const requireSameChoice = ({state, chosen}) => {
   if (!chosen || chosen === state.level) return
@@ -407,12 +521,12 @@ const requireSameChoice = ({state, chosen}) => {
     'without your choice.')
 }
 
+const stillRuns = () => withAdvice(new Error('The uninstall is still running on this box.'),
+  'Leave the box on. If the TV shows "Uninstall stopped", run this command again.')
+
 const requireStopped = ({phase, installed, level}) => {
   if (phase === UNINSTALL_PHASES.stopped) return
-  if (phase === UNINSTALL_PHASES.running) {
-    throw withAdvice(new Error('The uninstall is still running on this box.'), 'Leave the box ' +
-      'on. If the TV shows "Uninstall stopped", run this command again.')
-  }
+  if (phase === UNINSTALL_PHASES.running) throw stillRuns()
   if (phase === UNINSTALL_PHASES.waiting) {
     throw withAdvice(new Error('An uninstall is already waiting for the box to restart. It ' +
       `${RECORDINGS_WORDS[level]}.`), `${SWITCH_OFF_AND_ON} The uninstall then runs. To stop ` +

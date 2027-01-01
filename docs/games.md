@@ -56,6 +56,10 @@ Jump the gaps and obstacles, grab the chips and run as far as you can.
 
 Press OK or Up to jump, and press it again in the air to jump higher. The lines of chips show you the safe way.
 
+Jump into a rope to swing across a gap. Later in a run, some ropes hang so high that you need the second jump to reach them. Others lead to the next rope. On Easy, you let go by yourself at the right moment. On Normal and Hard, press OK on the way up to let go. If you wait, you keep swinging and let go by yourself after a few swings.
+
+When the next rope is too far away to reach, the chips show the jump you need. You let go of the first rope by yourself, then press OK in the air to jump to the next one.
+
 ## Mini golf
 
 Get around the course in as few strokes as you can.

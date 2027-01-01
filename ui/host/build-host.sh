@@ -14,8 +14,10 @@ flags=$(printf "%s " -O2 -DLV_CONF_INCLUDE_SIMPLE -Iui -Ithird-party/lvgl -Ithir
 sources="ui/host/host-main.c ui/ui*.c freetvboxd/picture.c freetvboxd/recording_rules.c freetvboxd/watch_words.c freetvboxd/disk_notice.c freetvboxd/picture_notices.c
   freetvboxd/live_clash_notice.c freetvboxd/clock_text.c freetvboxd/player_stopped_message.c freetvboxd/player_on_screen.c freetvboxd/present_timing.c freetvboxd/lodepng/lodepng.c build/generated/fonts.c
   freetvboxd/install_hold.c freetvboxd/kids_menu.c freetvboxd/settings_lock.c freetvboxd/kids_cards.c
-  freetvboxd/kids_pictures.c freetvboxd/voice_actions.c freetvboxd/voice_intent.c
+  freetvboxd/kids_pictures.c freetvboxd/folder_reader.c freetvboxd/voice_actions.c freetvboxd/voice_intent.c
   freetvboxd/search_everywhere.c freetvboxd/spoken_guess.c freetvboxd/title_search.c freetvboxd/durable_file.c freetvboxd/large_file.c
+  freetvboxd/key_presses.c freetvboxd/key_dedupe.c freetvboxd/infrared_hold.c
+  freetvboxd/remote.c freetvboxd/remote_buttons.c freetvboxd/bt_keymap.c
   freetvboxd/game_art.c freetvboxd/game_art_cache.c freetvboxd/game_art_pack_files.c freetvboxd/sha256.c
   build/generated/game_art_files.c build/generated/game_art_pack_table.c freetvbox-games/runner_board.c
   freetvbox-games/sprite_core.c freetvbox-games/sprite_sheet.c freetvbox-games/jpeg_decode.c

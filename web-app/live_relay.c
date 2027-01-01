@@ -112,9 +112,10 @@ int live_relay_serve(int client, const char *channel_uuid, const char *channel_n
     http_reply_error(client, 503, "No tuner is free");
     status = 503;
   }
-  release_place(stream);
+  attach_sockets(stream, -1, -1);
   if (upstream >= 0) close(upstream);
   if (hold >= 0) close(hold);
+  release_place(stream);
   printf("WEB LIVE_END channel=%s status=%d\n", channel_name, status);
   return status;
 }

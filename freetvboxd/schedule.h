@@ -53,6 +53,7 @@ struct schedule_added_clash {
 int schedule_start(void);
 unsigned schedule_generation(void);
 void schedule_copy(struct schedule_snapshot *snapshot);
+int schedule_records(const char *uuid);
 void schedule_refresh(void);
 void schedule_forget_clash(const char *uuid);
 void schedule_request(enum ui_schedule_action action, const char *uuid);

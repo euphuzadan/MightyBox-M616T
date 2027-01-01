@@ -23,6 +23,7 @@
 #include "bt_bsa.h"
 #include "bt_connect_scan.h"
 #include "bt_device_kind.h"
+#include "bt_driver.h"
 #include "bt_gatt_cache.h"
 #include "bt_hid_device.h"
 #include "bt_keymap.h"
@@ -49,6 +50,7 @@
 #define KEY_LOG_FLAG_FILE "key-log"
 #define SERVER_LOG "bsa_server.log"
 #define SERVER_PID "bsa_server.pid"
+#define DRIVER_AWAY_MARK "driver-away"
 #define PATH_BYTES 256
 #define OPEN_ATTEMPTS 30
 #define OPEN_RETRY_MS 500
@@ -176,6 +178,10 @@ static int watch(void);
 static int send_command(const char *command);
 static int start_bluetooth(void);
 static int battery_requests_fit = 1;
+static void renew_driver(void);
+static int driver_is_away(void);
+static void say_driver_state(void);
+static void forget_driver_was_away(void);
 static void load_modules(void);
 static void load_module(const char *name);
 static void make_device(void);
@@ -294,13 +300,21 @@ int bt_service_main(int argc, char **argv) {
   if (!bsa_sizes_fit(BSA_PART_CORE) || start_bluetooth()) {
     say("UNAVAILABLE");
     if (after_restart) return 3;
+    if (driver_is_away()) {
+      say("DRIVER_AWAY");
+      send_state();
+      bt_pad_publish();
+      return 3;
+    }
   } else {
     pthread_mutex_lock(&bt.lock);
     bt.available = 1;
     pthread_mutex_unlock(&bt.lock);
+    forget_driver_was_away();
     restore_bond();
     bt_pad_restore();
     say("READY paired=%d", bt.paired);
+    say_driver_state();
     if (pair_again) start_pairing();
   }
   send_state();
@@ -377,9 +391,10 @@ static int send_command(const char *command) {
 }
 
 static int start_bluetooth(void) {
+  stop_stale_servers();
+  renew_driver();
   load_modules();
   make_device();
-  stop_stale_servers();
   if (access(DEVICE_PATH, R_OK | W_OK) || start_server()) return 1;
   if (open_manager()) return 1;
   if (set_up_security() || enable_controller()) return 1;
@@ -387,6 +402,34 @@ static int start_bluetooth(void) {
   enable_ble_client();
   set_background_connect();
   return enable_hid_host();
+}
+
+static void renew_driver(void) {
+  char away_mark[PATH_BYTES];
+  run_path(away_mark, DRIVER_AWAY_MARK);
+  const struct bt_driver_paths paths = {BT_SHARE "/btusb.ko", DEVICE_PATH, away_mark};
+  struct bt_driver_buffers before;
+  const enum bt_driver_result result = bt_driver_renew(&paths, &before);
+  say("DRIVER_BUFFERS %s data=%d events=%d", bt_driver_result_name(result), before.data,
+    before.events);
+}
+
+static int driver_is_away(void) {
+  char away_mark[PATH_BYTES];
+  run_path(away_mark, DRIVER_AWAY_MARK);
+  return bt_driver_is_away(away_mark);
+}
+
+static void say_driver_state(void) {
+  char state[PATH_BYTES];
+  bt_driver_describe(state, sizeof state);
+  say("DRIVER_NOW %s", state);
+}
+
+static void forget_driver_was_away(void) {
+  char away_mark[PATH_BYTES];
+  run_path(away_mark, DRIVER_AWAY_MARK);
+  unlink(away_mark);
 }
 
 static void load_modules(void) {
@@ -398,9 +441,8 @@ static void load_module(const char *name) {
   char path[PATH_BYTES];
   snprintf(path, sizeof path, "/sys/module/%s", name);
   if (!access(path, F_OK)) return;
-  char command[PATH_BYTES * 2];
-  snprintf(command, sizeof command, "insmod %s/%s.ko", BT_SHARE, name);
-  say("MODULE_LOAD %s status=%d", name, system(command));
+  snprintf(path, sizeof path, "%s/%s.ko", BT_SHARE, name);
+  say("MODULE_LOAD %s status=%d", name, bt_driver_load(path));
 }
 
 static void make_device(void) {

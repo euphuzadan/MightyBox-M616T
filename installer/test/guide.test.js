@@ -151,3 +151,10 @@ test('finish steps fit the remote and the network', () => {
   assert.match(words({isOnWifi: true})[2], /you can unplug the cable/)
   assert.match(words({isOnWifi: false})[2], /Leave it in/)
 })
+
+test('the first steps ask for the aerial only when there is one', async () => {
+  const ui = fakeUi()
+  showServiceModeSteps(ui)
+  assert.ok(ui.said.includes('2. If you have a TV aerial, check that its cable is in the RF IN socket on the ' +
+    'back of the box.'))
+})

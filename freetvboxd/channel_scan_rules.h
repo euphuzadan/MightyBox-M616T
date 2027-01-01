@@ -8,6 +8,9 @@
 #define CHANNEL_SCAN_PLAN_LIMIT 64
 #define CHANNEL_SCAN_MUX_LIMIT 128
 #define CHANNEL_SCAN_LOCK_SECONDS 20
+#ifndef CHANNEL_SCAN_TUNER_WAIT_SECONDS
+#define CHANNEL_SCAN_TUNER_WAIT_SECONDS 60
+#endif
 #define CHANNEL_SCAN_OFFSETS 2
 #define CHANNEL_SCAN_OFFSET_LIMIT 6
 #define CHANNEL_SCAN_NEAR_HZ 500000
@@ -17,7 +20,16 @@
 #define CHANNEL_SCAN_COMPARE_SECONDS (4 * 60)
 #define CHANNEL_SCAN_MOVE_SECONDS (3 * 60)
 #define CHANNEL_SCAN_NUMBER_SECONDS 60
+#define CHANNEL_SCAN_HOME_SECONDS (4 * 60)
+#define CHANNEL_SCAN_ARRIVAL_SECONDS (2 * 60)
+#define CHANNEL_SCAN_SPLIT_SECONDS (2 * 60)
+#define CHANNEL_SCAN_RENUMBER_SECONDS 60
+#define CHANNEL_SCAN_TIDY_SECONDS (CHANNEL_SCAN_SPLIT_SECONDS + CHANNEL_SCAN_RENUMBER_SECONDS)
+#define CHANNEL_SCAN_CHANNEL_LIMIT 1000
 #define CHANNEL_SCAN_OFF_AIR_SECONDS (24 * 60 * 60)
+#define CHANNEL_SCAN_LEFT_THE_AIR_SECONDS (3 * 60 * 60)
+#define CHANNEL_SCAN_SEEN_TOGETHER_SECONDS 5
+#define CHANNEL_SCAN_WHOLE_SCAN_SECONDS (15 * 60)
 #define CHANNEL_SCAN_ROUNDS 3
 #define CHANNEL_SCAN_ROUND_LIMIT 4
 #define CHANNEL_SCAN_CLEAN_SAMPLES 3
@@ -80,9 +92,11 @@ struct channel_scan_mux {
   char uuid[40];
   uint32_t frequency_hz;
   int scanned_ok;
+  int scan_failed;
   int services;
   int onid;
   int tsid;
+  int64_t scanned_at;
   int channels;
   int added_now;
   int weak;
@@ -110,10 +124,20 @@ struct channel_scan_reading channel_scan_better(const struct channel_scan_readin
 int channel_scan_mapped(const struct channel_scan_mux *muxes, int count, int at);
 int channel_scan_set_aside(const struct channel_scan_mux *muxes, int count, int *out);
 int channel_scan_on_air(int64_t last_seen, int64_t now);
+int channel_scan_left_the_air(int64_t last_seen, const struct channel_scan_mux *mux);
+int channel_scan_leftover(const struct channel_scan_service *service, int64_t last_seen,
+  int others_have_numbers, int64_t scan_began, const struct channel_scan_mux *mux);
+int channel_scan_seen_together(int64_t last_seen, int64_t other_created);
 int channel_scan_unsettled(const struct channel_scan_mux *mux);
 enum channel_scan_pairing channel_scan_pair(const struct channel_scan_service *one,
   const struct channel_scan_service *other);
+int channel_scan_same_station(const struct channel_scan_service *one,
+  const struct channel_scan_service *other);
 int channel_scan_same_stream(const struct channel_scan_mux *a, const struct channel_scan_mux *b);
+int channel_scan_has_ids(const struct channel_scan_mux *mux);
+int channel_scan_strong(const struct channel_scan_reading *reading);
+int channel_scan_moved_house(const struct channel_scan_mux *muxes,
+  const struct channel_scan_reading *readings, int count);
 int channel_scan_takes_over(const struct channel_scan_reading *first,
   const struct channel_scan_reading *second);
 uint32_t channel_scan_mux_frequency(const char *iptv_url);

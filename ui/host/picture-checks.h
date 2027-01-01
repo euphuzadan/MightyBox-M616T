@@ -11,7 +11,9 @@ static void note_four_three(enum ui_four_three choice) {
 }
 
 static void check_picture_rate(lv_display_t *display, const char *directory) {
-  ui_set_picture_rate(UI_PICTURE_RATE_50);
+  ui_set_picture_rate(24);
+  expect(text_shown(lv_screen_active(), "24 Hz"), "picture rate: 24 Hz from Fetch shows as it is");
+  ui_set_picture_rate(50);
   focus_settings_row(ROW_PICTURE_RATE);
   capture(display, directory, "pra-picture-page");
   press(UI_KEY_OK, 1);

@@ -1,5 +1,6 @@
 import path from 'node:path'
 import {DATA_DIR} from './box.js'
+import {endsInTime} from './readable-files.js'
 import {matchChannel, uriOf} from './fetch-channels.js'
 
 export const PVR_DIR = '/tmp/sda1/PVR'
@@ -11,22 +12,39 @@ export const RELINK_HOLD_DIR = `${DATA_DIR}/fetch-relink-hold`
 export const TVHEADEND_ROOT_ON_HOST = `${DATA_DIR}/alpine`
 export const PROGRESS_FILE = `${DATA_DIR}/progress.txt`
 
+const DETAILS_SECONDS = 10
+const LIST_SECONDS = 180
+const UPTIME = 'now=0; { IFS=. read -r now rest < /proc/uptime; } 2>/dev/null;'
+
 export const readFetchLibrary = async ({shell, sources}) => {
   if (!sources.recordings.length) return {recordings: [], reason: 'no-database'}
-  const {output: files} = await shell.run(`cd ${PVR_DIR} 2>/dev/null && for f in record*.mda; do ` +
-    `[ -f "$f" ] || continue; n=\${f%.mda}; printf '%s %s ' "$n" "$(dd if="$f" bs=24 count=1 2>/dev/null | tr -cd 0-9)"; ` +
-    `[ -f "$n.mpg" ] && ls -l "$n.mpg" | awk '{print $5}' || echo 0; done`, {timeoutMs: 120000})
-  const onDisk = files.split('\n').filter(Boolean).map((line) => {
-    const [record, diskId, bytes] = line.trim().split(/\s+/)
-    return {record, diskId, bytes: Number(bytes)}
+  const {output} = await shell.run(libraryCommand(), {timeoutMs: (LIST_SECONDS + 60) * 1000})
+  const onDisk = output.split('\n').filter((line) => line.startsWith('record')).map((line) => {
+    const [record, diskId, bytes, details] = line.trim().split(/\s+/)
+    return {record, diskId, bytes: Number(bytes), isUnread: details === UNREAD}
   })
   const byDiskId = rowsByDiskId(sources.recordings)
   const recordings = onDisk.filter((file) => file.bytes > 0).map((file) => {
     const meta = byDiskId.get(file.diskId)
     return meta ? describe({file, meta}) : {record: file.record, diskId: file.diskId,
-      bytes: file.bytes, title: `Fetch recording ${file.record}`, unmatched: true}
+      bytes: file.bytes, title: `Fetch recording ${file.record}`, unmatched: true,
+      ...(file.isUnread && {isNameless: true})}
   })
-  return {recordings: markDuplicates(recordings)}
+  return {recordings: markDuplicates(recordings), isCut: output.split('\n').includes(CUT)}
+}
+
+const UNREAD = 'unread'
+const CUT = 'more'
+
+const libraryCommand = () => {
+  const header = 'dd if="$f" bs=24 count=1'
+  const isHeaderRead = endsInTime(`${header} > /dev/null 2>&1`, DETAILS_SECONDS)
+  return `cd ${PVR_DIR} 2>/dev/null && { ${UPTIME} began=$now; for f in record*.mda; do ` +
+    `[ -f "$f" ] || continue; ${UPTIME} [ $((now - began)) -lt ${LIST_SECONDS} ] || { echo ${CUT}; break; }; ` +
+    `n=\${f%.mda}; id=; state=${UNREAD}; if ${isHeaderRead}; then state=read; ` +
+    `id=$(${header} 2>/dev/null | tr -cd 0-9); fi; ` +
+    `bytes=$([ -f "$n.mpg" ] && ls -l "$n.mpg" | awk '{print $5}'); ` +
+    'echo "$n ${id:-0${n#record}} ${bytes:-0} $state"; done; }'
 }
 
 export const rowsByDiskId = (rows) => new Map(rows.filter((row) => row.diskId != null)
@@ -294,16 +312,8 @@ const fileNameOf = (recording) => {
 }
 
 const importedDiskIds = async ({client}) => {
-  const grids = ['grid_finished', 'grid_failed', 'grid_removed']
-  const ids = new Set()
-  for (const grid of grids) {
-    const entries = (await client.call(`dvr/entry/${grid}?limit=5000`)).entries
-    for (const entry of entries) {
-      const match = /^fetch-import (\d+)/.exec(entry.comment || '')
-      if (match) ids.add(match[1])
-    }
-  }
-  return ids
+  const {entries} = await client.call('dvr/entry/grid_finished?limit=5000')
+  return new Set(entries.map((entry) => /^fetch-import (\d+)/.exec(entry.comment || '')?.[1]).filter(Boolean))
 }
 
 const episodeKeyOfFile = (fileName) => {

@@ -1,5 +1,4 @@
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -10,6 +9,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 #include "../freetvboxd/cjson/cJSON.h"
+#include "../freetvboxd/folder_reader.h"
 #include "../freetvboxd/game_files.h"
 #include "../freetvboxd/game_times.h"
 #include "games_api.h"
@@ -20,6 +20,7 @@
 #define GAMES_LIST_LIMIT 64
 #define CHUNK_BYTES 16384
 #define TEMPORARY_PREFIX ".upload-"
+#define FOLDER_UNREAD "The games folder can't be read"
 
 struct upload {
   int client;
@@ -47,14 +48,14 @@ static void saves_folder(const char *games_dir, char *out, size_t size);
 static int reply_json(int client, int status, cJSON *json);
 
 void games_api_remove_stopped_uploads(const char *games_dir) {
-  DIR *directory = opendir(games_dir);
+  struct folder_reader *directory = folder_open(games_dir);
   if (!directory) return;
-  struct dirent *entry;
-  while ((entry = readdir(directory))) {
-    if (strncmp(entry->d_name, TEMPORARY_PREFIX, strlen(TEMPORARY_PREFIX))) continue;
-    unlinkat(dirfd(directory), entry->d_name, 0);
+  struct folder_entry entry;
+  while (folder_next(directory, &entry) > 0) {
+    if (strncmp(entry.name, TEMPORARY_PREFIX, strlen(TEMPORARY_PREFIX))) continue;
+    unlinkat(folder_descriptor(directory), entry.name, 0);
   }
-  closedir(directory);
+  folder_close(directory);
 }
 
 int games_api_route(int client, const struct http_request *request,
@@ -76,18 +77,23 @@ static int reply_list(int client, const struct games_api_config *config) {
   ensure_folder(config->games_dir);
   cJSON *root = cJSON_CreateObject();
   cJSON *list = cJSON_AddArrayToObject(root, "files");
-  DIR *directory = opendir(config->games_dir);
+  struct folder_reader *directory = folder_open(config->games_dir);
   int count = 0;
-  struct dirent *entry;
-  while (directory && (entry = readdir(directory)) && count < GAMES_LIST_LIMIT) {
-    if (!game_file_name_allowed(entry->d_name)) continue;
-    if (game_file_is_cue_track(config->games_dir, entry->d_name)) continue;
-    cJSON *item = file_json(config->games_dir, entry->d_name);
+  int found = 0;
+  struct folder_entry entry;
+  while (directory && count < GAMES_LIST_LIMIT && (found = folder_next(directory, &entry)) > 0) {
+    if (!game_file_name_allowed(entry.name)) continue;
+    if (game_file_is_cue_track(config->games_dir, entry.name)) continue;
+    cJSON *item = file_json(config->games_dir, entry.name);
     if (!item) continue;
     cJSON_AddItemToArray(list, item);
     count++;
   }
-  if (directory) closedir(directory);
+  if (directory) folder_close(directory);
+  if (found < 0) {
+    cJSON_Delete(root);
+    return refuse(client, 500, FOLDER_UNREAD, NULL);
+  }
   struct statvfs disk;
   const int known = !statvfs(config->disk_path, &disk);
   cJSON_AddNumberToObject(root, "free_bytes", known ? (double)disk.f_bavail * disk.f_frsize : 0);
@@ -140,6 +146,7 @@ static int remove_file(int client, const struct games_api_config *config, const 
   saves_folder(config->games_dir, saves, sizeof saves);
   const int deleted = game_file_delete(config->games_dir, saves, name);
   if (deleted < 0) return refuse(client, 400, "Not a game file name", NULL);
+  if (deleted == GAME_FILE_FOLDER_UNREAD) return refuse(client, 500, FOLDER_UNREAD, NULL);
   if (deleted) return refuse(client, 404, "No game file with that name", NULL);
   http_reply(client, 204, "text/plain", NULL, NULL, 0);
   return 204;

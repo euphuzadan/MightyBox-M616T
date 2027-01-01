@@ -39,6 +39,10 @@ If a channel isn't in the list at all, scan again in Settings › Channels › A
 
 If the box is fine but the TV doesn't turn on or off with it, see [TV power](/tv-power#troubleshooting).
 
+## The volume buttons don't work
+
+The Fetch remote needs a code for your brand of TV before its volume and mute buttons do anything. It takes a couple of minutes: see [Volume buttons](/remotes#volume-buttons).
+
 ## "TV, radio and video can't be played"
 
 The video player in the box has stopped and needs a restart. The box does that by itself. If something's recording, it waits until that's finished, or you can choose Restart now and lose the rest of the recording. If it doesn't restart after a few minutes and nothing's recording, choose Restart now yourself.
@@ -118,37 +122,33 @@ The installer tells you what went wrong and how to fix it. These are the usual o
 - "The PhoenixDVR USB stick is in the box": take it out and try again. See [Move from PhoenixDVR](/from-phoenix#installer-messages).
 - "This computer can't reach the servers that the box downloads from": nothing has changed on the box. Check that your internet works, then try again. If a firewall blocks only your computer, choose **Install anyway**.
 - "The box couldn't download from any Alpine server": check that your router gives the box internet access, then try again. To go back to Service Mode instead, switch the box off at the wall and on again.
-- "The box did not come back": switch the box off at the wall and on again. If the TV shows the Service Mode screen, click **Find the box again** and type the new IP address. If it shows Freetvbox, click **Try again**.
+- "The box did not come back", or "The box is on your network, but Freetvbox isn't answering": switch the box off at the wall and on again. If the TV shows the Service Mode screen, click **Find the box again** and type the new IP address. If it shows Freetvbox, click **Try again**.
 
   ![The install stopped page of the installer, after the box did not come back](/installer/installer-stopped.png)
 
 - The TV shows "The install stopped": open the installer on the computer and click **Finish the install**. You can press any button on the remote to use the TV as it is in the meantime.
 - "The hard drive has only 2.1 GB free": it needs 4&nbsp;GB. Delete some recordings in the software that made them.
-- "Freetvbox can't go on this box yet", or a message about "no memory setting" on the command line: see [No memory setting](#no-memory-setting).
+- "Freetvbox can't go on this box yet", or a message about the `MEMCONFIG` boot setting or a memory setting on the command line: see [No memory setting](#no-memory-setting).
 - The TV went black after the keys: the box is usually in Service Mode and not dead. In the installer, click **Find the box**, then **Find it for me**. See [Black screen](/service-mode#black-screen).
 - "This is probably not a Fetch box": you've chosen another device, such as a router or a recorder. Nothing has changed on it. Check the IP address on the TV and choose or type that one.
 - The box won't go into Service Mode: see [If nothing happens](/service-mode#if-nothing-happens).
 
 ### No memory setting
 
-Some older boxes don't have a memory setting that Freetvbox needs, so the installer stops before it changes anything. An update from Fetch may add it. The box starts in Service Mode until you go back to the Fetch software. I've only heard of this on one person's boxes, and going back to Fetch for the update is currently untested, so it may not help.
+A few older boxes can't start Freetvbox. Some have no memory setting that it needs, and others don't start with it. The installer stops before it changes anything.
 
-An update can also close Service Mode. If it does, you can't get back in to install Freetvbox.
+I recommend going back to Fetch. Until you do, the TV shows only the Service Mode screen. If an earlier install left files on the box, going back removes them, and any Freetvbox recordings stay on the hard drive.
 
-Only do this on a box that you own, with its Fetch account [closed](/faq#does-my-fetch-account-have-to-be-closed).
+A future update from Fetch may close Service Mode. If that happens, you won't be able to install Freetvbox later.
 
 1. Click **Go back to Fetch** in the installer. On the command line, run `freetvbox start-fetch <address>`.
-2. Leave the box on, with its network cable in your router. I normally say to keep a box off the internet until you install, but this one needs the update.
-3. Wait for the Fetch software to start. If the TV shows "System Update", don't switch the box off. It can take a while, and the box restarts when it's done.
-4. If you see no update, leave the box on for an hour.
-5. Put the box in [Service Mode](/service-mode) again.
-6. Run the installer again.
+2. Wait for "Welcome to Fetch" on the TV.
 
-If the TV still shows the Service Mode screen 5 minutes after step 1, switch the box off and on at the wall. Don't do that if the installer told you to leave the box on.
+If the TV still shows the Service Mode screen after 5 minutes, switch the box off and on at the wall. Don't do that if the installer told you to leave the box on.
 
-If the installer stops with the same message again, the update didn't help. Click **Copy the details for a bug report** and paste them into a thread in [Discussions](https://github.com/furey/freetvbox/discussions). If you installed via the command line, run `freetvbox doctor <address>` and paste what it prints.
+Don't change the start-up settings yourself. A mistake there could stop the box from starting.
 
-If there's no **Go back to Fetch** button, something else about the box is unusual, so send me the details instead.
+If there's no **Go back to Fetch** button, something else about the box is unusual. Click **Copy the details for a bug report** and paste them into a thread in [Discussions](https://github.com/furey/freetvbox/discussions). If you installed via the command line, run `freetvbox doctor <address>` and paste what it prints.
 
 ## The installer can't reach the box
 

@@ -15,6 +15,7 @@ main() {
   test_fetch_security_types
   test_join_matches_security
   test_password_never_logged
+  test_unreadable_settings_are_not_replaced
   test_no_fixed_address_changes_nothing
   test_fixed_address_replaces_the_lease
   test_fixed_address_outside_the_network
@@ -151,6 +152,20 @@ test_password_never_logged() {
   output=$(wifi_up_run import_fetch_settings; wifi_up_run join)
   expect "$(echo "$output" | grep -c TopSecret123)" 0 "password not in the log"
   expect "$(stat -c %a $root/data/wifi.conf)" 600 "settings readable by root only"
+}
+
+test_unreadable_settings_are_not_replaced() {
+  setup
+  printf 'ssid=Old\npasswd=secret99\nauthmode=WPA2-PSK\nencrypttype=AES\n' > $root/fetch.ini
+  printf 'ssid=Home\npsk=secret99\nsecurity=wpa2\n' > $root/kept.conf
+  printf '#!/bin/sh\necho "ls: $2: Input/output error" >&2\nexit 1\n' > $root/bin/ls
+  chmod +x $root/bin/ls
+  output=$(wifi_up_run import_fetch_settings)
+  expect "$output $(cat $root/data/wifi.conf 2> /dev/null)" " " "unreadable settings: nothing imported"
+  rm $root/bin/ls
+  mv $root/kept.conf $root/data/wifi.conf
+  wifi_up_run "import_fetch_settings; join" > /dev/null
+  expect "$(grep -o 'join [A-Za-z]*' $root/wl.calls)" "join Home" "settings read again: own network"
 }
 
 test_no_fixed_address_changes_nothing() {

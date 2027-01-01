@@ -47,6 +47,12 @@ You need it for the install. After that, TV, the guide and recordings all come t
 
 Yes, for games, videos on USB and your own TV and radio streams. There are no TV channels, guide or recordings from TV until you connect an aerial and scan. See [No aerial](/install#no-aerial).
 
+## Can I use 4K?
+
+Freetvbox doesn't have a 4K setting, because it wouldn't make anything sharper. Free-to-air TV in Australia is HD at best, and the box's menus only go up to 1080p. It can send a 4K picture to your TV, but it would just be stretching the same 1080p picture to fit.
+
+Fetch used 4K for movies from its store and apps like Netflix, which aren't part of Freetvbox. If you have your own 4K videos, try the USB port on your TV for now.
+
 ## What happens to my Fetch recordings?
 
 They stay on the hard drive. The installer can bring them into Freetvbox, and an uninstall moves them back. See [Fetch recordings](/install#fetch-recordings).

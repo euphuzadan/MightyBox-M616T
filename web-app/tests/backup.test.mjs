@@ -443,3 +443,33 @@ test('the word rules of the Watchlist keep their title, fulltext and comment', a
   assert.deepEqual(reply.series_switched_off, [])
   assert.deepEqual(await fields(), written)
 })
+
+test('a restore leaves settings that cannot be read alone and changes nothing', async () => {
+  const file = path.join(box, 'settings.conf')
+  fs.rmSync(file, {force: true})
+  fs.symlinkSync(file, file)
+  const before = await names()
+  const response = await restore(JSON.stringify(goodBackup()))
+  assert.equal(response.status, 502)
+  assert.ok(fs.lstatSync(file).isSymbolicLink())
+  assert.ok(!fs.existsSync(path.join(staged, 'ready')))
+  assert.deepEqual(await names(), before)
+  fs.rmSync(file)
+})
+
+test('a backup is refused while one of its files cannot be read, and the last backup keeps its time', async () => {
+  const last = () => fetch(`${base}/api/v1/backup/last`, {headers: {Authorization: `Bearer ${token}`}})
+    .then((response) => response.json())
+  const before = await last()
+  for (const name of ['settings.conf', 'favourites.txt', 'streams.json']) {
+    const file = path.join(box, name)
+    fs.rmSync(file, {force: true})
+    fs.symlinkSync(file, file)
+    const response = await download()
+    assert.equal(response.status, 502, name)
+    assert.match(await response.text(), /The backup could not be made\. Try again/)
+    fs.rmSync(file)
+  }
+  assert.deepEqual(await last(), before)
+  assert.equal((await download()).status, 200)
+})

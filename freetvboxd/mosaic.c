@@ -5,7 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "maker_library.h"
-#include "mosaic.h"
+#include "monotonic.h"
+#include "mosaic_parts.h"
 #include "nexus_sizes.h"
 #include "video_capture.h"
 #include "volume.h"
@@ -109,24 +110,11 @@ void NEXUS_AudioDecoder_Stop(void *decoder);
 #define VIDEO_STATUS_UNDERFLOWS 38
 #define VIDEO_STATUS_WATCHDOGS 41
 
-struct tile {
-  struct mosaic_tile_spec spec;
-  struct pip_rect rect;
-  int zorder;
-  void *decoder;
-  void *window;
-  void *connector;
-  void *pid_channel;
-  void *pcr_channel;
-  void *stc_channel;
-  int input_added;
-  int started;
-};
-
 static struct tile tiles[PIP_PICTURES];
 static pthread_mutex_t decoders_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *parent_window;
 static int main_closed;
+static unsigned main_openings;
 static _Alignas(8) uint8_t main_start[OPAQUE_BYTES];
 static size_t main_start_bytes;
 static int opened;
@@ -141,6 +129,7 @@ static int check_parents(void);
 static int close_main_decoder(void);
 static int open_decoder(int index);
 static int open_window(int index, const struct mosaic_place *place);
+static int connect_window(int index);
 static int place_window(int index, const struct mosaic_place *place);
 static int start_tile(int index);
 static int open_stc(int index);
@@ -300,6 +289,7 @@ int mosaic_restore_main_decoder(void) {
   pthread_mutex_unlock(&decoders_lock);
   video_capture_let_go();
   main_closed = !handle;
+  main_openings++;
   say("PIP MAIN_DECODER REOPENED RC=%d HANDLE=%#x%s", rc, handle,
     handle ? "" : " MISSING_REBOOT_NEEDED");
   return handle ? 0 : 2;
@@ -402,11 +392,16 @@ void mosaic_log_tile(int tile, int64_t still_ms) {
 
 enum picture_source mosaic_tile_source(int tile) {
   if (tile < 0 || tile >= PIP_PICTURES) return PICTURE_SOURCE_UNKNOWN;
+  const struct picture_facts facts = mosaic_tile_picture(tile);
+  return picture_source_of(&facts);
+}
+
+struct picture_facts mosaic_tile_picture(int tile) {
   struct picture_facts facts = {0};
   pthread_mutex_lock(&decoders_lock);
   if (tiles[tile].decoder && tiles[tile].started) facts = decoder_picture(tiles[tile].decoder);
   pthread_mutex_unlock(&decoders_lock);
-  return picture_source_of(&facts);
+  return facts;
 }
 
 struct pip_size mosaic_tile_size(int tile) {
@@ -416,6 +411,69 @@ struct pip_size mosaic_tile_size(int tile) {
 
 const char *mosaic_failed_at(void) {
   return failed_at ? failed_at : "";
+}
+
+struct tile *mosaic_part(int index) {
+  return &tiles[index];
+}
+
+void mosaic_put_part(int index, const struct tile *tile) {
+  pthread_mutex_lock(&decoders_lock);
+  tiles[index] = *tile;
+  pthread_mutex_unlock(&decoders_lock);
+}
+
+int mosaic_check_parents(void) {
+  return check_parents();
+}
+
+int mosaic_connect_window(int index) {
+  return connect_window(index);
+}
+
+int mosaic_place_window(int index, const struct mosaic_place *place) {
+  return place_window(index, place);
+}
+
+int mosaic_start_tile(int index) {
+  return start_tile(index);
+}
+
+void mosaic_stop_tile(int index) {
+  stop_tile(index);
+}
+
+void mosaic_close_tile(int index) {
+  close_tile(index);
+}
+
+void *mosaic_open_pid_channel(uint32_t band, unsigned pid) {
+  return open_pid_channel(band, pid);
+}
+
+void mosaic_wire_sound_for(int index) {
+  wire_sound_for(&tiles[index]);
+}
+
+void mosaic_stop_sound_decoders(void) {
+  stop_every_audio_decoder();
+}
+
+int mosaic_sound_decoder_runs(void *decoder) {
+  word codec = 0;
+  return audio_decoder_running(decoder, &codec);
+}
+
+unsigned mosaic_main_openings(void) {
+  return main_openings;
+}
+
+int mosaic_fail(const char *where) {
+  return fail(where);
+}
+
+void mosaic_forget_failure(void) {
+  failed_at = NULL;
 }
 
 static struct picture_facts decoder_picture(void *decoder) {
@@ -450,6 +508,7 @@ static int close_main_decoder(void) {
   pthread_mutex_unlock(&decoders_lock);
   video_capture_let_go();
   main_closed = !left;
+  main_openings++;
   say("PIP MAIN_DECODER CLOSED RC=%d HANDLE_AFTER=%#x", rc, left);
   return left ? fail("main_decoder_still_open") : 1;
 }
@@ -472,6 +531,11 @@ static int open_window(int index, const struct mosaic_place *place) {
   step("OPEN_MOSAIC_WINDOW TILE=%d", index);
   tile->window = NEXUS_VideoWindow_OpenMosaic(parent_window, (unsigned)index);
   if (!tile->window) return fail("open_window");
+  return connect_window(index) && place_window(index, place);
+}
+
+static int connect_window(int index) {
+  struct tile *tile = &tiles[index];
   tile->connector = NEXUS_VideoDecoder_GetConnector(tile->decoder);
   if (!tile->connector) return fail("connector");
   step("ADD_INPUT TILE=%d", index);
@@ -480,7 +544,7 @@ static int open_window(int index, const struct mosaic_place *place) {
     tile->connector, rc);
   if (rc) return fail("add_input");
   tile->input_added = 1;
-  return place_window(index, place);
+  return 1;
 }
 
 static int place_window(int index, const struct mosaic_place *place) {
@@ -712,7 +776,7 @@ static void step(const char *format, ...) {
   va_start(args, format);
   fputs("FREETVBOXD PIP STEP ", stdout);
   vfprintf(stdout, format, args);
-  fputc('\n', stdout);
+  fprintf(stdout, " AT_MS=%lld\n", (long long)monotonic_ms());
   va_end(args);
   fflush(stdout);
 }
@@ -722,7 +786,7 @@ static void say(const char *format, ...) {
   va_start(args, format);
   fputs("FREETVBOXD ", stdout);
   vfprintf(stdout, format, args);
-  fputc('\n', stdout);
+  fprintf(stdout, " AT_MS=%lld\n", (long long)monotonic_ms());
   va_end(args);
   fflush(stdout);
 }

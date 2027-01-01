@@ -29,10 +29,9 @@ arm_binaries_run() {
 }
 
 stop() {
-  local group containers
+  local group
   for group in $(cat $groups 2>/dev/null); do kill -TERM -- "-$group" 2>/dev/null || :; done
-  containers=$(docker ps -q --filter "volume=$PWD" 2>/dev/null || :)
-  [ -z "$containers" ] || docker kill $containers > /dev/null 2>&1 || :
+  sh tools/health/stop-containers.sh
   sleep 2
   for group in $(cat $groups 2>/dev/null); do kill -KILL -- "-$group" 2>/dev/null || :; done
   rm -f $groups

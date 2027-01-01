@@ -2,8 +2,8 @@
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 here=$repo/tools/shell-tests.sh
-box_image=freetvbox-box-shell
-network_image=freetvbox-box-network
+box_image=${BOX_IMAGE:-}
+network_image=${NETWORK_IMAGE:-}
 places="alpine box-shell box-cuts box-installer box-network"
 by_hand="drive"
 at_once=${SHELL_TESTS_AT_ONCE:-6}
@@ -32,12 +32,18 @@ box-shell     freetvboxd/tests/wifi_network_test.sh
 box-cuts      freetvboxd/tests/update_runner_test.sh
 box-installer installer/test/boot-splash.test.js
 box-installer installer/test/clear-fetch.test.js
+box-installer installer/test/computer-name.test.js
 box-installer installer/test/disk-message.test.js
 box-installer installer/test/drive-setup.test.js
+box-installer installer/test/env-backup.test.js
 box-installer installer/test/failed-drive.test.js
 box-installer installer/test/follow-uninstall.test.js
 box-installer installer/test/kept-settings.test.js
+box-installer installer/test/left-files.test.js
+box-installer installer/test/nothing-lost.test.js
+box-installer installer/test/old-boot-program.test.js
 box-installer installer/test/round-trip.test.js
+box-installer installer/test/start-facts.test.js
 box-installer installer/test/uninstall.test.js
 box-installer installer/test/uninstall-cuts.test.js
 box-installer installer/test/uninstall-installer.test.js
@@ -50,7 +56,7 @@ EOF
 main() {
   case "${1:-all}" in
     list) tests ;;
-    places) echo "$places" ;;
+    places) echo "$places end" ;;
     check) check_list ;;
     one) run_one "$2" "$3" ;;
     all) check_list; for_each_place $places ;;
@@ -106,9 +112,11 @@ run_place() {
 
 build_images() {
   [ "$1" != alpine ] || return 0
-  docker build -q -t $box_image "$repo/tools/box-shell" > /dev/null
-  [ "$1" != box-network ] ||
-    docker build -q -t $network_image "$repo/tools/box-network" > /dev/null
+  box_image=$(sh "$repo/tools/box-shell/image.sh")
+  export BOX_IMAGE="$box_image"
+  [ "$1" = box-network ] || return 0
+  network_image=$(sh "$repo/tools/test-image.sh" freetvbox-box-network tools/box-network --build-arg BOX_SHELL="$box_image")
+  export NETWORK_IMAGE="$network_image"
 }
 
 run_one() {

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {closeWords, isBoxAway, sshCloseWords, stoppedNote} from '../src/renderer/stopped-words.js'
+import {BACK_TO_FETCH_CLOSE_WORDS, closeWords, isBoxAway, sshCloseWords, stoppedNote} from '../src/renderer/stopped-words.js'
 import {BRING_IN_PHASES, CLEAR_FETCH_PHASES, DRIVE_PHASES, ERASE_PHASES, FINISH_PHASES, INSTALL_PHASES, UNINSTALL_PHASES}
   from '../../installer/src/phases.js'
 
@@ -76,6 +76,11 @@ test('only the first restart and a trial can move the box to a new address', () 
   assert.deepEqual(INSTALL_PHASES.map((_title, index) => isBoxAway({action: 'install', index})),
     INSTALL_PHASES.map((title) => title === 'Restart the box'))
   assert.equal(isBoxAway({action: 'install', index: 5, trial: 'reverted'}), true)
+})
+
+test('the question at the close of a way back gives both times and the way on', () => {
+  assert.match(BACK_TO_FETCH_CLOSE_WORDS.detail, /less than a minute, or about 5 minutes if it removes files/)
+  assert.match(BACK_TO_FETCH_CLOSE_WORDS.detail, /open the installer again and find the box\.$/)
 })
 
 test('the question at the close names the run, the same facts and the way to carry on', () => {

@@ -8,7 +8,7 @@ import {createController} from './controller.js'
 import {realCore, reachCore} from './core.js'
 import {createFakeCore} from './fake-core.js'
 import {finishNotice, stopNotice} from './finish-notice.js'
-import {closeWords, signalCloseWords, sshCloseWords} from './renderer/stopped-words.js'
+import {BACK_TO_FETCH_CLOSE_WORDS, closeWords, signalCloseWords, sshCloseWords} from './renderer/stopped-words.js'
 import {createRunLog, NEW_DISCUSSION, ownName} from '../../installer/src/run-log.js'
 import {catchStrayErrors, strayWords} from '../../installer/src/stray-errors.js'
 import {createLaunchGuard} from './launch-guard.js'
@@ -22,7 +22,6 @@ const LINKS = {
   command: 'https://furey.github.io/freetvbox/install#via-the-command-line',
   ownership: 'https://furey.github.io/freetvbox/faq#is-my-box-mine-to-change',
   drive: 'https://furey.github.io/freetvbox/hard-drive',
-  memorySetting: 'https://furey.github.io/freetvbox/troubleshooting#no-memory-setting',
   serviceMode: 'https://furey.github.io/freetvbox/service-mode',
   discussions: 'https://github.com/furey/freetvbox/discussions',
   newest: 'https://github.com/furey/freetvbox/releases/latest'
@@ -469,7 +468,8 @@ const shownFolder = () => {
 
 const textOrNull = (value) => (typeof value === 'string' ? value : null)
 
-const runArgs = ({host, mac, action, keep, answers, level, typed, checkAgain, isCarryingOn}) => ({
+const runArgs = ({host, mac, action, keep, answers, level, typed, checkAgain, isCarryingOn,
+  withoutTv}) => ({
   host: String(host ?? ''),
   mac: textOrNull(mac),
   action: String(action ?? ''),
@@ -478,6 +478,7 @@ const runArgs = ({host, mac, action, keep, answers, level, typed, checkAgain, is
   typed: textOrNull(typed),
   checkAgain: checkAgain === true,
   isCarryingOn: isCarryingOn === true,
+  withoutTv: withoutTv === true,
   answers: answers && typeof answers === 'object' ? answers : {}
 })
 
@@ -512,8 +513,7 @@ const closeWarning = ({action, index, isOnSshPage, signalPage}) => {
   if (signalPage) return signalCloseWords({action, page: signalPage})
   if (isOnSshPage) return sshCloseWords({action})
   if (action === 'back-to-fetch') {
-    return {message: 'The installer is still working on the box.',
-      detail: 'It sets the box to start the Fetch software. That takes less than a minute.'}
+    return BACK_TO_FETCH_CLOSE_WORDS
   }
   if (['drive', 'erase-drive'].includes(action)) {
     return {message: 'The hard drive set-up is still running.',

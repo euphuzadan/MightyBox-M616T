@@ -4107,6 +4107,17 @@ body[data-pad-mode="gamepad"] .gamepad-toggle {
   text-wrap: balance;
 }
 
+.gp-source {
+  display: block;
+  width: max-content;
+  margin: 0 auto;
+  padding: 4px 12px;
+  color: var(--text-3);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .gp-corner {
   display: none;
   place-items: center;
@@ -4468,6 +4479,10 @@ body[data-pad-mode="gamepad"] .gamepad-toggle {
   body[data-view="remote"][data-pad-mode="gamepad"] .gp-title {
     grid-row: 2;
     grid-column: 1 / -1;
+  }
+
+  body[data-view="remote"][data-pad-mode="gamepad"] .gp-source {
+    margin-bottom: -30px;
   }
 
   body[data-view="remote"][data-pad-mode="gamepad"] .gp-corner {

@@ -1,7 +1,8 @@
 import '../only-in-container.mjs'
-import {execFileSync, spawn, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
+import {promisify} from 'node:util'
 import {newHostKey, startSshServer} from '../../ssh-server-fixture.js'
 
 export const HOME = '/root/freetvbox'
@@ -12,9 +13,9 @@ const COPIES = ['/dev/mmcblk0p1', '/dev/mmcblk0p2']
 const RECORDER = '/var/lib/tvheadend'
 const NO_LOCK_MS = 9000
 
-export const box = {signals: new Map(), player: 'works', watched: [], system: null, starts: 0,
+export const box = {signals: new Map(), player: 'works', watched: [], tidy: 'works', tidied: [], system: null, starts: 0,
   version: () => '1.0.15', isBroken: () => false}
-const running = {ssh: null, bridge: null, sockets: new Set()}
+const running = {ssh: null, bridge: null, sockets: new Set(), streams: []}
 const player = {state: 'idle', media: 'live', request: 0, tick: 0}
 const hostKeys = [newHostKey()]
 
@@ -27,7 +28,8 @@ export const resetBox = async () => {
   for (const folder of [HOME, DATA, RECORDER]) fs.mkdirSync(folder, {recursive: true})
   for (const copy of COPIES) fs.writeFileSync(copy, `MEMCONFIG=${ORIGINAL}\n`)
   fs.rmSync('/pretend/reboots', {force: true})
-  Object.assign(box, {signals: new Map(), player: 'works', watched: [], starts: 0})
+  Object.assign(box, {signals: new Map(), player: 'works', watched: [], tidy: 'works',
+    tidied: [], starts: 0})
 }
 
 export const powerOn = async () => {
@@ -63,6 +65,7 @@ export const cutAndStart = async () => {
 }
 
 export const followReboots = () => {
+  fs.rmSync('/pretend/reboots', {force: true})
   let seen = 0
   let isBusy = false
   const timer = setInterval(async () => {
@@ -112,8 +115,9 @@ const answer = async ({request, response}) => {
   const send = (body, code = 200) => response.writeHead(code).end(JSON.stringify(body))
   if (route === 'status') return send({version: box.version(), mac: MAC, tuners: [1, 2, 3, 4], player: readPlayer()})
   if (route === 'lock') return send(readLock(Number(id)))
-  if (route === 'mux') return streamMux({response, stream: box.signals.get(Number(id))})
+  if (route === 'mux') return streamMux({response, frequency: Number(id), stream: box.signals.get(Number(id))})
   if (route === 'watch') return watch({request, send})
+  if (route === 'channels') return tidy({request, response, send})
   if (route === 'key') player.state = 'idle'
   return send({})
 }
@@ -122,7 +126,7 @@ const readLock = (frequency) => box.signals.has(frequency)
   ? {frequency, locked: true, strength: 94, errors: 0, ms: 500}
   : {frequency, locked: false, strength: 0, ms: NO_LOCK_MS}
 
-const streamMux = ({response, stream}) => {
+const streamMux = ({response, frequency, stream}) => {
   if (!stream || stream === 'silent') return response.writeHead(503).end('No lock\n')
   const bytes = fs.readFileSync(`/rig/${stream}.ts`)
   const chunk = 188 * 200
@@ -132,7 +136,17 @@ const streamMux = ({response, stream}) => {
     response.write(bytes.subarray(at, at + chunk))
     at = at + chunk < bytes.length ? at + chunk : 0
   }, 100)
-  response.on('close', () => clearInterval(timer))
+  noteStream({frequency, isOpen: true})
+  response.on('close', () => {
+    clearInterval(timer)
+    noteStream({frequency, isOpen: false})
+  })
+}
+
+const noteStream = ({frequency, isOpen}) => {
+  if (isOpen) running.streams.push(frequency)
+  else running.streams.splice(running.streams.indexOf(frequency), 1)
+  fs.writeFileSync('/rig/streams.txt', running.streams.join('\n'))
 }
 
 const watch = async ({request, send}) => {
@@ -145,6 +159,17 @@ const watch = async ({request, send}) => {
   Object.assign(player, {state: 'playing', media: isRecording ? 'recording' : 'live',
     request: player.request + 1})
   return send({})
+}
+
+const tidy = async ({request, response, send}) => {
+  const {frequencies} = JSON.parse((await request.toArray()).join(''))
+  box.tidied.push(frequencies)
+  if (box.tidy === 'silent') return response.destroy()
+  if (box.tidy !== 'works') return send({}, box.tidy)
+  const strengths = frequencies.map(({frequency, strength, errors}) => `${frequency}:${strength}:${errors}`)
+  const {stdout} = await promisify(execFile)('/rig/driver', ['tidy', ...strengths], {timeout: 400000})
+  const answered = JSON.parse(stdout.trim().split('\n').at(-1)).tidy
+  return send({}, [200, 409, 500][answered])
 }
 
 const readPlayer = () => {

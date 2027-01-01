@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {startFetch, showOlderBoxSteps, boxStateOf, factsCommand, parseFacts, originalOf}
+import {startFetch, showOlderBoxEnd, boxStateOf, factsCommand, parseFacts, originalOf}
   from '../src/failed-drive.js'
 import {returnStateCommand} from '../src/fetch-return.js'
 import {TelnetError} from '../src/telnet.js'
@@ -19,9 +19,10 @@ const DEAD_DRIVE = {mac: MAC, uptime: 90, hooked: 1, mounted: 0, running: 0, ret
   original: STOCK}
 
 const fakeBox = ({facts = {}, copies, flush = 'FLUSH_DONE', failedWrites = 0, dropAt,
-  state = 'service-mode', model = 'M616T', tuners = 4} = {}) => {
+  state = 'service-mode', signs = '', model = 'M616T', tuners = 4,
+  cmdline = `HYBROAD_7252 rw runlevel=4 ${STOCK} HYBROAD_SECURE_BOOT`} = {}) => {
   const box = {
-    log: [], writes: [],
+    log: [], writes: [], signs,
     facts: {...DEAD_DRIVE, ...facts},
     copies: copies || [1, 2].map(() => ({MEMCONFIG: INSTALLED, RUNLEVEL: '4', TAG: 'a'})),
     closed: 0,
@@ -36,9 +37,10 @@ const fakeBox = ({facts = {}, copies, flush = 'FLUSH_DONE', failedWrites = 0, dr
       return {code: 0, output: [model, 'brcm,bcm7439b0', '0000000 162 122 000 000', 'v1.29',
         'Version 1.0.2077'].join('\n@@\n')}
     }
+    if (command.startsWith('while read -r device')) return {code: 0, output: box.signs}
     if (command === returnStateCommand()) return {code: 0, output: `${state}\noriginal=\ncomplete`}
     if (command.startsWith('cat /sys/class/net/eth0/address')) {
-      return {code: 0, output: [box.facts.mac, 'Version 1.0.2077', 'runlevel=4', String(tuners), '', '1',
+      return {code: 0, output: [box.facts.mac, 'Version 1.0.2077', cmdline, String(tuners), '', '1',
         'absent', 'current', 'current', '10.1.2.3/8'].join('\n@@\n')}
     }
     const partition = /^strings \/dev\/mmcblk0p(\d)/.exec(command)
@@ -430,13 +432,74 @@ test('the plan warns that an update can close Service Mode before the question',
   const lines = []
   const add = (text) => lines.push(text)
   await runOlder(olderBox(), {ui: {...quietUi({confirm: false, onConfirm: () => add('QUESTION')}), info: add}})
-  const at = lines.findIndex((line) => /can also close Service Mode/.test(line))
+  const at = lines.findIndex((line) => /may close Service\sMode/.test(line))
   assert.ok(at >= 0 && at < lines.indexOf('QUESTION'))
 })
 
-test('a saved original or --service-mode keeps the usual refusal', async () => {
-  for (const details of [{boxes: [KNOWN]}, {options: {serviceMode: true}}]) {
+test('a saved setting on this computer closes the way only for a box that started with its memory words', async () => {
+  const lines = []
+  const ui = {...quietUi(), info: (text) => lines.push(text)}
+  const box = olderBox({cmdline: 'HYBROAD_7252 rw runlevel=4 HYBROAD_SECURE_BOOT'})
+  assert.equal((await runOlder(box, {ui, boxes: [KNOWN]})).isOlderBox, true)
+  assert.deepEqual([box.writes, restartsOf(box)], [[['RUNLEVEL', '1']], 1])
+  assert.ok(lines.includes('This box started without a memory setting that Freetvbox needs (MEMCONFIG).'))
+  assert.doesNotMatch(lines.join(' '), /older boxes|PhoenixDVR/)
+  for (const [cmdline, next] of [[undefined, /^Nothing was changed\. Run "freetvbox install <address>"\. It puts the setting back\./],
+    ['', /^Nothing was changed\. Start a discussion/]]) {
+    const refused = olderBox({cmdline})
+    await assert.rejects(runOlder(refused, {boxes: [KNOWN]}), ({advice}) => next.test(advice))
+    changedNothing(refused)
+    assert.equal(restartsOf(refused), 0)
+  }
+})
+
+test('the plan in the terminal says until when the TV shows Service Mode', async () => {
+  const lines = []
+  await runOlder(olderBox(), {ui: {...quietUi({confirm: false}), info: (text) => lines.push(text)}})
+  assert.ok(lines.includes('Until you go back to Fetch, the TV shows only the Service\u00a0Mode screen.'))
+  assert.doesNotMatch(lines.join(' '), /Until you do/)
+})
+
+test('the plan for a box from PhoenixDVR names the stick, not an older box', async () => {
+  const lines = []
+  const copies = [1, 2].map(() => ({RUNLEVEL: '4', BOLT_VERSION: '1.05.915', STARTUP: 'usbdisk0:phoenix/start'}))
+  await runOlder(olderBox({copies}), {ui: {...quietUi({confirm: false}), info: (text) => lines.push(text)}})
+  assert.ok(lines.includes('This box started without a memory setting that Freetvbox needs (MEMCONFIG).'))
+  assert.ok(lines.includes('Leave the PhoenixDVR USB stick out of the box.'))
+  assert.doesNotMatch(lines.join(' '), /older boxes|click/)
+})
+
+test('a PhoenixDVR stick in the box stops the way back before the plan, also with a dead drive', async () => {
+  const PHOENIX = {copies: [1, 2].map(() => ({RUNLEVEL: '4', BOLT_VERSION: '1.05.915', STARTUP: 'usbdisk0:phoenix/start'}))}
+  for (const [box, run_, next] of [[olderBox({...PHOENIX, signs: 'PHOENIX_STICK'}), runOlder, /switch the box off and on/],
+    [fakeBox({signs: 'PHOENIX_STICK'}), run, /then run the command again/]]) {
+    const shown = []
+    const ui = {...quietUi({onConfirm: () => shown.push('QUESTION')}), title: (text) => shown.push(text)}
+    for (const options of [{}, {dryRun: true}]) {
+      await assert.rejects(run_(box, {ui, options}), ({message, advice}) =>
+        message === 'The PhoenixDVR USB stick is in the box.' && /^Nothing was changed\. Take the stick out/.test(advice) &&
+        next.test(advice))
+    }
+    changedNothing(box)
+    assert.deepEqual([shown, restartsOf(box)], [[], 0])
+    box.signs = ''
+    await run_(box)
+    assert.equal(box.writes.at(-1).join('='), 'RUNLEVEL=1')
+  }
+})
+
+test('a stick that goes in while the question waits stops the change too', async () => {
+  const box = olderBox()
+  await assert.rejects(runOlder(box, {ui: quietUi({onConfirm: () => { box.signs = 'PHOENIX_STICK' }})}),
+    ({message}) => /PhoenixDVR USB stick is in the box/.test(message))
+  changedNothing(box)
+  assert.equal(restartsOf(box), 0)
+})
+
+test('a saved original on the box or --service-mode keeps the usual refusal', async () => {
+  for (const {facts, ...details} of [{facts: {original: STOCK}}, {options: {serviceMode: true}}]) {
     const box = olderBox()
+    Object.assign(box.facts, facts)
     await assert.rejects(runOlder(box, details), ({advice}) => /^Nothing was changed\./.test(advice))
     changedNothing(box)
   }
@@ -452,13 +515,9 @@ test('a write that does not stick, or a closed connection, never restarts a box 
   }
 })
 
-test('the steps after it end with the install, and name the report for a second stop', () => {
+test('the end says what to do when the TV still shows Service Mode, with no word about an update', () => {
   const lines = []
-  showOlderBoxSteps({ui: {info: (text) => lines.push(text), title: (text) => lines.push(text)}})
-  const steps = lines.filter((line) => /^\d\. /.test(line))
-  assert.match(steps[0], /network cable/)
-  assert.match(steps[1], /don’t switch the box off/)
-  assert.deepEqual(steps.slice(2), ['3. If you see no update, leave the box on for an hour.',
-    '4. Put the box in Service Mode again.', '5. Run "freetvbox install" again.'])
-  assert.match(lines.at(-1), /freetvbox doctor <address>/)
+  showOlderBoxEnd({ui: {info: (text) => lines.push(text)}})
+  assert.match(lines.at(-1), /off and on at the wall/)
+  assert.doesNotMatch(lines.join(' '), /update/)
 })

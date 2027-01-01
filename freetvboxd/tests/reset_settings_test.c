@@ -13,6 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "developer_access.h"
+#include "folder_reader.h"
 #include "pairing.h"
 #include "reset_settings.h"
 #include "tvheadend_logins_rules.h"
@@ -32,12 +33,14 @@ ssize_t write_with_faults(int fd, const void *bytes, size_t size);
 int fsync_with_faults(int fd);
 int renameat_with_faults(int folder, const char *name, int new_folder, const char *new_name);
 int mkdirat_with_faults(int folder, const char *name, mode_t mode);
+int folder_next_with_faults(struct folder_reader *folder, struct folder_entry *entry);
 #define unlinkat unlinkat_with_faults
 #define openat openat_with_faults
 #define write write_with_faults
 #define fsync fsync_with_faults
 #define renameat renameat_with_faults
 #define mkdirat mkdirat_with_faults
+#define folder_next folder_next_with_faults
 #ifndef __linux__
 int fstat_with_disks(int fd, struct stat *facts);
 #define fstat fstat_with_disks
@@ -49,12 +52,14 @@ int fstat_with_disks(int fd, struct stat *facts);
 #undef fsync
 #undef renameat
 #undef mkdirat
+#undef folder_next
 #undef fstat
 
 static int failures;
 static int removals_left = -1;
 static int changes_left = -1;
 static const char *stuck_name;
+static int entries_before_error = -1;
 static char box[PATH_BYTES / 2];
 static pid_t ended[8];
 static int ended_count;
@@ -68,6 +73,7 @@ static void test_power_loss_at_every_change_of_a_revoke(void);
 static void test_power_loss_at_every_change_of_the_start(void);
 static void test_half_written_files_are_cleared(void);
 static void test_failed_removal_is_tried_again(void);
+static void test_folder_with_a_read_error_is_tried_again(void);
 static void test_gives_up_after_three_attempts(void);
 static void test_power_loss_counts_as_an_attempt(void);
 static void test_marker_that_stays_clears_once(void);
@@ -118,6 +124,7 @@ int main(void) {
   test_power_loss_at_every_change_of_the_start();
   test_half_written_files_are_cleared();
   test_failed_removal_is_tried_again();
+  test_folder_with_a_read_error_is_tried_again();
   test_gives_up_after_three_attempts();
   test_power_loss_counts_as_an_attempt();
   test_marker_that_stays_clears_once();
@@ -174,6 +181,15 @@ int renameat_with_faults(int folder, const char *name, int new_folder, const cha
 int mkdirat_with_faults(int folder, const char *name, mode_t mode) {
   count_change();
   return mkdirat(folder, name, mode);
+}
+
+int folder_next_with_faults(struct folder_reader *folder, struct folder_entry *entry) {
+  if (entries_before_error == 0) {
+    errno = EOVERFLOW;
+    return -1;
+  }
+  if (entries_before_error > 0) entries_before_error--;
+  return folder_next(folder, entry);
 }
 
 int unlinkat_with_faults(int folder, const char *name, int flags) {
@@ -335,6 +351,21 @@ static void test_failed_removal_is_tried_again(void) {
   remove(blocked);
   expect(reset_settings_finish(box, VERSION) == 0, "failed removal", "the next start finishes it");
   check_cleared_and_kept("failed removal");
+}
+
+static void test_folder_with_a_read_error_is_tried_again(void) {
+  const char *test = "folder with a read error";
+  for (int entries = 0; entries < 3; entries++) {
+    fill_box();
+    reset_settings_request(box, VERSION);
+    entries_before_error = entries;
+    const int finished = reset_settings_finish(box, VERSION);
+    entries_before_error = -1;
+    expect(finished != 0, test, "reported");
+    expect(reset_settings_pending(box), test, "still pending");
+    expect(reset_settings_finish(box, VERSION) == 0, test, "the next start finishes it");
+    check_cleared_and_kept(test);
+  }
 }
 
 static void test_request_needs_the_disk(void) {

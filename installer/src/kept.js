@@ -11,9 +11,11 @@ import {doubledFavourites, fileTitle, leftText, namesOf, partsOf, restFiles, tit
   unnamedEntry, unnamedVideos}
   from './kept-rest.js'
 import {missingLines} from './not-restored.js'
-import {RESTORE_STAGING, noteSettingsBefore, readBoxSetting} from './waiting-settings.js'
+import {RECORDING_FILES, RESTORE_STAGING, SETTING_FILES, noteSettingsBefore, readBoxSetting, unreadBoxFiles,
+  withoutUnread} from './waiting-settings.js'
 
-export const KEPT_DIR = `${MOUNT_POINT}/freetvbox-kept`
+const KEPT_NAME = 'freetvbox-kept'
+export const KEPT_DIR = `${MOUNT_POINT}/${KEPT_NAME}`
 export const INSTALLED_SCRIPT = `${INSTALL_DIR}/uninstall.sh`
 export const LOOSE_SCRIPT = '/tmp/freetvbox-kept.sh'
 export const RESTORED_FILE = `${DATA_DIR}/kept-restored`
@@ -119,6 +121,11 @@ export const findKeptSets = async ({shell, mac, script = INSTALLED_SCRIPT}) => {
     .map((set) => ({...set, mac, onComputer: onComputer.includes(set.id)}))
 }
 
+export const noteSettingsCame = ({shell, from}) => shell.run(noteRestored(from)).catch(() => {})
+
+const noteRestored = (word) =>
+  `{ grep -Fqx ${word} ${RESTORED_FILE} 2>/dev/null || echo ${word} >> ${RESTORED_FILE}; }`
+
 const restoredSetIds = async ({shell}) =>
   (await shell.run(`cat ${RESTORED_FILE} 2>/dev/null`)).output.match(/^\d+$/gm) ?? []
 
@@ -165,13 +172,14 @@ export const bringBack = async ({shell, client, mac, set, wanted: asked = EVERYT
   const current = await currentFiles({shell})
   const filesOf = (part) => restoredFiles({contents: partsOf({contents: whole, wanted: part}),
     context: after, current, entryUuids, ruleUuids, now})
-  const files = {
+  const planned = {
     ...(wanted.recordings && filesOf({recordings: true})),
     ...(wanted.settings && (whole.isRest
       ? restFiles({contents: partsOf({contents: whole, wanted: {settings: true}}), context: after,
         current, ruleUuids, now})
       : filesOf({settings: true}))),
   }
+  const files = withoutUnread({files: planned, unread: current.unread})
   const parts = unmatchedParts({contents, context: after, rules, ruleUuids, entries, entryUuids, now})
   const missing = namesOf(parts)
   const staged = await stageFiles({shell, files, markers: contents.markers, isReady: false})
@@ -186,6 +194,7 @@ export const bringBack = async ({shell, client, mac, set, wanted: asked = EVERYT
   const listed = entries.filter(({action, filenames}) => ['create', 'exists'].includes(action) && filenames)
   return {
     missing,
+    isUnread: Object.keys(files).length < Object.keys(planned).length,
     recordings: listed.length,
     files: listed.flatMap(({filenames}) => filenames),
     rules: rules.filter((item) => item.action !== 'skip').length,
@@ -212,7 +221,7 @@ const keepTheRest = async ({shell, mac, set, staged, text, isSettled}) => {
   const {code} = await shell.run(['sync',
     ...(staged ? [`echo ready > ${RESTORE_STAGING}/ready`] : []),
     ...(isShortened ? [`mv ${folder}/rest.new ${folder}/${KEPT_FILE}`] : []),
-    ...(isSettled ? [`{ grep -Fqx ${set.id} ${RESTORED_FILE} 2>/dev/null || echo ${set.id} >> ${RESTORED_FILE}; }`] : []), 'sync'].join(' && '))
+    ...(isSettled ? [noteRestored(set.id)] : []), 'sync'].join(' && '))
   if (code !== 0) throw new Error('The restored settings couldn\'t be saved on the box.')
   await copy?.finish()
 }
@@ -288,7 +297,8 @@ export const computerCopies = async (mac) => {
 }
 
 export const keptIdsOnBox = async ({shell}) => {
-  const {code, output} = await shell.run(`[ ! -d ${KEPT_DIR} ] || ls -1 ${KEPT_DIR}`)
+  const {code, output} = await shell.run(`if [ -d ${KEPT_DIR} ]; then ls -1 ${KEPT_DIR}; else ` +
+    `ls -a ${MOUNT_POINT} 2>/dev/null | grep -Fxq .. && ! ls -a ${MOUNT_POINT} | grep -Fxq ${KEPT_NAME}; fi`)
   if (code !== 0) throw new Error('The list of kept recordings could not be read.')
   return output.split('\n').map((line) => line.trim()).filter((line) => /^\d+$/.test(line))
 }
@@ -308,11 +318,12 @@ export const dropStaleCopies = async ({mac, keep = [], includeConfirmed = false}
 export const tidyComputerCopies = async ({shell}) => {
   const {code, output} = await shell.run(`cat /sys/class/net/eth0/address; ` +
     `[ -f ${INSTALL_DIR}/boot.sh ] && echo INSTALLED; ` +
-    `[ -f ${INSTALL_DIR}/uninstall/requested ] && echo REQUESTED; true`)
+    `[ -f ${INSTALL_DIR}/uninstall/requested ] && echo REQUESTED; ` +
+    `grep -q ' ${MOUNT_POINT} ' /proc/mounts || echo NO_DRIVE; true`)
   if (code !== 0) return []
   const [mac] = output.split('\n').map((line) => line.trim())
   if (!/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(mac || '')) return []
-  if (/REQUESTED/.test(output)) return []
+  if (/REQUESTED|NO_DRIVE/.test(output)) return []
   if (!/INSTALLED/.test(output)) {
     for (const id of await computerCopies(mac)) await confirmCopy({mac, id})
     return []
@@ -508,7 +519,7 @@ export const currentFiles = async ({shell}) => {
     ...Object.keys(REPLACED_FILES)]) {
     files[name] = await read(name)
   }
-  return files
+  return {...files, unread: await unreadBoxFiles({shell, names: [...SETTING_FILES, ...RECORDING_FILES]})}
 }
 
 export const stageFiles = async ({shell, files, markers, isReady = true}) => {

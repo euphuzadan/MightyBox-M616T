@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import {spawnSync} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -93,7 +93,9 @@ echo 'congratulation, ok'`)
   writeTool(tools, 'reboot', `echo reboot >> '${rebootLog}'`)
   writeTool(tools, 'pidof', 'exit 1')
   writeTool(tools, 'sync', 'exit 0')
+  if (!hasCommand('setsid')) writeTool(tools, 'setsid', 'exec "$@"')
   writeTool(tools, 'grep', GREP_OF_THE_BOX)
+  writeTool(tools, 'find', FIND_OF_THE_BOX)
   if (!hasCommand('md5sum')) {
     writeTool(tools, 'md5sum', 'if [ $# -eq 0 ]; then echo "$(md5 -q)  -"; else for f; do echo "$(md5 -q "$f")  $f"; done; fi')
   }
@@ -113,6 +115,7 @@ echo 'congratulation, ok'`)
     UNINSTALL_NO_RETRY: '1',
     UNINSTALL_ENV_RETRY_WAIT: '0',
     UNINSTALL_RETRY_WAIT: '0',
+    FREETVBOX_TICK: '0.2',
   }
   const box = {
     root, p1, p2, p3, p4, mounts, upcoming, tools, environment,
@@ -198,7 +201,7 @@ export const finishedTree = (level) => {
 
 export const finalTree = (box) => {
   const hashes = treeHashes(box.root, ['tools', 'env-writes', 'reboots', 'ram-note', 'mounts',
-    'root/freetvbox'])
+    'root/freetvbox', 'tmp/freetvbox-uninstall-run.log'])
   const kept = Object.entries(hashes).map(([name, hash]) =>
     [name.replace(/freetvbox-kept\/\d+\//, 'freetvbox-kept/ID/'),
       name.endsWith('/settings.txt') ? settingsWithoutTime(path.join(box.root, name)) : hash])
@@ -285,13 +288,24 @@ export const reinstall = (box) => {
   write(box.root, `${data}/start-freetvboxd.sh`, '#!/bin/sh\n')
 }
 
+export const runShell = ({command, env = process.env}) => new Promise((resolve) => {
+  const child = spawn('sh', ['-c', command], {env, stdio: ['ignore', 'pipe', 'pipe']})
+  const said = {stdout: [], stderr: []}
+  child.stdout.on('data', (data) => said.stdout.push(data))
+  child.stderr.on('data', (data) => said.stderr.push(data))
+  child.on('close', (status) => {
+    const [stdout, stderr] = [said.stdout, said.stderr].map((parts) => Buffer.concat(parts).toString('utf8'))
+    resolve({status, stdout, output: `${stdout}${stderr}`.trim()})
+  })
+})
+
 export const hostShell = (box, {stopAt} = {}) => ({
   run: async (command) => {
     const stopping = stopAt && command.includes(` ${stopAt.command} `)
-    const result = spawnSync('sh', ['-c', onHost(box.root, command)], {encoding: 'utf8',
+    const result = await runShell({command: onHost(box.root, command),
       env: {...box.environment, ...(stopping ? {UNINSTALL_STOP_AT: String(stopAt.action)} : {})}})
     if (stopping && result.status === STOPPED) throw Object.assign(new Error('stopped'), {stopped: true})
-    return {code: result.status, output: `${result.stdout}${result.stderr}`.trim()}
+    return {code: result.status, output: result.output}
   },
   upload: async ({data, path: target}) => {
     fs.writeFileSync(`${box.root}${target}.part`, data)
@@ -301,7 +315,7 @@ export const hostShell = (box, {stopAt} = {}) => ({
 })
 
 const onHost = (root, command) =>
-  command.replace(/(^|[\s'"=])(\/(?:tmp\/sda1|root\/freetvbox))(?=[/\s'"]|$)/g, `$1${root}$2`)
+  command.replace(/(^|[\s'"=])(\/(?:tmp\/sda1|tmp\/freetvbox-uninstall-run\.log|root\/freetvbox))(?=[/\s'";)]|$)/g, `$1${root}$2`)
 
 export const TVHEADEND = 'tmp/sda1/freetvbox/alpine/var/lib/tvheadend'
 
@@ -370,6 +384,12 @@ const GREP_OF_THE_BOX = `flags=
 for word; do case "$word" in --|[!-]*) break ;; -*) flags=$flags$word ;; esac; done
 case $flags in *F*) ;; *x*) exit 1 ;; esac
 PATH=\${PATH#*:} exec grep "$@"`
+
+const FIND_OF_THE_BOX = `for word; do case "$word" in
+  -follow|-xdev|-a|-o|-name|-iname|-type|-perm|-mtime|-mmin|-print|-print0|-exec) ;;
+  -*) echo "find: unrecognized: $word" >&2; exit 1 ;;
+esac; done
+PATH=\${PATH#*:} exec find "$@"`
 
 export const writeTool = (directory, name, body) => {
   fs.writeFileSync(path.join(directory, name), `#!/bin/sh\n${body}\n`, {mode: 0o755})

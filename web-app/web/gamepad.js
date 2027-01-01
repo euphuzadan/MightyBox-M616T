@@ -1,5 +1,5 @@
 import {$, api, el} from './dom.js'
-import {KEYBOARD, keyboardHints, layoutFor, tapKeyFor} from './gamepad-layouts.js'
+import {KEYBOARD, keyboardHints, layoutFor, opensLink, sourceUrl, tapKeyFor} from './gamepad-layouts.js'
 
 const HOLD_REPEAT_MS = 100
 const GAME_POLL_MS = 3000
@@ -58,6 +58,7 @@ const refreshGame = async () => {
   clearTimeout(state.poll)
   try {
     const status = await api('GET', 'status')
+    $('gamepad-source').href = sourceUrl(status.freetvboxd?.version)
     showGame(status.freetvboxd?.game)
   } catch {
     showGame(undefined)
@@ -171,7 +172,7 @@ const dpadDirections = (box, x, y) => {
 
 const keyDown = (event) => {
   const retro = KEYBOARD[event.code]
-  if (!state.open || !retro || typingInto(event.target)) return
+  if (!state.open || !retro || typingInto(event.target) || opensLink(event)) return
   event.preventDefault()
   if (event.repeat) return
   state.keys.add(retro)

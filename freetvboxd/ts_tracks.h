@@ -20,6 +20,8 @@ struct ts_tracks {
   struct ts_audio_track audio[TS_AUDIO_LIMIT];
   uint16_t teletext_pid;
   uint16_t subtitle_page;
+  int only_sound;
+  int has_hevc;
 };
 
 int ts_tracks_read_pmt(const unsigned char *data, size_t size, struct ts_tracks *tracks);

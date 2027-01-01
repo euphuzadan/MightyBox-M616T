@@ -1,5 +1,6 @@
 import {ADMIN_PASSWORD_FILE} from './admin-login.js'
 import {DATA_DIR} from './box.js'
+import {maskedLog} from './log-lines.js'
 import {redactSecrets} from './redact.js'
 
 const ALPINE_DIR = `${DATA_DIR}/alpine`
@@ -14,7 +15,7 @@ export const showLoginReport = async ({error, shell, ui}) => {
   const refusal = refusalIn(error)
   if (!refusal || !shell) return
   const output = await shell.run(loginReportCommand(), {timeoutMs: REPORT_TIMEOUT_MS})
-    .then((reply) => reply.output, () => 'The box gave no login details.')
+    .then((reply) => maskedLog(reply.output), () => 'The box gave no login details.')
   ui.info(redactSecrets(['TVHeadend login report:', MEANINGS[refusal.status],
     `Login read from: ${refusal.loginSource || 'unknown'}`,
     `Same login challenge twice: ${refusal.challengeRepeated ? 'yes' : 'no'}`,

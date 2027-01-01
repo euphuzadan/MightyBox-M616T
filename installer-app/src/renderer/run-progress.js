@@ -1,7 +1,9 @@
-import {CLEAR_FETCH_SECONDS, INSTALL_SECONDS, UNINSTALL_SECONDS, roundedMinutes} from '../../../installer/src/phases.js'
+import {CLEAR_FETCH_SECONDS, INSTALL_SECONDS, INSTALL_SECONDS_WITHOUT_TV, UNINSTALL_SECONDS, roundedMinutes} from '../../../installer/src/phases.js'
 
 export const PHASE_PLANS = {
   install: {seconds: INSTALL_SECONDS,
+    slowSeconds: [180, 600, 150, 900, 900, 300, 1200, 150]},
+  'install-without-tv': {seconds: INSTALL_SECONDS_WITHOUT_TV,
     slowSeconds: [180, 600, 150, 900, 900, 300, 1200, 150]},
   uninstall: {seconds: UNINSTALL_SECONDS, slowSeconds: null},
   'clear-fetch': {seconds: CLEAR_FETCH_SECONDS, slowSeconds: null, usual: 'Usually a few minutes'},
@@ -15,8 +17,11 @@ const LOOK_SHARES = {first: [0, 0.4], again: [0.4, 0.7], alone: [0.7, SEARCH_SHA
 const ALMOST_DONE_SECONDS = 120
 const INSTALLS = ['install', 'update', 'repair']
 
-export const planOf = (action) => INSTALLS.includes(action) ? PHASE_PLANS.install
-  : PHASE_PLANS[action] ?? null
+export const planOf = (action, {skipsTv = false} = {}) => INSTALLS.includes(action)
+  ? PHASE_PLANS[skipsTv ? 'install-without-tv' : 'install'] : PHASE_PLANS[action] ?? null
+
+export const isInstallPlan = (plan) =>
+  [PHASE_PLANS.install, PHASE_PLANS['install-without-tv']].includes(plan)
 
 export const knownShare = ({index, event}) => {
   if (!event) return null

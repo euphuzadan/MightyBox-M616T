@@ -4,6 +4,8 @@ export const LINK_LOCAL_PREFIX = '169.254'
 export const NO_MEMORY_SETTING = 'The boot settings of this box have no memory setting ' +
   '(MEMCONFIG), so Freetvbox can\'t be installed on it yet.'
 
+export const SETTING_NOT_USED = 'Freetvbox can\'t go on this box yet (MEMCONFIG boot setting).'
+
 export const installedMemconfig = ({original}) => [
   stripOurTokens(original),
   'runlevel=9',
@@ -20,6 +22,14 @@ export const stripOurTokens = (memconfig) => memconfig
   .join(' ')
 
 export const hasOurTokens = (memconfig) => memconfig.split(/\s+/).some(isOurToken)
+
+export const skipsMemorySetting = (cmdline = '') => Boolean(cmdline.trim()) &&
+  !cmdline.includes(`LD_PRELOAD=${HOOK_PATH}`) &&
+  !MEMORY_WORDS.every((word) => word.test(cmdline))
+
+export const isOriginalOf = ({original, current}) => Boolean(original) &&
+  !validateOriginal(original) && !hasOurTokens(original) &&
+  current.every((value) => stripOurTokens(value ?? '') === original)
 
 export const fallbackAddressOf = (mac) => {
   const bytes = mac.split(':').map((part) => parseInt(part, 16))
@@ -41,6 +51,8 @@ export const validateOriginal = (memconfig) => {
   }
   return null
 }
+
+const MEMORY_WORDS = [/(^|\s)vmalloc=/i, /(^|\s)bmem=/i]
 
 const OUR_TOKEN_PATTERNS = [/^ip=/, /^runlevel=/, /^LD_PRELOAD=/]
 

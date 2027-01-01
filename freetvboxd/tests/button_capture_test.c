@@ -46,7 +46,8 @@ static void test_learns_a_spare_button(void) {
   expect(result.step == BUTTON_CAPTURE_LEARNT && result.button == UI_BUTTON_EXTRA, test,
     "a spare button is learnt");
   expect(!button_capture_active(), test, "the capture ends");
-  expect(remote_button_held(UI_KEY_EXTRA_1, 0, SETTLED_MS + 200), test,
+  expect(remote_button_held(UI_KEY_EXTRA_1, &(struct remote_signal){.infrared = 1,
+    .at_ms = SETTLED_MS + 713}), test,
     "the rest of the same press does not open its place");
   start_empty();
   expect(take((struct button_press){.code = REMOTE_OTHER_TAG | 0x15bf00, .infrared = 1,

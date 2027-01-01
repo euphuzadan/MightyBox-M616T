@@ -29,6 +29,14 @@ struct search_scope {
   int winner;
 };
 
+struct volume_wait {
+  unsigned press;
+  const char *done;
+  int shown_as_taken;
+  char heard[UI_TEXT];
+};
+
+static struct volume_wait volume_wait;
 static struct voice_action_handlers action_handlers;
 static struct ui_voice_search shown_search = {.percent = -1};
 static int ignoring_utterance;
@@ -37,6 +45,7 @@ static void handle_event(const struct voice_event *event, const struct voice_sou
 static int ignore_event(const struct voice_event *event);
 static void show_blocked(enum ui_voice_block block);
 static void act_on_playback(enum voice_intent_kind kind);
+static void go_live(void);
 static void zap(int delta);
 static void record_this(const struct voice_catalogue *catalogue,
   const struct voice_sources *sources);
@@ -84,6 +93,7 @@ static void suggest(const struct voice_intent *intent);
 static void no_channel(int number);
 static void show_channels(int favourites_only, const char *heard);
 static void press_tv_key(uint8_t code, const char *heard, const char *done);
+static void show_volume_answer(void);
 static void show(enum ui_voice_state state, const char *heard, const char *detail);
 static void show_problem(const char *title, const char *detail);
 static void publish_search_setting(void);
@@ -105,6 +115,8 @@ void voice_actions_apply(const struct voice_sources *sources, int standing_by) {
   publish_search_setting();
   voice_stop_when_off();
   prepare_kit(sources);
+  if (standing_by) volume_wait.press = 0;
+  show_volume_answer();
   struct voice_event event;
   while (voice_take_event(&event)) {
     if (!standing_by && settings_voice_search()) handle_event(&event, sources);
@@ -123,6 +135,7 @@ void voice_actions_mic_pressed(void) {
 }
 
 static void handle_event(const struct voice_event *event, const struct voice_sources *sources) {
+  volume_wait.press = 0;
   if (ignore_event(event)) return;
   switch (event->kind) {
     case VOICE_EVENT_LISTENING:
@@ -225,6 +238,9 @@ static void act(const struct voice_intent *intent, const char *heard,
     case VOICE_INTENT_BACK:
       act_on_playback(intent->kind);
       return;
+    case VOICE_INTENT_LIVE:
+      go_live();
+      return;
     case VOICE_INTENT_CHANNEL_UP:
     case VOICE_INTENT_CHANNEL_DOWN:
       zap(intent->kind == VOICE_INTENT_CHANNEL_UP ? 1 : -1);
@@ -244,6 +260,9 @@ static void act(const struct voice_intent *intent, const char *heard,
       return;
     case VOICE_INTENT_MUTE:
       press_tv_key(TV_CEC_MUTE, heard, "TV mute");
+      return;
+    case VOICE_INTENT_UNMUTE:
+      press_tv_key(TV_CEC_MUTE, heard, "TV unmute");
       return;
     case VOICE_INTENT_SLEEP:
       set_sleep_timer(intent->minutes, heard);
@@ -283,6 +302,11 @@ static void act_on_playback(enum voice_intent_kind kind) {
     : kind == VOICE_INTENT_PLAY ? UI_PLAYBACK_PLAY
     : UI_PLAYBACK_STOP;
   if (!ui_playback(command)) show_problem("Nothing is playing", SAY_A_CHANNEL);
+}
+
+static void go_live(void) {
+  if (ui_live_behind_menu()) ui_open_place(UI_PLACE_LIVE_TV);
+  if (!ui_return_to_live()) ui_open_place(UI_PLACE_LIVE_TV);
 }
 
 static void zap(int delta) {
@@ -646,11 +670,24 @@ static void show_channels(int favourites_only, const char *heard) {
 }
 
 static void press_tv_key(uint8_t code, const char *heard, const char *done) {
-  if (tv_cec_press_tv_key(code)) {
-    show_problem("TV volume unavailable", "Use the TV remote for the volume");
+  volume_wait = (struct volume_wait){.press = tv_cec_press_tv_key(code), .done = done};
+  shown_text(heard, volume_wait.heard, sizeof volume_wait.heard);
+  show_volume_answer();
+}
+
+static void show_volume_answer(void) {
+  if (!volume_wait.press) return;
+  const enum tv_volume_answer answer = tv_cec_volume_answer(volume_wait.press);
+  if (answer == TV_VOLUME_WAITING) return;
+  if (answer == TV_VOLUME_NOT_REFUSED) {
+    if (!volume_wait.shown_as_taken) show(UI_VOICE_DONE, volume_wait.heard, volume_wait.done);
+    volume_wait.shown_as_taken = 1;
     return;
   }
-  show(UI_VOICE_DONE, heard, done);
+  volume_wait.press = 0;
+  show_problem(answer == TV_VOLUME_REFUSED
+    ? "No volume by voice on this TV"
+    : "TV volume unavailable", "Use the TV remote for volume control");
 }
 
 static void show(enum ui_voice_state state, const char *heard, const char *detail) {

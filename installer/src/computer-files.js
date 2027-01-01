@@ -3,7 +3,7 @@ import path from 'node:path'
 import {LOGIN_FILES} from './made-files.js'
 import {STATE_ROOT, isMac} from './state.js'
 
-const LEFTOVER_FILES = ['id_ed25519.new', 'box.json.tmp', 'fingerprint.json']
+const LEFTOVER_FILES = ['id_ed25519.new', 'box.json.tmp', 'fingerprint.json', 'restart-asked.json']
 const PROOFS = ['cable', 'wifi']
 const ART_FOLDER = /^game-art-[0-9a-f]{8}$/
 const ART_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.jpg(\.part)?$/

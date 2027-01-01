@@ -36,7 +36,7 @@ Freetvbox is not made by, affiliated with or endorsed by Fetch TV or Telstra.
 - The video stills that stand for the TV picture in the screenshots. The surfers, the dog and the guitar are from [Mixkit](https://mixkit.co/license/), under its Stock Video Free License. The still behind the subtitle list is from [Sintel](https://www.sintel.org), © copyright Blender Foundation, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cropped and made darker. None of them are from the programmes named in the screenshots.
 - The pictures on the cards of [Game sources](/games#game-sources), [Media sources](/your-media#media-sources) and [Stream sources](/your-streams#stream-sources). Most are drawings made for Freetvbox, under GPL-3.0. Five are photos and film stills by other people.
 
-TVHeadend, the recorder, is a separate program under the GPL-3.0. The box downloads it from a package during the install.
+TVHeadend, the recorder, is a separate program under the GPL-3.0. Freetvbox comes with its own build of it, with later fixes from TVHeadend and a few of ours. The box also downloads the TVHeadend package of Alpine Linux during the install, as a spare.
 
 The file also records how each licence combines with the GPL, for example the Mozilla Public License of mGBA and the Affero GPL of ClownMDEmu.
 
@@ -57,7 +57,7 @@ To read the folder, turn on [SSH access](/developer-mode) and sign in over SSH. 
 
 ## Source offer
 
-Each release of Freetvbox publishes its complete corresponding source with the release on GitHub, at `https://github.com/furey/freetvbox/releases/tag/v<version>`. The source bundle holds the Freetvbox source, the emulator cores at their pinned versions, FFmpeg, LVGL, apk-tools and ca-certificates. It also holds the libraries in `freetvbox-media`: exFAT for FUSE, libfuse, Mbed TLS, zlib and musl. The voice kit release holds the glibc and GCC sources.
+Each release of Freetvbox publishes its complete corresponding source with the release on GitHub, at `https://github.com/furey/freetvbox/releases/tag/v<version>`. The source bundle holds the Freetvbox source, the emulator cores at their pinned versions with the Freetvbox change to the Mega Drive core, FFmpeg, LVGL, apk-tools and ca-certificates. It also holds the libraries in `freetvbox-media`: exFAT for FUSE, libfuse, Mbed TLS, zlib and musl. The voice kit release holds the glibc and GCC sources.
 
 For three years from a release, the same source is also available on request. Ask in [Discussions](https://github.com/furey/freetvbox/discussions). `SOURCE-OFFER.txt` in the licences folder holds this offer for the installed version.
 

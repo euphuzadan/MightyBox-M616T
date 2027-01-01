@@ -117,6 +117,13 @@ test('the picture in picture focus border row is the last one in Picture, named 
   assert.deepEqual([valueText(row, true), valueText(row, false)], ['On', 'Off'])
 })
 
+test('a box that Fetch left at 4K shows 4K and no choice', () => {
+  const [chosen, now] = ['resolution', 'resolution_now'].map((wanted) =>
+    rows.find(({name}) => name === wanted))
+  assert.deepEqual([valueText(chosen, 'unchosen'), valueText(now, '4k')], ['Not chosen', '4K'])
+  assert.equal(valueText(rows.find(({name}) => name === 'picture_rate'), 24), '24 Hz')
+})
+
 test('the skip and live pause choices match the box', () => {
   const listOf = (file, name) => JSON.parse(new RegExp(`${name} \\{([^}]*)\\}`)
     .exec(readFileSync(path.join(repo, file), 'utf8'))[1].replace(/^/, '[').replace(/$/, ']'))

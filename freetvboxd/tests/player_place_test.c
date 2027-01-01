@@ -25,6 +25,9 @@ static void run(void (*test)(void), const char *name);
 static void test_skips(void);
 static void test_skip_to_live(void);
 static void test_skip_to_live_from_the_first_pause(void);
+static void test_return_to_live_after_a_long_pause(void);
+static void test_return_to_live_at_speed(void);
+static void test_rewind_taken_back_at_live(void);
 static void test_play_after_the_first_pause(void);
 static void test_rewind_from_live(void);
 static void test_normal_speed(void);
@@ -51,6 +54,9 @@ int main(void) {
   run(test_skips, "skips");
   run(test_skip_to_live, "skip to live");
   run(test_skip_to_live_from_the_first_pause, "skip to live from the first pause");
+  run(test_return_to_live_after_a_long_pause, "return to live after a long pause");
+  run(test_return_to_live_at_speed, "return to live while it rewinds and fast forwards");
+  run(test_rewind_taken_back_at_live, "a rewind taken back at live");
   run(test_play_after_the_first_pause, "Play after the first pause");
   run(test_rewind_from_live, "rewind from live");
   run(test_normal_speed, "normal speed");
@@ -102,6 +108,43 @@ static void test_skip_to_live_from_the_first_pause(void) {
   pass(5 * SECOND);
   player_skip(30);
   expect_told((struct place){0, 1}, "a skip in the first pause tells live at once");
+}
+
+static void test_return_to_live_after_a_long_pause(void) {
+  fall_behind();
+  player_set_paused(1);
+  const int behind = look().timeshift.behind_seconds;
+  pass(1800 * SECOND);
+  expect(look().timeshift.behind_seconds >= behind + 1799, "a long pause keeps its place told");
+  player_skip(look().timeshift.behind_seconds + UI_LIVE_RETURN_MARGIN_SECONDS);
+  expect_told((struct place){0, 1}, "live is told at once after a long pause");
+  expect(!look().timeshift.shifted && !look().timeshift.paused, "live TV plays after a long pause");
+}
+
+static void test_return_to_live_at_speed(void) {
+  const int speeds[] = {-FAST, 2};
+  for (int i = 0; i < 2; i++) {
+    fall_behind();
+    player_set_speed(speeds[i]);
+    pass(5 * SECOND);
+    expect(look().timeshift.speed == speeds[i], "the speed runs before the return to live");
+    player_skip(look().timeshift.behind_seconds + UI_LIVE_RETURN_MARGIN_SECONDS);
+    expect_told((struct place){0, 1}, "live is told at once from a speed");
+    expect(!look().timeshift.shifted && look().wanted_speed == 1, "normal speed at live");
+  }
+}
+
+static void test_rewind_taken_back_at_live(void) {
+  watch_channel(1);
+  player_set_speed(-2);
+  player_set_speed(1);
+  player_skip(UI_LIVE_RETURN_MARGIN_SECONDS);
+  int left = 0;
+  for (int64_t gone_ms = 0; gone_ms < WATCH_MS; gone_ms += LOOK_MS) {
+    pass(LOOK_MS);
+    left |= look().timeshift.shifted;
+  }
+  expect(!left && look().wanted_speed == 1, "live TV stays at live");
 }
 
 static void test_play_after_the_first_pause(void) {

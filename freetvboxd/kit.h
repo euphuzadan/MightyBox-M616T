@@ -2,7 +2,7 @@
 #define FREETVBOX_KIT_H
 
 #include <pthread.h>
-#include <time.h>
+#include <stdint.h>
 #include "kit_manifest.h"
 
 enum kit_state {
@@ -20,7 +20,10 @@ struct kit_download {
   const char *seed_directory;
   pthread_mutex_t lock;
   enum kit_state state;
-  time_t failed_at;
+  int64_t retry_at_ms;
+  int rejections;
+  int installed_rejected;
+  int tag_read_errors;
   struct kit downloading;
   int downloading_known;
 };
@@ -36,7 +39,8 @@ int kit_install_now(struct kit_download *download);
 enum kit_state kit_state(struct kit_download *download);
 int kit_usable(const struct kit_download *download);
 int kit_percent(struct kit_download *download);
-int kit_remove(struct kit_download *download);
+void kit_reject_installed(struct kit_download *download);
+void kit_accept_installed(struct kit_download *download);
 int kit_remove_tree(const char *path);
 const char *kit_state_name(enum kit_state state);
 

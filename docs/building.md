@@ -29,6 +29,7 @@ Build the games and media programs before `freetvboxd`, because it stores their 
 | `./freetvboxd/build.sh`                      | `freetvboxd`, the main program, with the TV app inside                        |
 | `./web-app/build.sh`                         | `freetvbox-web`, the web app server                                           |
 | `./boot-hook/build.sh`                       | `hook.so`, the start-up part                                                  |
+| `./tools/build-box.sh`                       | All programs for the box in one go, to check that each one links              |
 | `cd installer && ./scripts/build-payload.sh` | The files that the installer copies to a box                                  |
 | `./ui/host/build-host.sh`                    | A Mac build of the TV app that saves its screens as pictures in `build/host/` |
 | `./web-app/build-host.sh`                    | A Mac build of the web app server, for local tests                            |
@@ -110,7 +111,7 @@ The installer keeps the details and logins of your box on the computer, in `~/.c
 | `--timezone <zone>`      | The time zone of the box. The default is the one from Fetch, or else the one of the computer               |
 | `--ignore-phoenix-stick` | Goes on when a USB stick is [taken for a PhoenixDVR stick](/from-phoenix#installer-messages) by mistake    |
 | `--skip-internet-check`  | Goes on when only this computer can't reach the download servers, for example because of a firewall        |
-| `--without-tv`           | Goes on without TV channels when there's [no TV signal](/install#no-aerial). Otherwise the installer asks  |
+| `--without-tv`           | Installs without TV channels, for a box with [no aerial](/install#no-aerial). Otherwise the installer asks |
 | `--skip-recording-test`  | Skips the test recording                                                                                   |
 | `--skip-reboot-test`     | Skips the last restart                                                                                     |
 | `--skip-import`          | Skips the Fetch import                                                                                     |

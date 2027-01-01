@@ -33,7 +33,8 @@ static const char *const subtitle_colours[] = {"white", "yellow"};
 static const char *const subtitle_backgrounds[] = {
   "box", "rounded_see_through", "outline", "see_through", "rounded_box",
 };
-static const char *const resolutions[] = {"automatic", "1080p", "1080i", "720p"};
+static const char *const resolutions[] = {"automatic", "1080p", "1080i", "720p", "unchosen"};
+static const char *const resolutions_now[] = {"other", "1080p", "1080i", "720p", "4k"};
 static const char *const four_three_choices[] = {"bars", "fill", "stretch"};
 static const char *const surround_sounds[] = {"automatic", "stereo_only"};
 static const char *const radio_moves[] = {"every_minute", "every_5_minutes", "every_15_minutes"};
@@ -145,6 +146,7 @@ static const struct field fields[SETTING_COUNT] = {
   [SETTING_DLNA_SHARING] = {"dlna_sharing", FIELD_SWITCH, 0, NULL, 0},
   [SETTING_APP_LOGIN] = {"app_login", FIELD_SWITCH, 0, NULL, 0},
   [SETTING_RESOLUTION] = {"resolution", FIELD_NAMED, 0, NAMED(resolutions)},
+  [SETTING_RESOLUTION_NOW] = {"resolution_now", FIELD_NAMED, 0, NAMED(resolutions_now)},
   [SETTING_PICTURE_RATE] = {"picture_rate", FIELD_NUMBER, 0, NULL, 0},
   [SETTING_INTRO_HOLD_MS] = {"intro_hold_ms", FIELD_NUMBER, 0, NULL, 0},
   [SETTING_RECORDINGS_SORT] = {"recordings_sort", FIELD_NUMBER, 0, NULL, 0},

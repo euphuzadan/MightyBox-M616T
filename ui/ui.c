@@ -53,6 +53,7 @@
 #define PROGRESS_HEIGHT ui_px(4)
 #define PROGRESS_STEPS 1000
 #define BANNER_SHOW_MS 5000
+#define LIVE_RETURN_LIMIT_MS 3000
 #define SLOW_START_MS 5000
 #define SLOW_PICTURE_MS 2000
 #define BANNER_TEXT_X ui_px(80)
@@ -210,6 +211,8 @@ static ui_stop_fn stop_handler;
 static ui_pause_fn pause_handler;
 static ui_speed_fn speed_handler;
 static struct ui_timeshift timeshift;
+static int live_return_asked;
+static uint32_t live_return_at;
 static uint32_t tv_asked_at;
 static char started_over_title[UI_LONG_TEXT];
 static int started_over_behind;
@@ -559,7 +562,11 @@ static void label_watched_channel(void);
 static void tune_channel(int index);
 static void type_digit(int digit);
 static void finish_number(lv_timer_t *timer);
+static int question_over_number(void);
 static void close_live_overlays(void);
+static void close_sheets_left_behind(void);
+static void close_sheets_of_live(void);
+static void close_live_sheet(void);
 static void cancel_number_entry(void);
 static void build_number_entry(lv_obj_t *screen);
 static int channel_index_of(const char *number);
@@ -613,6 +620,8 @@ static void pause_live(void);
 static void rewind_live(void);
 static void fast_forward_live(void);
 static int live_shifted(void);
+static int live_is_behind(void);
+static int live_return_waits(void);
 static void describe_pause(char *out, size_t size);
 static void skip(int seconds);
 static int owns_focus(enum section page);
@@ -714,6 +723,7 @@ void ui_create(void) {
   panels[SECTION_GAMES] = ui_games_create(menu);
   panels[SECTION_SETTINGS] = ui_settings_create(menu);
   panels[SECTION_KIDS] = ui_kids_create(menu);
+  ui_pip_create(screen);
   build_banner(screen);
   ui_live_info_create(banner);
   lv_timer_create(prefetch_live_details, LIVE_DETAILS_POLL_MS, NULL);
@@ -929,6 +939,19 @@ void ui_open_place(enum ui_place place) {
   ui_scroll_hint_view();
 }
 
+int ui_return_to_live(void) {
+  if (!live_is_behind()) return 0;
+  ui_close_overlays();
+  cancel_number_entry();
+  if (!timeshift.shifted && playback_speed != 1) ask_speed(1);
+  ask_skip(timeshift.behind_seconds + UI_LIVE_RETURN_MARGIN_SECONDS);
+  playback_speed = 1;
+  live_return_asked = 1;
+  live_return_at = lv_tick_get();
+  show_banner(UI_GLYPH_LIVE, "Live", 1);
+  return 1;
+}
+
 static void open_place(enum ui_place place) {
   if (place <= UI_PLACE_NONE || place >= UI_PLACE_COUNT) return;
   if (place == UI_PLACE_GAMES && !games_menu) place = UI_PLACE_GAMES_SETTINGS;
@@ -950,7 +973,7 @@ static void open_place(enum ui_place place) {
   if (place == UI_PLACE_LIVE_TV && (watching || live_behind_menu) &&
     watched_media == UI_MEDIA_CHANNEL) {
     if (live_behind_menu) resume_live();
-    else show_banner(current_glyph(), watched_now, 1);
+    else if (!playback_locked) show_banner(current_glyph(), watched_now, 1);
     return;
   }
   if (watching) handle_watching_key(UI_KEY_MENU);
@@ -970,7 +993,8 @@ static void open_place(enum ui_place place) {
 }
 
 void ui_close_overlays(void) {
-  ui_confirm_hide();
+  close_sheets_left_behind();
+  ui_subtitles_close_sheet();
   ui_screensaver_stop();
   ui_help_hide();
   ui_voice_hide();
@@ -1263,8 +1287,10 @@ void ui_player_set_timeshift(const struct ui_timeshift *next) {
   timeshift = *next;
   if (!watching || watched_media != UI_MEDIA_CHANNEL) return;
   layout_banner();
+  if (next->shifted && live_return_waits()) return;
   if (!next->shifted) {
     if (!previous.shifted) return;
+    live_return_asked = 0;
     player_paused = 0;
     playback_speed = 1;
     show_banner(UI_GLYPH_LIVE, "Live", 1);
@@ -1297,6 +1323,7 @@ void ui_player_set_timeshift(const struct ui_timeshift *next) {
 
 void ui_player_set_wishes(int paused, int speed) {
   if (paused == player_paused && speed == playback_speed) return;
+  if (live_return_waits()) return;
   player_paused = paused;
   playback_speed = speed;
   show_playback();
@@ -1507,6 +1534,7 @@ void ui_player_update(enum ui_player_state state, const char *message) {
     show_toast(message);
     return;
   }
+  if (state == UI_PLAYER_PAUSED && live_return_waits()) return;
   if (state == UI_PLAYER_PLAYING || state == UI_PLAYER_PAUSED) {
     if (tv_waits() && stream_silent_now()) {
       give_up_waiting_tv(channel_radio[watched_channel] ? UI_STATION_SILENT_TEXT
@@ -1633,7 +1661,7 @@ int ui_zap_channel(int delta) {
   const int on_channel = (watching || live_behind_menu) && watched_media == UI_MEDIA_CHANNEL;
   const int from = on_channel ? watched_channel : last_channel;
   if (shown_count == 0 || !play_handler || from < 0 || from >= channel_count) return 0;
-  ui_help_hide();
+  ui_close_overlays();
   tune_channel(step_channel(from, delta));
   return 1;
 }
@@ -1725,13 +1753,32 @@ void ui_leave_ended_recording(void) {
 }
 
 static void close_live_overlays(void) {
-  cancel_number_entry();
-  if (ui_live_record_open()) {
-    ui_live_record_hide();
-    live_sheet = LIVE_SHEET_NONE;
-  }
-  if (ui_extra_time_showing()) ui_extra_time_handle_key(UI_KEY_BACK);
+  close_live_sheet();
+  close_sheets_of_live();
   ui_help_hide();
+}
+
+static void close_sheets_left_behind(void) {
+  close_sheets_of_live();
+  ui_confirm_hide();
+  ui_guide_confirm_hide();
+  ui_recordings_close_choices();
+  if (!ui_watch_words_listing()) ui_watch_words_close();
+  ui_kids_sheet_close();
+}
+
+static void close_sheets_of_live(void) {
+  cancel_number_entry();
+  if (live_sheet == LIVE_SHEET_STOP) last_recording_stop_ms = lv_tick_get();
+  if (live_sheet != LIVE_SHEET_CLASH) close_live_sheet();
+  if (ui_extra_time_showing()) ui_extra_time_handle_key(UI_KEY_BACK);
+  ui_sleep_close();
+}
+
+static void close_live_sheet(void) {
+  if (!ui_live_record_open()) return;
+  ui_live_record_hide();
+  live_sheet = LIVE_SHEET_NONE;
 }
 
 void ui_close_questions(void) {
@@ -1918,6 +1965,7 @@ static void handle_key(enum ui_key key) {
     return;
   }
   if (live_behind_menu && key == UI_KEY_STOP) {
+    if (stop_repeated(key)) return;
     stop_live_behind_menu();
     show_section();
     return;
@@ -2526,6 +2574,7 @@ static void start_watching(enum ui_media media) {
   recording_over = 0;
   expect_progress(media);
   memset(&timeshift, 0, sizeof timeshift);
+  live_return_asked = 0;
   started_over_behind = 0;
   if (media == UI_MEDIA_CHANNEL) last_channel = watched_channel;
   if (media == UI_MEDIA_RECORDING) note_watched_recording(watched_channel);
@@ -2862,6 +2911,7 @@ static void jump_to_watched_row(void) {
 
 static void resume_live(void) {
   ui_media_cancel_waiting_start();
+  close_sheets_left_behind();
   prefetch_channel = -1;
   ui_search_hide();
   ui_guide_end_visit();
@@ -3884,6 +3934,15 @@ static int live_shifted(void) {
   return watched_media == UI_MEDIA_CHANNEL && timeshift.shifted;
 }
 
+static int live_is_behind(void) {
+  if (!watching || watched_media != UI_MEDIA_CHANNEL || playback_locked || pip_open) return 0;
+  return timeshift.shifted || player_paused || playback_speed != 1;
+}
+
+static int live_return_waits(void) {
+  return live_return_asked && lv_tick_elaps(live_return_at) < LIVE_RETURN_LIMIT_MS;
+}
+
 static void describe_pause(char *out, size_t size) {
   if (!live_shifted()) {
     snprintf(out, size, "Paused");
@@ -4173,6 +4232,10 @@ static void type_digit(int digit) {
 
 static void finish_number(lv_timer_t *timer) {
   if (timer) number_timer = NULL;
+  if (question_over_number()) {
+    cancel_number_entry();
+    return;
+  }
   lv_obj_add_flag(number_label, LV_OBJ_FLAG_HIDDEN);
   const int index = channel_index_of(number_entry);
   char missing[48];
@@ -4186,6 +4249,11 @@ static void finish_number(lv_timer_t *timer) {
   if (ui_kids_in_use()) return;
   if (watching) show_banner(UI_GLYPH_NONE, missing, 1);
   else show_toast(missing);
+}
+
+static int question_over_number(void) {
+  return (ui_modal_showing() && !ui_subtitles_sheet_open()) || ui_pin_showing() ||
+    ui_kids_sheet_showing();
 }
 
 static int channel_index_of(const char *number) {
@@ -5654,6 +5722,8 @@ static void answer_stop(int choice) {
 }
 
 static void stop_other_recording(void) {
+  const struct ui_recording *recording = ui_recordings_find(sheet_recording_uuid);
+  if (!recording || !recording->recording_now) return;
   ui_request_recording(ui_recordings_index_of(sheet_recording_uuid), UI_RECORDING_STOP);
   mark_channel_recording(sheet_channel_number, 0);
   show_toast("Recording stopped");
@@ -5688,7 +5758,12 @@ static int press_stop_on_recording(void) {
   else if (other) confirm_other_stop(other, number);
   else if (booked || show.series_mark) confirm_live_stop(&show, number);
   else stop_live_recording(&show, number, 0);
-  if (!ui_live_record_open()) show_banner(current_glyph(), watched_now, 1);
+  if (!ui_live_record_open()) {
+    show_banner(current_glyph(), watched_now, 1);
+    return 1;
+  }
+  printf("FREETVBOXD UI ASKS END_RECORDING CHANNEL=%d UUID=%s\n", number, sheet_recording_uuid);
+  fflush(stdout);
   return 1;
 }
 
@@ -5884,6 +5959,7 @@ enum ui_agent_answer ui_set_paused(int paused) {
 
 static void ask_pause(int paused) {
   if (!pause_handler) return;
+  live_return_asked = 0;
   player_paused = paused;
   if (paused) playback_speed = 1;
   pause_handler(paused);
@@ -5892,6 +5968,7 @@ static void ask_pause(int paused) {
 
 static void ask_speed(int speed) {
   if (!speed_handler) return;
+  live_return_asked = 0;
   playback_speed = speed;
   player_paused = 0;
   speed_handler(speed);
@@ -5899,6 +5976,7 @@ static void ask_speed(int speed) {
 
 static void ask_skip(int seconds) {
   if (!skip_handler) return;
+  live_return_asked = 0;
   player_paused = 0;
   skip_handler(seconds);
 }

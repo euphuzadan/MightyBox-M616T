@@ -131,12 +131,43 @@ static void test_cue_lookup(void) {
   expect_text(text, "After the wrap", "lookup survives a clock wrap");
 }
 
+static int only_sound_with(const unsigned char *types, unsigned count, unsigned missing);
+
+static void test_a_programme_with_only_sound(void) {
+  expect(only_sound_with((const unsigned char[]){0x03, 0x05, 0x0b}, 3, 0), "radio has only sound");
+  expect(only_sound_with((const unsigned char[]){0x0f}, 1, 0), "also with one stream");
+  expect(!only_sound_with((const unsigned char[]){0x1b, 0x03}, 2, 0), "HD TV has a picture");
+  expect(!only_sound_with((const unsigned char[]){0x03, 0x02}, 2, 0), "SD TV too, in any order");
+  expect(!only_sound_with((const unsigned char[]){0x03, 0x99}, 2, 0), "an unknown one counts");
+  expect(!only_sound_with((const unsigned char[]){0x05}, 1, 0), "no sound is not radio");
+  expect(!only_sound_with((const unsigned char[]){0x03}, 1, 180), "a cut table proves nothing");
+}
+
+static int only_sound_with(const unsigned char *types, unsigned count, unsigned missing) {
+  unsigned char data[2 * TS_PACKET_SIZE];
+  static const unsigned char programs[] = {0x47, 0x40, 0, 0x10, 0, 0, 0xb0, 13, 0, 1, 0xc1, 0, 0,
+    0, 1, 0xe1, 0};
+  const unsigned char head[] = {0x47, 0x41, 0, 0x10, 0, 2, 0xb0,
+    (unsigned char)(13 + 5 * count + missing), 0, 1, 0xc1, 0, 0, 0xe1, 1, 0xf0, 0};
+  memset(data, 0xff, sizeof data);
+  memcpy(data, programs, sizeof programs);
+  memcpy(data + TS_PACKET_SIZE, head, sizeof head);
+  for (unsigned i = 0; i < count; i++) {
+    const unsigned char stream[] = {types[i], 0xe2, (unsigned char)i, 0xf0, 0};
+    memcpy(data + TS_PACKET_SIZE + sizeof head + i * sizeof stream, stream, sizeof stream);
+  }
+  struct ts_tracks tracks;
+  ts_tracks_read_pmt(data, sizeof data, &tracks);
+  return tracks.only_sound;
+}
+
 static void test_tracks(void) {
   size_t size = 0;
   struct ts_tracks tracks;
   const unsigned char *abc = read_fixture("abc-tables.ts", &size);
   expect(abc && !ts_tracks_read_pmt(abc, size, &tracks), "ABC tables parse");
   expect(tracks.audio_count == 2, "ABC has two audio tracks");
+  expect(!tracks.only_sound, "and a picture");
   expect(tracks.audio[0].pid == 650 && !tracks.audio[0].description, "ABC main track first");
   expect(tracks.audio[1].pid == 750 && tracks.audio[1].description, "ABC description second");
   expect(tracks.teletext_pid == 576 && tracks.subtitle_page == 0x801, "ABC subtitles on 801");
@@ -151,6 +182,7 @@ static void test_tracks(void) {
   expect(nine && !ts_tracks_read_pmt(nine, size, &tracks), "Nine tables parse");
   expect(tracks.audio_count == 1 && !strcmp(tracks.audio[0].codec, "AC3"), "Nine has AC3 only");
   expect(tracks.teletext_pid == 577, "Nine teletext PID");
+  expect(!tracks.only_sound, "Nine has a picture");
   expect(ts_tracks_page_from_decimal(801) == 0x801, "page 801 from decimal");
   expect(ts_tracks_page_from_decimal(888) == 0x888, "page 888 from decimal");
 }
@@ -162,6 +194,7 @@ int main(void) {
   test_nine_import();
   test_cue_lookup();
   test_tracks();
+  test_a_programme_with_only_sound();
   if (failures) {
     printf("subtitles_test: %d failures\n", failures);
     return 1;

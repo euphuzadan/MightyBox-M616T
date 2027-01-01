@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define SWUNG_ONE 65536.0f
+#define SWUNG_EDGE 0.01f
 #define CHANNEL_PAIR 0x00ff00ffU
 #define PAIR_HALF 0x00800080U
 #define SCALED_COLUMNS 2048
@@ -115,6 +117,8 @@ static float arc_end_side(const struct arc_shape *arc, int end, float x, float y
 static float rounded_box(float across, float down, float radius);
 static float to_segment(float x, float y, const float *from, const float *to);
 static int crosses(float x, float y, const float *from, const float *to);
+static struct span swung_span(struct span across, float start, float step, float most);
+static uint32_t swung_pixel(const struct sprite_image *image, int32_t x, int32_t y);
 static uint32_t sample_clear_edge(const struct sprite_image *image, float x, float y);
 static uint32_t edge_faded(const struct sprite_image *image, float x, float y);
 static int finish_runs(struct sprite_image *image);
@@ -671,6 +675,71 @@ void sprite_draw_turned_within(const struct sprite_frame *frame, const struct sp
       row[x] = sprite_mix(row[x], pixel);
     }
   }
+}
+
+void sprite_draw_swung(const struct sprite_frame *frame, const struct sprite_image *image,
+  struct sprite_turn turn) {
+  if (!image->pixels) return;
+  const float angle = turn.degrees * DEGREES_TO_RADIANS;
+  const float c = cosf(angle);
+  const float s = sinf(angle);
+  const float half_width = (float)image->width / 2;
+  const float half_height = (float)image->height / 2;
+  const float reach_x = half_width * fabsf(c) + half_height * fabsf(s);
+  const float reach_y = half_width * fabsf(s) + half_height * fabsf(c);
+  const struct span wide = clip_span((int)floorf(turn.x - reach_x), (int)ceilf(2 * reach_x) + 1,
+    frame->width);
+  const struct span down = clip_span((int)floorf(turn.y - reach_y), (int)ceilf(2 * reach_y) + 1,
+    frame->height);
+  const int32_t step_x = (int32_t)lroundf(c * SWUNG_ONE);
+  const int32_t step_y = (int32_t)lroundf(-s * SWUNG_ONE);
+  for (int y = down.from; y < down.to; y++) {
+    const float dx = 0.5f - turn.x;
+    const float dy = (float)y + 0.5f - turn.y;
+    const float start_x = c * dx + s * dy + half_width - 0.5f;
+    const float start_y = c * dy - s * dx + half_height - 0.5f;
+    const struct span middle = swung_span(wide, start_x, c, (float)image->width - 1);
+    const struct span across = swung_span(middle, start_y, -s, (float)image->height - 1);
+    int32_t x = (int32_t)((start_x + c * (float)across.from) * SWUNG_ONE);
+    int32_t from_top = (int32_t)((start_y - s * (float)across.from) * SWUNG_ONE);
+    uint32_t *row = frame->pixels + (size_t)y * (size_t)frame->stride;
+    for (int at = across.from; at < across.to; at++, x += step_x, from_top += step_y) {
+      const uint32_t pixel = swung_pixel(image, x, from_top);
+      if (pixel) row[at] = sprite_mix(row[at], pixel);
+    }
+  }
+}
+
+static struct span swung_span(struct span across, float start, float step, float most) {
+  if (fabsf(step) < 1.0e-4f) {
+    if (start < SWUNG_EDGE || start > most - SWUNG_EDGE) across.to = across.from;
+    return across;
+  }
+  const float one = (SWUNG_EDGE - start) / step;
+  const float other = (most - SWUNG_EDGE - start) / step;
+  const int first = (int)ceilf(fminf(one, other));
+  const int last = (int)floorf(fmaxf(one, other)) + 1;
+  if (first > across.from) across.from = first;
+  if (last < across.to) across.to = last;
+  return across;
+}
+
+static uint32_t swung_pixel(const struct sprite_image *image, int32_t x, int32_t y) {
+  const uint32_t *top = image->pixels + (size_t)(y >> 16) * (size_t)image->width + (x >> 16);
+  const uint32_t *low = top + image->width;
+  if (!(top[0] | top[1] | low[0] | low[1])) return 0;
+  const uint32_t right = (uint32_t)(x & 0xffff) >> 8;
+  const uint32_t under = (uint32_t)(y & 0xffff) >> 8;
+  const uint32_t d = right * under >> 8;
+  const uint32_t weights[4] = {256 - right - under + d, right - d, under - d, d};
+  const uint32_t corners[4] = {top[0], top[1], low[0], low[1]};
+  uint32_t red_blue = 0;
+  uint32_t alpha_green = 0;
+  for (int i = 0; i < 4; i++) {
+    red_blue += (corners[i] & CHANNEL_PAIR) * weights[i];
+    alpha_green += (corners[i] >> 8 & CHANNEL_PAIR) * weights[i];
+  }
+  return (red_blue >> 8 & CHANNEL_PAIR) | (alpha_green & ~CHANNEL_PAIR);
 }
 
 void sprite_scale(const uint32_t *source, int source_width, int source_height, int source_stride,

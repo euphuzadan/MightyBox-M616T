@@ -33,6 +33,7 @@ struct ui_parental {
   int blocked_count;
   struct ui_pin_hours hours;
   int unlock_minutes;
+  int unread;
 };
 
 struct ui_watch_subject {

@@ -6,7 +6,7 @@ import {isMac, loadBoxState} from './state.js'
 import {sameMac} from './same-box.js'
 import {openShell} from './telnet.js'
 import {isOnFetchOverWifi, BETWEEN_WIFI_CHECKS_MS} from './wifi-proof.js'
-import {parseUninstallState, stateCommand, UNINSTALL_PHASES} from './uninstall-state.js'
+import {parseUninstallState, phaseToShow, stateCommand, UNINSTALL_PHASES} from './uninstall-state.js'
 
 export const NO_REPLY_MS = 600000
 export const CHECK_AGAIN_MS = 150000
@@ -168,8 +168,10 @@ export const parseWatch = (output) => {
     .slice(0, -1)
   const valueOf = (copy, name) => new RegExp(`^start ${name}=(.*)$`, 'm').exec(copy)?.[1] ?? null
   const [, home = null] = /^home (yes|no)$/m.exec(text) ?? []
+  const state = parseUninstallState(text)
   return {
-    ...parseUninstallState(text),
+    ...state,
+    phase: phaseToShow(state),
     home: home !== 'no',
     done: (/^done (.*)$/m.exec(text)?.[1] ?? '').split(/\s+/).filter(Boolean),
     detail: screenTextIn(lines),

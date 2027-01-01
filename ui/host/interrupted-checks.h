@@ -91,6 +91,277 @@ static void check_channel_over_question(void) {
     "interrupted: a channel from the phone closes the voice results");
 }
 
+static int dimmed_question_shows(lv_obj_t *object) {
+  if (lv_obj_has_flag(object, LV_OBJ_FLAG_HIDDEN)) return 0;
+  if (lv_obj_has_flag(object, UI_MODAL_FLAG)) return 1;
+  const uint32_t count = lv_obj_get_child_count(object);
+  for (uint32_t i = 0; i < count; i++) {
+    if (dimmed_question_shows(lv_obj_get_child(object, (int32_t)i))) return 1;
+  }
+  return 0;
+}
+
+static void watch_and_open(void (*open_page)(void)) {
+  rest_on_live_list();
+  ui_watch_channel(INTERRUPTED_WATCHED);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  open_page();
+  expect(ui_live_behind_menu(), "interrupted: live TV goes on behind the page");
+}
+
+static void open_media_file_question(void) {
+  open_media_stick();
+  press_media(UI_KEY_INFO, 1);
+}
+
+static void open_running_recording_question(void) {
+  ui_open_place(UI_PLACE_SCHEDULED);
+  ui_handle_key(UI_KEY_OK);
+}
+
+static void open_recording_question_here(void) {
+  ui_handle_key(UI_KEY_INFO);
+}
+
+static void open_recording_question(void) {
+  ui_open_place(UI_PLACE_RECORDINGS);
+  open_recording_question_here();
+}
+
+static void check_exit_over_a_question(void) {
+  static const struct {
+    void (*open)(void);
+    const char *opens;
+    const char *closes;
+  } pages[] = {
+    {open_running_recording_question, "interrupted: the question of Scheduled opens",
+      "interrupted: Exit closes the question of Scheduled"},
+    {open_recording_question, "interrupted: the sheet of a recording opens",
+      "interrupted: Exit closes the sheet of a recording"},
+    {open_media_file_question, "interrupted: the sheet of Your media opens",
+      "interrupted: Exit closes the sheet of Your media"},
+  };
+  ui_set_player_handlers(ignore_play, ignore_stop, ignore_pause);
+  load_sample_schedule();
+  for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {
+    if (pages[i].open == open_media_file_question) {
+      prepare_media();
+      set_media_places(1, 1, 0, 0);
+    }
+    watch_and_open(pages[i].open);
+    expect(ui_recordings_choices_open() || ui_scheduled_sheet_open(), pages[i].opens);
+    expect(dimmed_question_shows(lv_screen_active()), pages[i].opens);
+    ui_handle_key(UI_KEY_EXIT);
+    run_for(300);
+    expect(ui_watching() && !ui_recordings_choices_open() && !ui_scheduled_sheet_open() &&
+      !dimmed_question_shows(lv_screen_active()), pages[i].closes);
+    ui_handle_key(UI_KEY_BACK);
+    run_for(300);
+    expect(!dimmed_question_shows(lv_screen_active()),
+      "interrupted: the question does not come back");
+  }
+}
+
+static void open_menu_question(void) {
+  ui_open_place(UI_PLACE_RECORDINGS);
+  ui_confirm_show(&(struct ui_confirm){.title = "Delete this recording?", .detail = "",
+    .action = "Delete", .confirmed = ignore_confirmed});
+}
+
+static void open_guide_question(void) {
+  ui_open_place(UI_PLACE_GUIDE);
+  ui_guide_confirm_show("ABC News");
+}
+
+static void open_catch_up_code(void) {
+  ui_open_place(UI_PLACE_GUIDE);
+  ui_guide_catch_up_show(lv_screen_active(), "SBS ONE", "World News");
+}
+
+static void open_extra_time_sheet(void) {
+  ui_open_place(UI_PLACE_GUIDE);
+  ui_extra_time_open(&(struct ui_extra_time_request){.detail = "ABC News", .confirm = "Record"});
+}
+
+static void open_sleep_sheet(void) {
+  ui_handle_key(UI_KEY_BACK);
+  ui_open_sleep_timer();
+}
+
+static void open_live_record_sheet(void) {
+  ui_handle_key(UI_KEY_BACK);
+  static struct ui_guide no_programmes = {.live = 1};
+  ui_set_guide(&no_programmes);
+  run_for(RECORD_PRESS_SETTLE_MS);
+  ui_handle_key(UI_KEY_RECORD);
+}
+
+static void open_watch_words_sheet(void) {
+  ui_set_guide(&sample_guide);
+  ui_open_place(UI_PLACE_SCHEDULED);
+  ui_watch_words_open("news");
+}
+
+static void open_parents_sheet(void) {
+  ui_handle_key(UI_KEY_BACK);
+  open_kids_sheet_page();
+}
+
+static void leave_by_exit(void) {
+  for (int i = 0; i < 3 && !ui_watching(); i++) ui_handle_key(UI_KEY_EXIT);
+}
+
+static void leave_by_live_button(void) {
+  ui_open_place(UI_PLACE_LIVE_TV);
+}
+
+static void leave_by_same_channel(void) {
+  ui_watch_channel(INTERRUPTED_WATCHED);
+}
+
+static void leave_by_other_channel(void) {
+  ui_watch_channel(INTERRUPTED_OTHER);
+}
+
+static void leave_by_voice_channel(void) {
+  ui_zap_channel(1);
+}
+
+static void leave_by_voice_now_playing(void) {
+  ui_show_now_playing();
+}
+
+static void leave_by_voice_pause(void) {
+  ui_playback(UI_PLAYBACK_PAUSE);
+}
+
+static int any_question_shows(void) {
+  return dimmed_question_shows(lv_screen_active()) || dimmed_question_shows(lv_layer_top());
+}
+
+static void check_way_to_live(const char *sheet, void (*open)(void), const char *way,
+  void (*leave)(void)) {
+  char check[UI_LONG_TEXT];
+  watch_and_open(open);
+  snprintf(check, sizeof check, "sheets over live: %s opens", sheet);
+  expect(any_question_shows(), check);
+  leave();
+  if (ui_watching()) ui_player_update(UI_PLAYER_PLAYING, "");
+  run_for(300);
+  snprintf(check, sizeof check, "sheets over live: %s goes away with %s", sheet, way);
+  expect(ui_watching() && !any_question_shows(), check);
+  ui_handle_key(UI_KEY_BACK);
+  run_for(300);
+  snprintf(check, sizeof check, "sheets over live: the next Back works after %s and %s", sheet,
+    way);
+  expect(!ui_watching() && ui_live_behind_menu() && !any_question_shows(), check);
+  ui_kids_sheet_close();
+  ui_extra_time_handle_key(UI_KEY_BACK);
+}
+
+static void check_sheets_on_every_way_to_live(void) {
+  static const struct {
+    const char *name;
+    void (*open)(void);
+  } sheets[] = {
+    {"a question of the menu", open_menu_question}, {"the Guide question", open_guide_question},
+    {"the catch-up code", open_catch_up_code}, {"extra time", open_extra_time_sheet},
+    {"the sleep timer", open_sleep_sheet}, {"the record sheet", open_live_record_sheet},
+    {"the watchlist sheet", open_watch_words_sheet}, {"the Parents sheet", open_parents_sheet},
+    {"the question of Scheduled", open_running_recording_question},
+    {"the sheet of a recording", open_recording_question},
+    {"the sheet of Your media", open_media_file_question},
+  };
+  static const struct {
+    const char *name;
+    void (*leave)(void);
+  } ways[] = {
+    {"Exit", leave_by_exit}, {"the Live TV button", leave_by_live_button},
+    {"the same channel from outside", leave_by_same_channel},
+    {"another channel from outside", leave_by_other_channel},
+    {"a channel up by voice", leave_by_voice_channel},
+    {"what is on by voice", leave_by_voice_now_playing},
+    {"pause by voice", leave_by_voice_pause},
+  };
+  load_sample_schedule();
+  prepare_media();
+  set_media_places(1, 1, 0, 0);
+  for (size_t s = 0; s < sizeof sheets / sizeof sheets[0]; s++) {
+    for (size_t w = 0; w < sizeof ways / sizeof ways[0]; w++) {
+      if (sheets[s].open == open_parents_sheet && ways[w].leave == leave_by_exit) continue;
+      check_way_to_live(sheets[s].name, sheets[s].open, ways[w].name, ways[w].leave);
+    }
+  }
+}
+
+static void check_recorder_takes_the_tuner(void) {
+  watch_and_open(open_recording_question);
+  ui_stop_live();
+  expect(!ui_live_behind_menu() && ui_recordings_choices_open(),
+    "sheets over live: a question stays when a recording takes the tuner of live TV");
+  ui_handle_key(UI_KEY_BACK);
+}
+
+static void check_number_with_the_subtitles_sheet(void) {
+  const struct ui_audio_choices sound = {.count = 2, .stream_known = 1,
+    .labels = {"English", "Audio description"}};
+  rest_on_live_list();
+  ui_watch_channel(INTERRUPTED_WATCHED);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  ui_player_set_audio_choices(&sound);
+  ui_handle_key(UI_KEY_YELLOW);
+  expect(ui_subtitles_sheet_open(), "sheets over live: the sound and subtitles sheet opens");
+  ui_handle_key(UI_KEY_DIGIT_7);
+  run_for(NUMBER_ENTRY_WAIT_MS);
+  expect(ui_watched_channel_number() == INTERRUPTED_OTHER && !ui_subtitles_sheet_open(),
+    "sheets over live: a number typed with the sound and subtitles sheet changes the channel");
+}
+
+static void check_live_button_with_the_subtitles_sheet(void) {
+  const struct ui_audio_choices sound = {.count = 2, .stream_known = 1,
+    .labels = {"English", "Audio description"}};
+  rest_on_live_list();
+  ui_watch_channel(INTERRUPTED_WATCHED);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  ui_player_set_audio_choices(&sound);
+  for (int round = 0; round < 2; round++) {
+    ui_handle_key(UI_KEY_YELLOW);
+    expect(ui_subtitles_sheet_open(), "sheets over live: the sound sheet opens before Live TV");
+    ui_open_place(UI_PLACE_LIVE_TV);
+    expect(!ui_subtitles_sheet_open() && ui_watched_channel_number() == INTERRUPTED_WATCHED,
+      "sheets over live: the Live TV button closes the sound sheet and keeps the channel");
+  }
+  ui_handle_key(UI_KEY_YELLOW);
+  ui_open_place(UI_PLACE_HELP);
+  expect(!ui_subtitles_sheet_open(), "sheets over live: Help closes the sound sheet");
+  ui_handle_key(UI_KEY_BACK);
+}
+
+static void check_number_before(void (*open)(void), const char *what) {
+  rest_on_live_list();
+  ui_watch_channel(INTERRUPTED_WATCHED);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  ui_handle_key(UI_KEY_DIGIT_7);
+  open();
+  run_for(NUMBER_ENTRY_WAIT_MS);
+  expect(ui_watched_channel_number() == INTERRUPTED_WATCHED, what);
+  ui_pin_cancel();
+  ui_kids_sheet_close();
+}
+
+static void check_number_before_a_question(void) {
+  rest_on_live_list();
+  ui_watch_channel(INTERRUPTED_WATCHED);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  ui_open_place(UI_PLACE_RECORDINGS);
+  ui_handle_key(UI_KEY_DIGIT_7);
+  open_recording_question_here();
+  run_for(NUMBER_ENTRY_WAIT_MS);
+  expect(!ui_watching() && ui_recordings_choices_open(),
+    "sheets over live: a number typed before a question does not take the question away");
+  ui_handle_key(UI_KEY_BACK);
+}
+
 static void check_questions_after_standby(void) {
   rest_on_live_list();
   ui_show_live_record_clash(&(struct ui_live_record_clash){.channel_number = 10,
@@ -287,6 +558,16 @@ static void check_interrupted(void) {
   check_phone_play_over_welcome_video();
   check_channel_over_slideshow();
   check_channel_over_question();
+  check_exit_over_a_question();
+  check_sheets_on_every_way_to_live();
+  check_recorder_takes_the_tuner();
+  check_number_before_a_question();
+  check_number_with_the_subtitles_sheet();
+  check_live_button_with_the_subtitles_sheet();
+  check_number_before(open_kids_pin_page,
+    "sheets over live: a number typed before a PIN changes no channel");
+  check_number_before(open_kids_sheet_page,
+    "sheets over live: a number typed before the Parents sheet changes no channel");
   check_questions_after_standby();
   check_recording_through_standby();
   check_search_result_after_list_change();

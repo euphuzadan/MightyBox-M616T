@@ -10,8 +10,9 @@
 #define SERVICES_PER_MUX 3
 #define SIGNALS 3
 #define OLD_CHANNELS 4
+#define PLAN_READINGS 31
 
-enum moment { NEVER, FIRST_READING, SECOND_SIGNAL, MUX_SCAN, COMPARING, MAPPING };
+enum moment { NEVER, FIRST_READING, SECOND_SIGNAL, MUX_SCAN, COMPARING, HOME_SIGNALS, MAPPING };
 
 struct fake_mux {
   char uuid[40];
@@ -74,6 +75,7 @@ int main(void) {
     test_stop_at(MUX_SCAN, with_channels, "while the frequencies are scanned");
   }
   test_stop_at(COMPARING, 1, "while two copies are compared");
+  test_stop_at(HOME_SIGNALS, 1, "while the frequencies with channels are read");
   test_last_step();
   test_scan_after_stop();
   test_recording_and_stop();
@@ -196,6 +198,7 @@ unsigned test_sleep(unsigned seconds) {
 struct channel_scan_reading channel_scan_read_signal(const struct channel_scan_tuning *tuning) {
   readings++;
   if (readings == 1) reach(FIRST_READING);
+  if (readings > PLAN_READINGS) reach(HOME_SIGNALS);
   if (cut) return (struct channel_scan_reading){0};
   for (int i = 0; i < SIGNALS; i++) {
     if (signal_hz[i] != tuning->frequency_hz) continue;
@@ -311,6 +314,75 @@ int channel_scan_move(const char *from_mux, const char *to_mux) {
   (void)from_mux;
   (void)to_mux;
   expect(0, "move", "a stopped scan moves no channel");
+  return 0;
+}
+
+void channel_scan_remember_channels(const struct channel_scan_mux *listed, int count) {
+  (void)listed;
+  (void)count;
+}
+
+int channel_scan_needs_home_signals(const struct channel_scan_mux *listed, int count) {
+  (void)listed;
+  (void)count;
+  return stop_at == HOME_SIGNALS;
+}
+
+int parental_read_again(void) {
+  return 0;
+}
+
+int channel_scan_finish_move(const struct channel_scan_mux *listed, int count, const char *plan) {
+  (void)listed;
+  (void)count;
+  (void)plan;
+  return 0;
+}
+
+int channel_scan_follow_transmitter(const struct channel_scan_mux *listed, int count,
+  const char *plan) {
+  (void)plan;
+  (void)listed;
+  (void)count;
+  expect(0, "follow", "a stopped scan moves no channel to another transmitter");
+  return 0;
+}
+
+int channel_scan_follow_new_ids(const struct channel_scan_mux *listed, int count) {
+  (void)listed;
+  (void)count;
+  expect(!stop_asked, "new ids", "a stopped scan replaces no broadcast");
+  return 0;
+}
+
+int channel_scan_add_blocked(const struct channel_scan_mux *listed, int count, cJSON *added) {
+  (void)listed;
+  (void)count;
+  (void)added;
+  return 0;
+}
+
+int channel_scan_new_id_waits(const char *service) {
+  (void)service;
+  return 0;
+}
+
+int channel_scan_split_joined(const struct channel_scan_mux *listed, int count,
+  struct channel_scan_split_result *result) {
+  (void)listed;
+  (void)count;
+  expect(!stop_asked, "split", "a stopped scan splits no channel");
+  *result = (struct channel_scan_split_result){0};
+  return 0;
+}
+
+int channel_scan_number_channels(const struct channel_scan_mux *listed, int count, int moved,
+  struct channel_scan_number_result *result) {
+  (void)listed;
+  (void)count;
+  (void)moved;
+  expect(!stop_asked, "numbers", "a stopped scan changes no number");
+  *result = (struct channel_scan_number_result){0};
   return 0;
 }
 

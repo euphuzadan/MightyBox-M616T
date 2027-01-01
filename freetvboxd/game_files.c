@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -10,6 +9,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "folder_reader.h"
 #include "game_files.h"
 #include "game_shared.h"
 
@@ -104,7 +104,7 @@ static int regular_at(const char *path);
 static int cue_leaves_folder(const char *folder, const char *cue_path);
 static int cue_track_name(char *line, const char **name);
 static void remove_saves(const char *saves, const char *game_path);
-static void remove_cue_tracks(const char *folder, const char *cue_path);
+static int remove_cue_tracks(const char *folder, const char *cue_path);
 
 const struct game_system_info *game_system_info(enum game_system system) {
   for (size_t i = 0; i < SYSTEM_COUNT; i++) {
@@ -162,17 +162,17 @@ long game_file_bytes_limit(const char *file_name) {
 
 int game_file_is_cue_track(const char *folder, const char *file_name) {
   if (strcasecmp(extension_of(file_name), "bin")) return 0;
-  DIR *directory = opendir(folder);
+  struct folder_reader *directory = folder_open(folder);
   if (!directory) return 0;
   int mentioned = 0;
-  struct dirent *entry;
-  while (!mentioned && (entry = readdir(directory))) {
-    if (strcasecmp(extension_of(entry->d_name), "cue")) continue;
+  struct folder_entry entry;
+  while (!mentioned && folder_next(directory, &entry) > 0) {
+    if (strcasecmp(extension_of(entry.name), "cue")) continue;
     char cue[GAME_PATH_LIMIT * 2];
-    snprintf(cue, sizeof cue, "%s/%s", folder, entry->d_name);
+    snprintf(cue, sizeof cue, "%s/%s", folder, entry.name);
     mentioned = game_file_cue_mentions(cue, file_name);
   }
-  closedir(directory);
+  folder_close(directory);
   return mentioned;
 }
 
@@ -248,9 +248,10 @@ int game_file_delete(const char *folder, const char *saves, const char *file_nam
   if (!game_file_name_allowed(file_name)) return -1;
   char target[GAME_PATH_LIMIT];
   snprintf(target, sizeof target, "%s/%s", folder, file_name);
-  if (access(target, F_OK)) return 1;
-  if (!strcasecmp(extension_of(file_name), "cue")) remove_cue_tracks(folder, target);
-  if (unlink(target)) return 1;
+  if (access(target, F_OK)) return GAME_FILE_MISSING;
+  const int is_cue = !strcasecmp(extension_of(file_name), "cue");
+  if (is_cue && remove_cue_tracks(folder, target)) return GAME_FILE_FOLDER_UNREAD;
+  if (unlink(target)) return GAME_FILE_MISSING;
   remove_saves(saves, target);
   return 0;
 }
@@ -434,26 +435,26 @@ static int is_roman_numeral(const char *word, size_t length) {
 
 static int scan_folder(const char *folder, int on_usb, const char *saves,
   struct game_file_entry *out, int count, int limit) {
-  DIR *directory = opendir(folder);
+  struct folder_reader *directory = folder_open(folder);
   if (!directory) return count;
   const int first = count;
-  struct dirent *entry;
-  while ((entry = readdir(directory)) && count < limit) {
-    if (!game_file_name_allowed(entry->d_name)) continue;
+  struct folder_entry entry;
+  while (count < limit && folder_next(directory, &entry) > 0) {
+    if (!game_file_name_allowed(entry.name)) continue;
     struct game_file_entry *found = &out[count];
     memset(found, 0, sizeof *found);
-    const int length = snprintf(found->path, sizeof found->path, "%s/%s", folder, entry->d_name);
+    const int length = snprintf(found->path, sizeof found->path, "%s/%s", folder, entry.name);
     if (length < 0 || length >= (int)sizeof found->path) continue;
     uint8_t header[GAME_HEADER_BYTES];
     size_t size = 0;
     long bytes = 0;
     if (read_header(found->path, on_usb, header, &size, &bytes)) continue;
-    found->system = game_file_system(entry->d_name, header, size);
+    found->system = game_file_system(entry.name, header, size);
     if (found->system == GAME_SYSTEM_NONE) continue;
     if (bytes > game_system_info(found->system)->bytes_limit) continue;
-    const int cue = !strcasecmp(extension_of(entry->d_name), "cue");
+    const int cue = !strcasecmp(extension_of(entry.name), "cue");
     if (on_usb && cue && cue_leaves_folder(folder, found->path)) continue;
-    game_file_display_name(entry->d_name, found->name, sizeof found->name);
+    game_file_display_name(entry.name, found->name, sizeof found->name);
     found->on_usb = on_usb;
     char save[GAME_PATH_LIMIT * 2];
     game_file_save_path(found->path, saves, "state", save, sizeof save);
@@ -462,7 +463,7 @@ static int scan_folder(const char *folder, int on_usb, const char *saves,
     found->progress = found->saved || access(save, F_OK) == 0;
     count++;
   }
-  closedir(directory);
+  folder_close(directory);
   hide_cue_tracks(out, first, &count);
   return count;
 }
@@ -568,19 +569,21 @@ static int cue_track_name(char *line, const char **name) {
   return 1;
 }
 
-static void remove_cue_tracks(const char *folder, const char *cue_path) {
-  DIR *directory = opendir(folder);
-  if (!directory) return;
-  struct dirent *entry;
-  while ((entry = readdir(directory))) {
-    const int track = !strcasecmp(extension_of(entry->d_name), "bin") &&
-      game_file_name_allowed(entry->d_name) && game_file_cue_mentions(cue_path, entry->d_name);
+static int remove_cue_tracks(const char *folder, const char *cue_path) {
+  struct folder_reader *directory = folder_open(folder);
+  if (!directory) return -1;
+  struct folder_entry entry;
+  int found;
+  while ((found = folder_next(directory, &entry)) > 0) {
+    const int track = !strcasecmp(extension_of(entry.name), "bin") &&
+      game_file_name_allowed(entry.name) && game_file_cue_mentions(cue_path, entry.name);
     if (!track) continue;
     char path[GAME_PATH_LIMIT * 2];
-    snprintf(path, sizeof path, "%s/%s", folder, entry->d_name);
+    snprintf(path, sizeof path, "%s/%s", folder, entry.name);
     unlink(path);
   }
-  closedir(directory);
+  folder_close(directory);
+  return found;
 }
 
 static void remove_saves(const char *saves, const char *game_path) {

@@ -108,7 +108,7 @@ start_box() {
   powered 0 keep boot.sh
   case "$(cat $root/started 2> /dev/null)" in
     a|b|z) ;;
-    '') fail "$what: Freetvbox did not start" ;;
+    '') fail "$what: Freetvbox did not start"; tail -n 6 $root/home/boot.log ;;
     *) fail "$what: started a mix: $(cat $root/started)" ;;
   esac
 }
@@ -154,10 +154,12 @@ cut_setup() {
   shipped_files=$(echo $data_files)
   new_in_b=${shipped_files##* }
   sed -e "s#/root/freetvbox#$root/home#g" -e "s#/tmp/sda1#$root/disk#g" \
-    -e "s#^watchdog_run=.*#watchdog_run=$root/run#" $source_script > $root/home/update.sh
+    -e "s#^watchdog_run=.*#watchdog_run=$root/run#" \
+    -e "s#^forced_reboot_seconds=.*#forced_reboot_seconds=78#" $source_script > $root/home/update.sh
   sed -e "s#/root/freetvbox#$root/home#g" -e "s#/tmp/sda1#$root/disk#g" \
     -e "s#/dev/sda#$root/dev/sda#g" -e "s#/sys/block#$root/sys/block#g" -e "s#/proc/modules#$root/modules#g" \
     -e "s#^update_boot_seconds=.*#update_boot_seconds=77#" \
+    -e "s#^forced_reboot_seconds=.*#forced_reboot_seconds=78#" \
     $repo/boot-hook/boot.sh > $root/home/boot.sh
   echo wakeup_drv > $root/modules
   [ -b $root/dev/sda1 ] || mknod $root/dev/sda1 b 8 1
@@ -186,7 +188,7 @@ cut_tools() {
   done
   printf '#!/bin/sh\necho "clean reboot" >> %s/reboots\n' $root > $root/bin/reboot
   printf '#!/bin/sh\nexit 1\n' > $root/bin/pidof
-  printf '#!/bin/sh\n[ "$1" = 77 ] && exec %s 30\nexit 0\n' "$(command -v sleep)" > $root/bin/sleep
+  printf '#!/bin/sh\ncase "$1" in 77|78) exec %s 30 ;; esac\nexit 0\n' "$(command -v sleep)" > $root/bin/sleep
   cat > $root/bin/wget <<EOF
 #!/bin/sh
 version=\$(sed -n '2s/.* //p' $root/disk/freetvbox/freetvboxd)

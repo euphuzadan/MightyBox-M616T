@@ -1,4 +1,4 @@
-import {BRING_IN_TITLE, chosenInstall, countWords, hasFetchSettings, installsIn} from './source-choice.js'
+import {BRING_IN_TITLE, SOME_UNREAD, chosenInstall, countWords, hasFetchSettings, installsIn} from './source-choice.js'
 import {REPAIR_LABEL} from './ownership.js'
 import {missingItems as itemsOf} from './not-restored.js'
 
@@ -45,7 +45,8 @@ const broughtLines = ({across: {kept, file, fetch}, channels}) => {
   ].filter(Boolean)
 }
 
-const missingItems = ({sources, answers, kept, file, fetch}) => [
+const missingItems = ({sources, answers, kept, file, fetch, isUnread}) => [
+  isUnread && {text: SOME_UNREAD},
   ...lastInstallProblems({sources, answers, kept}),
   file.failed && {text: 'The settings in the backup file. Restore the file in the web app: ' +
     'Settings › System › Back up and restore.'},
@@ -72,6 +73,7 @@ const fetchProblems = (fetch) => {
   return [
     done.notMoved > 0 && {text: `${countWords(done.notMoved, 'Fetch recording')}, still on the ` +
       'hard drive.'},
+    ...itemsOf({renamed: done.nameless}),
     ...lostSeries.map(({name}) => ({isChannel: true,
       text: `The series recording “${name}”, because its channel wasn’t found.`})),
     lostFavourites > 0 && {isChannel: true, text: lostFavourites === 1

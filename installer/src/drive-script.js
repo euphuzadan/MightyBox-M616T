@@ -573,12 +573,28 @@ finish_file_system() {
 }
 
 format() {
+  require_drive_to_format
+  if ! make_file_system -i size=512; then
+    first_reason=$(tail -n 1 $work/mkfs.log)
+    echo "AGAIN format without -i size=512: $first_reason"
+    require_drive_to_format
+    make_file_system || stop format-failed "$(both_reasons "$first_reason" "$(tail -n 1 $work/mkfs.log)")"
+  fi
+  settle
+}
+
+require_drive_to_format() {
   require_same_drive
   require_our_table
   [ $marked = yes ] || stop changed
-  mkfs.xfs -l size=64m,lazy-count=1 -b size=4k -d agcount=4 $part > $work/mkfs.log 2>&1 ||
-    stop format-failed "$(tail -n 1 $work/mkfs.log)"
-  settle
+}
+
+both_reasons() {
+  if [ "$1" = "$2" ] || [ -z "$2" ]; then echo "$1"; else echo "$1; then: $2"; fi
+}
+
+make_file_system() {
+  mkfs.xfs "$@" -l size=64m,lazy-count=1 -b size=4k -d agcount=4 $part > $work/mkfs.log 2>&1
 }
 
 prove() {

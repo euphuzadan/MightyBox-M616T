@@ -1,3 +1,4 @@
+#include <dirent.h>
 static char folder[] = "/tmp/freetvbox-logos-XXXXXX";
 #define IMAGERY_DIRECTORY folder
 #include "imagery.c"

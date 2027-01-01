@@ -35,7 +35,7 @@
 #define POP_ABOVE_PX 20
 #define POP_TEXT 24
 #define SURFACE_ROWS_LIMIT 64
-#define BLINK_POSES (RUNNER_RUN_FRAMES + 2)
+#define BLINK_POSES (RUNNER_RUN_FRAMES + 3)
 
 enum burst_kind { BURST_DEATH, BURST_SHATTER, BURST_IMPACT };
 
@@ -52,6 +52,7 @@ struct runner_art {
   const struct sprite_image *run[RUNNER_RUN_FRAMES];
   const struct sprite_image *jump;
   const struct sprite_image *land;
+  const struct sprite_image *hang;
   const struct sprite_image *coins[RUNNER_COIN_FRAMES];
   const struct sprite_image *flyers[RUNNER_FLYER_FRAMES];
   const struct sprite_image *shields[RUNNER_SHIELD_FRAMES];
@@ -85,6 +86,11 @@ struct runner_art {
   const struct sprite_image *sparks[RUNNER_TURNS];
   int floor_seat;
   int ledge_seat;
+};
+
+struct rope_spot {
+  float x;
+  float y;
 };
 
 struct board_clock {
@@ -143,6 +149,7 @@ struct runner_spill_coin {
 struct runner_pop {
   struct sprite_image text;
   int ms;
+  int side;
   float height;
 };
 
@@ -170,6 +177,7 @@ static void start_burst(enum burst_kind kind);
 static void scatter_debris(void);
 static float scatter(int index, int salt);
 static void start_pop(int slot, const char *text, uint32_t colour);
+static int coins_rise_ahead(void);
 static void start_points_pop(int points, uint32_t colour);
 static void tick(int elapsed_ms);
 static void count_down(int *timer, int elapsed_ms);
@@ -180,8 +188,14 @@ static void draw_flag(void);
 static void draw_ground(void);
 static void draw_platforms(void);
 static void draw_springs(void);
-static void draw_rope(void);
-static void draw_rope_art(float end_x, float end_y);
+static void draw_ropes(void);
+static void draw_rope(const struct runner_rope *rope);
+static void draw_rope_art(const struct runner_rope *rope);
+static void draw_cable(const struct runner_rope *rope, struct rope_spot end);
+static void draw_cable_row(int y, float middle, float half, uint32_t colour);
+static void mix_cable_edge(uint32_t *row, int x, float share, uint32_t colour);
+static struct rope_spot rope_spot(const struct runner_rope *rope, float along);
+static void draw_hanging_hero(const struct runner_rope *rope, int blinked);
 static void draw_pickups(void);
 static void draw_hazards(void);
 static void draw_bar(const struct runner_hazard *hazard);
@@ -293,7 +307,7 @@ void runner_board_draw(const struct sprite_frame *frame, int elapsed_ms) {
   draw_flag();
   draw_ground();
   draw_platforms();
-  draw_rope();
+  draw_ropes();
   draw_springs();
   draw_pickups();
   draw_hazards();
@@ -385,6 +399,7 @@ static void find_sprites(void) {
   art.springs[2] = find("spring-fired");
   art.jump = find("hero-jump");
   art.land = find("hero-land");
+  art.hang = find("hero-hang");
   art.girder = find("girder");
   art.ground_rim = find("ground-rim");
   art.ground_body = find("ground-body");
@@ -442,7 +457,8 @@ static int make_blinks(void) {
 
 static const struct sprite_image *blink_source(int index) {
   if (index < RUNNER_RUN_FRAMES) return art.run[index];
-  return index == RUNNER_RUN_FRAMES ? art.jump : art.land;
+  const int pose = index - RUNNER_RUN_FRAMES;
+  return pose == 0 ? art.jump : pose == 1 ? art.land : art.hang ? art.hang : art.jump;
 }
 
 static int make_ring(struct sprite_image *ring, int diameter, int thickness, uint32_t colour) {
@@ -615,9 +631,21 @@ static void start_pop(int slot, const char *text, uint32_t colour) {
   struct runner_pop *pop = &pops[slot];
   if (board_text_make(&pop->text, text, ui_px(POP_FONT_PX), colour)) return;
   pop->ms = RUNNER_POP_MS;
+  const struct runner_rope *rope = runner_rope_near(&game);
+  pop->side = !rope ? 0 : rope->angle > 0 ? 1 : -1;
   const float above = slot == RUNNER_BEST_POP ? RUNNER_FLAG_HEIGHT + RUNNER_FLAG_REACH / 2 : 0;
   const float tall = art.ready ? RUNNER_HERO_TALL : RUNNER_SIZE;
   pop->height = fmaxf(game.height + tall, above);
+  if (slot != RUNNER_CHIP_POP || !coins_rise_ahead()) return;
+  pop->side = 1;
+  pop->height = game.height - RUNNER_POP_UNDER;
+}
+
+static int coins_rise_ahead(void) {
+  const struct runner_rope *first = &game.ropes[0];
+  const struct runner_rope *second = &game.ropes[1];
+  if (!first->leap || second->held || second->spent || game.grounded) return 0;
+  return first->spent || (first->held && first->angle > 0);
 }
 
 static void start_points_pop(int points, uint32_t colour) {
@@ -777,36 +805,79 @@ static void draw_springs(void) {
   }
 }
 
-static void draw_rope(void) {
-  if (!game.rope.shown) return;
-  const float end_x = runner_rope_end_x(&game.rope);
-  const float end_y = RUNNER_ROPE_TOP + cosf(game.rope.angle) * RUNNER_ROPE_LENGTH;
+static void draw_ropes(void) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    const struct runner_rope *rope = &game.ropes[i];
+    const float reach = runner_rope_length(rope);
+    if (rope->shown && on_field(rope->x - reach, 2 * reach)) draw_rope(rope);
+  }
+}
+
+static void draw_rope(const struct runner_rope *rope) {
   if (art.ready && art.rope_anchor && art.rope_grip && art.rope_collar) {
-    draw_rope_art(end_x, end_y);
+    draw_rope_art(rope);
     return;
   }
-  sprite_line(target, (float)px(game.rope.x), (float)px(RUNNER_ROPE_TOP), (float)px(end_x),
-    (float)px(end_y), px(RUNNER_ROPE_WIDTH), TEXT_2);
-  sprite_fill_rounded(target, (struct sprite_rect){px(game.rope.x - RUNNER_ROPE_KNOT / 2),
+  const struct rope_spot end = rope_spot(rope, runner_rope_length(rope));
+  sprite_line(target, (float)px(rope->x), (float)px(RUNNER_ROPE_TOP), end.x, end.y,
+    px(RUNNER_ROPE_WIDTH), TEXT_2);
+  sprite_fill_rounded(target, (struct sprite_rect){px(rope->x - RUNNER_ROPE_KNOT / 2),
     px(RUNNER_ROPE_TOP - RUNNER_ROPE_KNOT / 2), px(RUNNER_ROPE_KNOT), px(RUNNER_ROPE_KNOT)},
     px(RUNNER_ROPE_KNOT / 2), SURFACE_3);
 }
 
-static void draw_rope_art(float end_x, float end_y) {
-  const float x0 = (float)px(game.rope.x);
-  const float y0 = (float)px(RUNNER_ROPE_TOP);
-  sprite_line(target, x0, y0, (float)px(end_x), (float)px(end_y), px(RUNNER_ROPE_SHADE_WIDTH),
-    RUNNER_ROPE_SHADE);
-  sprite_line(target, x0, y0, (float)px(end_x), (float)px(end_y), px(RUNNER_ROPE_WIDTH),
-    RUNNER_ROPE_STEEL);
-  centred(art.rope_grip, px(end_x), px(end_y), SPRITE_FULL_OPACITY);
+static void draw_rope_art(const struct runner_rope *rope) {
+  const float grip_at = runner_rope_length(rope) - RUNNER_HANG_REACH - RUNNER_GRIP_ABOVE_FIST;
+  const struct rope_spot grip = rope_spot(rope, grip_at);
+  const struct rope_spot tied = rope_spot(rope, grip_at - RUNNER_GRIP_RADIUS);
+  draw_cable(rope, tied);
+  sprite_draw_swung(target, art.rope_grip, (struct sprite_turn){grip.x, grip.y, 1,
+    -rope->angle * RUNNER_DEGREES});
   for (int i = 0; i < RUNNER_ROPE_COLLARS; i++) {
-    const float share = (float)(i + 1) / (RUNNER_ROPE_COLLARS + 1);
-    centred(art.rope_collar, px(game.rope.x + (end_x - game.rope.x) * share),
-      px(RUNNER_ROPE_TOP + (end_y - RUNNER_ROPE_TOP) * share), SPRITE_FULL_OPACITY);
+    const struct rope_spot collar = rope_spot(rope,
+      grip_at * (float)(i + 1) / (RUNNER_ROPE_COLLARS + 1));
+    centred(art.rope_collar, (int)lroundf(collar.x), (int)lroundf(collar.y), SPRITE_FULL_OPACITY);
   }
-  sprite_draw(target, art.rope_anchor, px(game.rope.x) - art.rope_anchor->width / 2,
+  sprite_draw(target, art.rope_anchor, px(rope->x) - art.rope_anchor->width / 2,
     px(RUNNER_ROPE_TOP + RUNNER_ANCHOR_HOOK) - art.rope_anchor->height, SPRITE_FULL_OPACITY);
+}
+
+static void draw_cable(const struct runner_rope *rope, struct rope_spot end) {
+  const struct rope_spot top = rope_spot(rope, 0);
+  const float slope = (end.x - top.x) / (end.y - top.y);
+  const float scale = units_to_px / 2 / cosf(rope->angle);
+  const float shade = RUNNER_ROPE_SHADE_WIDTH * scale;
+  const float steel = RUNNER_ROPE_WIDTH * scale;
+  const int last = end.y < (float)target->height ? (int)end.y : target->height;
+  for (int y = (int)top.y; y < last; y++) {
+    const float middle = top.x + slope * ((float)y + 0.5f - top.y);
+    draw_cable_row(y, middle, shade, RUNNER_ROPE_SHADE);
+    draw_cable_row(y, middle, steel, RUNNER_ROPE_STEEL);
+  }
+}
+
+static void draw_cable_row(int y, float middle, float half, uint32_t colour) {
+  uint32_t *row = target->pixels + (size_t)y * (size_t)target->stride;
+  const float left = middle - half;
+  const float right = middle + half;
+  const int from = (int)floorf(left) + 1;
+  const int to = (int)floorf(right);
+  mix_cable_edge(row, from - 1, (float)from - left, colour);
+  for (int x = from > 0 ? from : 0; x < to && x < target->width; x++) {
+    row[x] = colour | SPRITE_OPAQUE;
+  }
+  mix_cable_edge(row, to, right - (float)to, colour);
+}
+
+static void mix_cable_edge(uint32_t *row, int x, float share, uint32_t colour) {
+  if (x < 0 || x >= target->width) return;
+  row[x] = sprite_mix_colour(row[x], colour, (int)(share * SPRITE_FULL_OPACITY)) | SPRITE_OPAQUE;
+}
+
+static struct rope_spot rope_spot(const struct runner_rope *rope, float along) {
+  const float scaled = along * units_to_px;
+  return (struct rope_spot){rope->x * units_to_px + sinf(rope->angle) * scaled,
+    RUNNER_ROPE_TOP * units_to_px + cosf(rope->angle) * scaled};
 }
 
 static void draw_pickups(void) {
@@ -1007,12 +1078,25 @@ static void draw_hero(int elapsed_ms) {
     draw_plain_hero(blinked, lift, falling);
     return;
   }
+  const struct runner_rope *rope = runner_rope_held(&game);
+  if (rope && art.hang) {
+    draw_hanging_hero(rope, blinked);
+    draw_bubble(art.jump, elapsed_ms);
+    return;
+  }
   const struct sprite_image *pose = falling ? falling_pose(lift) : hero_pose();
   const int left = px(RUNNER_X + RUNNER_SIZE / 2) - pose->width / 2;
   const int top = px(ground_top(lift)) - pose->height + hero_seat();
   sprite_blend(target, blinked ? blink_pose(pose) : pose, left, top, SPRITE_FULL_OPACITY);
   draw_bubble(pose, elapsed_ms);
   draw_shimmer();
+}
+
+static void draw_hanging_hero(const struct runner_rope *rope, int blinked) {
+  const struct rope_spot middle = rope_spot(rope,
+    runner_rope_length(rope) - RUNNER_HANG_REACH + RUNNER_HANG_MIDDLE);
+  sprite_draw_swung(target, blinked ? blink_pose(art.hang) : art.hang,
+    (struct sprite_turn){middle.x, middle.y, 1, -rope->angle * RUNNER_DEGREES});
 }
 
 static void draw_plain_hero(int blinked, float lift, int falling) {
@@ -1186,11 +1270,9 @@ static void draw_pops(void) {
 static float pop_x(const struct runner_pop *pop) {
   const float centre = (float)px(RUNNER_X + RUNNER_SIZE / 2);
   const float half = (float)pop->text.width / 2;
-  if (!game.rope.shown || fabsf(game.rope.x - RUNNER_X) > RUNNER_ROPE_LENGTH) {
-    return centre - half;
-  }
+  if (!pop->side) return centre - half;
   const float side = (float)px(RUNNER_SIZE / 2 + RUNNER_POP_SIDE);
-  return game.rope.angle > 0 ? centre + side : centre - side - 2 * half;
+  return pop->side > 0 ? centre + side : centre - side - 2 * half;
 }
 
 static const struct sprite_image *falling_pose(float lift) {
@@ -1200,6 +1282,7 @@ static const struct sprite_image *falling_pose(float lift) {
 }
 
 static const struct sprite_image *hero_pose(void) {
+  if (runner_rope_held(&game)) return art.jump;
   if (!game.grounded) return game.rise > 0 ? art.jump : art.land;
   if (clock.squash_ms > 0) return art.land;
   const int step = (int)(game.scenery * 2 / RUNNER_RUN_STRIDE);

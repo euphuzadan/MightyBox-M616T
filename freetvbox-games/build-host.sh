@@ -6,7 +6,7 @@ mkdir -p build/freetvbox-games
 ./ui/embed-fonts.sh > /dev/null
 cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvbox-games -Ifreetvboxd -Iui -Ibuild/generated \
   -o build/freetvbox-games/freetvbox-games-host freetvbox-games/freetvbox-games.c \
-  freetvboxd/game_files.c freetvboxd/game_place.c freetvboxd/sound_ring.c freetvbox-games/sound_decimator.c freetvbox-games/cores/game_cores_stub.c \
+  freetvboxd/folder_reader.c freetvboxd/game_files.c freetvboxd/game_place.c freetvboxd/sound_ring.c freetvbox-games/sound_decimator.c freetvbox-games/cores/game_cores_stub.c \
   freetvbox-games/board_text.c build/generated/fonts.c \
   freetvbox-games/board_play.c freetvbox-games/board_games.c freetvbox-games/runner_board.c \
   freetvbox-games/racer_board.c freetvbox-games/racer_objects.c freetvbox-games/racer_ground.c \

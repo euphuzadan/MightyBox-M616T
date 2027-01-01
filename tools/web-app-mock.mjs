@@ -773,9 +773,9 @@ const mockSettings = {
   subtitles: false, prefer_audio_description: false, subtitle_size: 'standard',
   subtitle_colour: 'white', subtitle_background: 'box',
   developer_access: false, away_from_home: false, dlna_sharing: false, app_login: false,
-  resolution: 'automatic', picture_rate: 50, intro_hold_ms: 0, recordings_sort: 0, games_sort: 0,
+  resolution: 'automatic', resolution_now: '1080p', picture_rate: 50, intro_hold_ms: 0, recordings_sort: 0, games_sort: 0,
   favourites_ordered: true,
-  read_only: ['developer_access', 'away_from_home', 'dlna_sharing', 'app_login', 'resolution',
+  read_only: ['developer_access', 'away_from_home', 'dlna_sharing', 'app_login', 'resolution', 'resolution_now',
     'picture_rate', 'intro_hold_ms', 'recordings_sort', 'games_sort', 'favourites_ordered'],
 }
 
@@ -1235,12 +1235,19 @@ const controlRoute = async (request, response, url) => {
   }
   if (url.pathname === '/mock/parental') return send(response, lockForParents(url))
   if (url.pathname.startsWith('/tvheadend-login')) return send(response, appLoginRoute(request, url))
+  if (url.pathname === '/key/answer') {
+    return send(response, {answer: control.volumeRefused ? 'refused' : 'sent'})
+  }
   const failingKey = {'/key/0x404': [404, 'Unknown key name'],
     '/key/0x409': [409, 'No TV screen on this box'], '/key/0x503': [503, 'TV volume unavailable']}
   if (failingKey[url.pathname]) {
     const [status, text] = failingKey[url.pathname]
     response.writeHead(status, {'Content-Type': 'text/plain'})
     return response.end(`${text}\n`)
+  }
+  if (url.pathname === '/mock/refuse-volume') {
+    control.volumeRefused = url.searchParams.get('on') === '1'
+    return send(response, control)
   }
   if (url.pathname === '/mock/fail-restart') {
     failures.restart = url.searchParams.get('on') === '1'

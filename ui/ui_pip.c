@@ -36,7 +36,7 @@ static struct ui_pip_view shown;
 static const char *swap_word = "Swap sizes";
 static const char *focus_word = "Focus other";
 static int label_wanted;
-static int covered;
+static enum { NOT_COVERED, COVERED_FOR_WAIT, COVERED_FOR_SWAP } covered;
 
 static void build(lv_obj_t *screen);
 static void build_side_bars(lv_obj_t *screen);
@@ -50,9 +50,8 @@ static void place_big_mark(void);
 static int big_focus_drawn(void);
 static void place(void);
 static void style_frame(void);
-static void set_covered(int solid);
+static void set_covered(int cover);
 static void fill_label(void);
-static void raise_shown(void);
 static int frame_drawn(void);
 static int outline_drawn(void);
 static int outline_marks_focus(void);
@@ -67,8 +66,12 @@ static void draw_clipped(lv_layer_t *layer, const lv_draw_rect_dsc_t *dsc, const
 static void show_object(lv_obj_t *object, int visible);
 static struct ui_pip_edge edge_of(lv_obj_t *object);
 
+void ui_pip_create(lv_obj_t *screen) {
+  build(screen);
+  ui_pip_refresh(0);
+}
+
 void ui_pip_show(const struct ui_pip_view *view) {
-  if (!frame) build(lv_screen_active());
   shown = *view;
   fill_label();
   place();
@@ -88,7 +91,6 @@ void ui_pip_refresh(int labelled) {
   show_object(label, visible && labelled);
   show_object(big_outline, visible && big_focus_drawn());
   show_object(big_mark, visible && !shown.focused && speaker_follows_focus());
-  if (visible) raise_shown();
 }
 
 void ui_pip_set_window_bars(int narrow) {
@@ -99,11 +101,19 @@ void ui_pip_set_window_bars(int narrow) {
 }
 
 void ui_pip_cover_window(void) {
-  set_covered(1);
+  set_covered(COVERED_FOR_WAIT);
+}
+
+void ui_pip_cover_for_swap(void) {
+  if (!covered) set_covered(COVERED_FOR_SWAP);
+}
+
+void ui_pip_keep_covered(void) {
+  if (!covered) set_covered(COVERED_FOR_WAIT);
 }
 
 void ui_pip_show_window_picture(void) {
-  set_covered(0);
+  set_covered(NOT_COVERED);
 }
 
 int ui_pip_video_area(lv_area_t *area) {
@@ -174,7 +184,7 @@ struct ui_pip_edge ui_pip_window_edge(void) {
 }
 
 static void build(lv_obj_t *screen) {
-  build_side_bars(screen);
+  build_big_focus(screen);
   shadow = lv_obj_create(screen);
   lv_obj_remove_style_all(shadow);
   lv_obj_set_size(shadow, WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -184,6 +194,7 @@ static void build(lv_obj_t *screen) {
   lv_obj_set_style_shadow_opa(shadow, LV_OPA_COVER, 0);
   lv_obj_set_style_shadow_color(shadow, lv_color_black(), 0);
   lv_obj_remove_flag(shadow, LV_OBJ_FLAG_SCROLLABLE);
+  build_side_bars(screen);
   frame = lv_obj_create(screen);
   lv_obj_remove_style_all(frame);
   lv_obj_set_size(frame, WINDOW_WIDTH + 2 * OUTLINE_WIDTH, WINDOW_HEIGHT + 2 * OUTLINE_WIDTH);
@@ -192,7 +203,6 @@ static void build(lv_obj_t *screen) {
   lv_obj_set_style_bg_color(frame, lv_color_hex(COLOUR_BG), 0);
   build_mark(screen);
   build_label(screen);
-  build_big_focus(screen);
 }
 
 static void build_side_bars(lv_obj_t *screen) {
@@ -299,14 +309,16 @@ static void style_frame(void) {
   const uint32_t colour = outlined ? COLOUR_PRIMARY : light ? COLOUR_TEXT_1 : COLOUR_BG;
   lv_obj_set_style_border_color(frame, lv_color_hex(colour), 0);
   lv_obj_set_style_border_opa(frame, !outlined && light ? LIGHT_FRAME_OPACITY : LV_OPA_COVER, 0);
+  const int black = covered == COVERED_FOR_SWAP;
+  lv_obj_set_style_bg_color(frame, black ? lv_color_black() : lv_color_hex(COLOUR_BG), 0);
   lv_obj_set_style_bg_opa(frame, covered ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
   const int silent = shown.mark == UI_PIP_MARK_SPEAKER_ALWAYS && !shown.focused;
   ui_glyph_set(mark_glyph, silent ? UI_GLYPH_SOUND_OFF : UI_GLYPH_SOUND, 0);
 }
 
-static void set_covered(int solid) {
-  if (covered == solid) return;
-  covered = solid;
+static void set_covered(int cover) {
+  if ((int)covered == cover) return;
+  covered = cover;
   if (frame) style_frame();
 }
 
@@ -320,12 +332,6 @@ static void fill_label(void) {
   for (uint32_t i = 0; i < count; i++) {
     lv_obj_set_width(lv_obj_get_child(label_hints, (int32_t)i), HINT_COLUMN_WIDTH);
   }
-}
-
-static void raise_shown(void) {
-  lv_obj_t *const layers[] = {big_outline, big_mark, shadow, side_bars[0], side_bars[1],
-    frame, mark, label};
-  for (size_t i = 0; i < sizeof layers / sizeof layers[0]; i++) lv_obj_move_foreground(layers[i]);
 }
 
 static int frame_drawn(void) {

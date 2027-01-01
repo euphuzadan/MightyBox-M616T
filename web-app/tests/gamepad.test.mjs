@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {KEYBOARD, RETRO_BUTTONS, autoPadMode, buttonsOf, keyboardHints, layoutFor, retroMask,
-  tapKeyFor}
+import fs from 'node:fs'
+import {KEYBOARD, RETRO_BUTTONS, autoPadMode, buttonsOf, keyboardHints, layoutFor, opensLink, retroMask,
+  sourceUrl, tapKeyFor}
   from '../web/gamepad-layouts.js'
 
 const SYSTEMS = ['nes', 'gb', 'gbc', 'gba', 'snes', 'megadrive', 'mastersystem',
@@ -59,6 +60,14 @@ test('Every keyboard binding reaches a RetroPad button and hints follow the cons
     ['X=Q', 'Y=S', 'Z=W', 'A=A', 'B=Z', 'C=X', 'Mode=Shift', 'Start=Enter'])
 })
 
+test('Enter on a link opens the link, and every other key still goes to the game', () => {
+  const link = {closest: (selector) => (selector === 'a[href]' ? {} : null)}
+  assert.equal(opensLink({code: 'Enter', target: link}), true)
+  assert.equal(opensLink({code: 'KeyZ', target: link}), false)
+  assert.equal(opensLink({code: 'Enter', target: {closest: () => null}}), false)
+  assert.equal(opensLink({code: 'Enter', target: {}}), false)
+})
+
 test('A game starting opens the pad and its end restores the earlier mode', () => {
   const opened = autoPadMode({wasPlaying: false, playing: true, padMode: 'numbers',
     openedFrom: null})
@@ -77,4 +86,13 @@ test('No game field, or a pad already open, changes nothing', () => {
     openedFrom: null}), {padMode: 'arrows', openedFrom: null})
   assert.deepEqual(autoPadMode({wasPlaying: false, playing: true, padMode: 'gamepad',
     openedFrom: null}), {padMode: 'gamepad', openedFrom: null})
+})
+
+test('The source link leads to the release of the running version, and to the list of releases without one', () => {
+  const releases = 'https://github.com/furey/freetvbox/releases'
+  assert.equal(sourceUrl('1.0.16'), `${releases}/tag/v1.0.16`)
+  for (const version of [undefined, null, '', 'dev', '1.0.16/../..']) assert.equal(sourceUrl(version), releases)
+  const page = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
+  const [, pad] = page.split('id="gamepad"')
+  assert.match(pad.split('gp-shoulders')[0], new RegExp(`id="gamepad-source" href="${releases}"[^>]*>Source code</a>`))
 })

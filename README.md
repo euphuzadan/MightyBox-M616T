@@ -133,9 +133,9 @@ This is the easy way on a Mac or a Windows PC:
 
 | Computer                             | Download                                                                                                                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.15-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.15-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.15/Freetvbox-Installer-1.0.15-Windows.exe)                     |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.16-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.16-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.16-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Windows.exe)                     |
 
 The first time you open it, your computer warns you that it has no paid signing certificate. [First open](https://furey.github.io/freetvbox/install#first-open) shows how to get past that.
 

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "tv_follow.h"
+#include "tv_volume.h"
 #include "ui.h"
 
 enum tv_cec_off_moment {
@@ -27,7 +28,10 @@ void tv_cec_note_screensaver(void);
 void tv_cec_note_hotplug(void);
 void tv_cec_answer_tv_wake(void);
 void tv_cec_note_own_key(void);
-int tv_cec_press_tv_key(uint8_t code);
+unsigned tv_cec_press_tv_key(uint8_t code);
+enum tv_volume_answer tv_cec_volume_answer(unsigned press);
+enum tv_volume_answer tv_cec_await_volume_answer(unsigned press);
+enum tv_volume_answer tv_cec_newest_volume_answer(void);
 
 #define TV_CEC_VOLUME_UP 0x41
 #define TV_CEC_VOLUME_DOWN 0x42

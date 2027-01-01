@@ -8,6 +8,14 @@ full_stamp=build/health/preflight-passed
 quick_stamp=build/health/preflight-quick-passed
 stop_grace_seconds=10
 checks=
+left_out=
+missing=
+names_only=
+queue=
+heavy_queue=
+heavy_at_once=3
+chains_at_least=3
+settle_seconds=${FREETVBOX_SETTLE_SECONDS:-20}
 build_mac_inputs="third-party vendor-harvest alpine/alpine-rootfs.tar.gz boot-hook/hook.so
   installer/payload reference"
 shared_files='./ui/embed-fonts.sh && ./ui/embed-game-art.sh && ./ui/host/build-lvgl.sh'
@@ -30,6 +38,8 @@ main() {
   echo "Preflight, $tier tier, $(place_name)"
   [ -z "$build_mac" ] || run_serial build-mac prepare_build_mac
   run_serial prepare in_checkout sh -c "$shared_files"
+  [ "$tier" = full ] || name_full_only_checks
+  find_missing_chains
   set -m
   "${tier}_checks"
   set +m
@@ -40,6 +50,7 @@ main() {
   print_table
   echo "PREFLIGHT PASSED in $(duration $(($(date +%s) - started)))"
   stamp_tree "$stamp" "$key" "$commit" "$clean_at_start"
+  print_not_run
 }
 
 tier_from() {
@@ -51,17 +62,39 @@ tier_from() {
 }
 
 full_checks() {
+  full_only_checks
+  quick_checks
+  start_container_tests
+}
+
+name_full_only_checks() {
+  names_only=yes
+  full_only_checks
+  start_container_tests
+  names_only=
+}
+
+full_only_checks() {
+  start sanitize-leak-tests sh tools/health/host-sanitize.sh leak-tests
   start sanitize-leak-walk sh tools/health/host-sanitize.sh leak-walk
   start sanitize-asan-walk sh tools/health/host-sanitize.sh asan-walk
-  start sanitize-leak-tests sh tools/health/host-sanitize.sh leak-tests
   start sanitize-asan-tests sh tools/health/host-sanitize.sh asan-tests
   start host-preview-1080 env FREETVBOX_HOST_SCALE=1.5 HOST_OUT=build/host-1080 ./ui/host/build-host.sh
   start soak sh tools/health/host-soak.sh
-  quick_checks
+  start installer-window sh installer-app/test/e2e/container/run.sh
+}
+
+start_container_tests() {
+  local chain
+  read_list container-list sh tools/container-tests.sh chains
+  for chain in $list; do
+    start_in_turn "box-$chain" sh tools/container-tests.sh run "$chain"
+  done
 }
 
 quick_checks() {
-  start_in_order games-build freetvboxd-build web-app-build
+  start installer-tests sh -c 'cd installer && npm test'
+  start box-programs sh -c 'sh tools/build-box.sh && sh freetvbox-games/tests/restored-colours.sh'
   start host-preview ./ui/host/build-host.sh
   start host-plain-look sh tools/health/host-plain-look.sh
   start host-game-boards sh tools/health/host-game-boards.sh
@@ -70,15 +103,35 @@ quick_checks() {
   start arm-tests sh freetvboxd/tests/run.sh arm
   start_shell_tests
   start web-app-tests sh tools/health/web-tests.sh
-  start release-tests sh -c 'node --test tools/release.test.mjs'
-  start installer-tests sh -c 'cd installer && npm test'
+  start release-tests sh -c 'node --test tools/release.test.mjs tools/test-image.test.mjs tools/health/preflight.test.mjs freetvbox-games/tests/core-patch.test.mjs'
+  start installer-app-tests sh -c 'cd installer-app && npm test'
   start powershell-tests sh tools/test-powershell.sh
 }
 
 start_shell_tests() {
   local place
-  for place in $(sh tools/shell-tests.sh places); do
+  read_list shell-list sh tools/shell-tests.sh places
+  for place in $list; do
     start "shell-$place" sh tools/shell-tests.sh "$place"
+  done
+}
+
+read_list() {
+  local name=$1
+  shift
+  list=$("$@" 2> $logs/$name.log) || list=
+  set -- "$*" $list
+  [ $# -lt 3 ] || case "$list" in *[[:space:]]end) list=${list%end}; return 0 ;; esac
+  list=
+  echo "No whole list came from: $1" >> $logs/$name.log
+  checks="$checks $name"
+  echo "FAIL 0" > $status/$name.result
+}
+
+find_missing_chains() {
+  local chain
+  for chain in $(sh tools/container-tests.sh missing 2> /dev/null || echo unknown); do
+    missing="$missing box-$chain"
   done
 }
 
@@ -126,34 +179,53 @@ run_serial() {
 }
 
 start() {
-  local name=$1
+  local name=$1 earlier=$heavy_queue
   shift
+  [ -z "$names_only" ] || { left_out="$left_out $name"; return 0; }
   checks="$checks $name"
-  run_check "$name" in_checkout "$@" &
+  heavy_queue="$heavy_queue $name"
+  { wait_for_place "$name" "$earlier"; run_check "$name" in_checkout "$@"; } &
   echo $! > $status/$name.group
 }
 
-start_in_order() {
-  local name
-  for name in "$@"; do checks="$checks $name"; done
-  run_in_order "$@" &
-  for name in "$@"; do echo $! > $status/$name.group; done
+start_in_turn() {
+  local name=$1 earlier=$queue
+  shift
+  [ -z "$names_only" ] || { left_out="$left_out $name"; return 0; }
+  checks="$checks $name"
+  queue="$queue $name"
+  { wait_for_turn "$name" "$earlier"; run_check "$name" in_checkout "$@"; } &
+  echo $! > $status/$name.group
 }
 
-run_in_order() {
-  local name
-  for name in "$@"; do
-    run_check "$name" in_checkout ./$(build_script_of "$name")
-    passed "$name" || return 0
+wait_for_place() {
+  while ! all_have_turn $2 || [ "$(running_in "$2")" -ge $heavy_at_once ]; do sleep 0.2; done
+  : > $status/$1.turn
+}
+
+wait_for_turn() {
+  while [ "$(running_in "$heavy_queue")" -gt 0 ]; do sleep 1; done
+  while ! all_have_turn $2; do sleep 1; done
+  while [ "$(running_in "$2")" -ge $chains_at_least ]; do
+    sleep "$settle_seconds"
+    [ "$(free_processors)" -lt 1 ] || break
   done
+  : > $status/$1.turn
 }
 
-build_script_of() {
-  case "$1" in
-    games-build) echo freetvbox-games/build.sh ;;
-    freetvboxd-build) echo freetvboxd/build.sh ;;
-    web-app-build) echo web-app/build.sh ;;
-  esac
+all_have_turn() {
+  local name
+  for name in "$@"; do [ -f $status/$name.turn ] || return 1; done
+}
+
+running_in() {
+  local name count=0
+  for name in $1; do [ -f $status/$name.result ] || count=$((count + 1)); done
+  echo $count
+}
+
+free_processors() {
+  in_checkout sh tools/health/free-processors.sh 2> /dev/null | grep -E '^[0-9]+$' || echo 0
 }
 
 run_check() {
@@ -167,11 +239,24 @@ run_check() {
 
 wait_for_checks() {
   while ! all_finished; do
+    fail_dead_checks
     [ -z "$(first_failure)" ] || { stop_checks 2> /dev/null; return 1; }
     sleep 1
   done
   wait
   [ -z "$(first_failure)" ]
+}
+
+fail_dead_checks() {
+  local name group
+  for name in $checks; do
+    [ ! -f $status/$name.result ] && [ -f $status/$name.group ] || continue
+    group=$(cat $status/$name.group)
+    ! kill -0 "$group" 2> /dev/null || continue
+    [ ! -f $status/$name.result ] || continue
+    echo "The process of this check stopped with no result" >> $logs/$name.log
+    echo "FAIL 0" > $status/$name.result
+  done
 }
 
 all_finished() {
@@ -207,11 +292,11 @@ stop_checks() {
   local groups
   groups=$(running_groups)
   signal_groups TERM $groups
-  kill_containers
+  sh tools/health/stop-containers.sh
   stop_build_mac
   wait_until_gone $groups
   signal_groups KILL $groups
-  kill_containers
+  sh tools/health/stop-containers.sh
   wait 2>/dev/null || :
 }
 
@@ -229,12 +314,6 @@ signal_groups() {
     kill -"$signal" -- "-$group" 2>/dev/null || :
     kill -CONT -- "-$group" 2>/dev/null || :
   done
-}
-
-kill_containers() {
-  local containers
-  containers=$(docker ps -q --filter "volume=$PWD" 2>/dev/null || :)
-  [ -z "$containers" ] || docker kill $containers > /dev/null 2>&1 || :
 }
 
 wait_until_gone() {
@@ -259,6 +338,7 @@ stop_and_exit() {
   echo "Preflight interrupted: stopping the checks"
   stop_checks 2> /dev/null
   print_table
+  print_not_run
   exit 130
 }
 
@@ -267,6 +347,7 @@ report_failure() {
   name=$(first_failure)
   fetch_build_mac_results
   print_table
+  print_not_run
   echo "== Last lines of $logs/$name.log"
   tail -n 30 $logs/$name.log
   echo "PREFLIGHT FAILED at $name after $(duration $(($(date +%s) - $1))): see $logs/$name.log"
@@ -282,7 +363,19 @@ print_table() {
       printf '%-20s %s\n' "$name" stopped
     fi
   done
+}
+
+print_not_run() {
+  local name
   grep -sh '^WEB BROWSER TESTS SKIPPED' $logs/web-app-tests.log || :
+  cat $logs/*.log | grep '^NOT RUN: ' | sort -u || :
+  for name in $checks; do skipped_tests "$name"; done
+  [ -z "$missing" ] || echo "NOT RUN, because this copy has no tvh-test:$missing"
+  [ -z "$left_out" ] || echo "NOT RUN in the quick tier:$left_out"
+}
+
+skipped_tests() {
+  sed -n -E "s/^ *﹣ (.*) \([0-9.]+ms\) # (.*)$/NOT RUN: \1: skipped in $1 (\2)/p" $logs/$1.log 2> /dev/null || :
 }
 
 stamp_tree() {
@@ -295,7 +388,7 @@ stamp_tree() {
     echo "Not stamped: HEAD changed during the run"
     return 0
   fi
-  echo "$key $commit" > $stamp
+  echo "$key $commit$missing" > $stamp
   echo "Stamped $stamp for the tree of commit $commit (the version line does not count)"
 }
 

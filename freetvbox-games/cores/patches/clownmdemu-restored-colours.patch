@@ -1,0 +1,76 @@
+Change by the Freetvbox project, 31 December 2026, to ClownMDEmu libretro a4e557c.
+Licence: AGPL-3.0, as the file that it changes.
+
+Build the colour table again from the colour memory after a place is restored,
+and at the first picture of a new game. The table is not part of a place.
+
+diff --git a/source/libretro-interface.c b/source/libretro-interface.c
+index 773a58e..9178723 100644
+--- a/source/libretro-interface.c
++++ b/source/libretro-interface.c
+@@ -1,3 +1,7 @@
++/* Changed by the Freetvbox project (https://github.com/furey/freetvbox) on 31 December 2026: the colour table is
++   built again after a place is restored and at the first picture of a new game. The changed file keeps the licence
++   of ClownMDEmu, the GNU Affero General Public License, version 3 or later. */
++
+ #include "libretro-interface.h"
+ 
+ #include <assert.h>
+@@ -46,6 +50,7 @@ static union
+ 	uint16_t u16[16 * 4 * 3]; /* 16 colours, 4 palette lines, 3 brightnesses. */
+ 	uint32_t u32[16 * 4 * 3];
+ } colours;
++static cc_bool colours_outdated;
+ 
+ static void *current_framebuffer;
+ static size_t current_framebuffer_pitch;
+@@ -205,6 +210,23 @@ static void ColourUpdatedCallback_XRGB8888(void* const user_data, const cc_u16f
+ 	                   | (((blue  << 4) | (blue  >> 0)) << (8 * 0));
+ }
+ 
++static void RebuildColours(void)
++{
++	const cc_u16f total_colours = CC_COUNT_OF(clownmdemu.vdp.state.cram);
++	cc_u16f i;
++
++	for (i = 0; i < total_colours; ++i)
++	{
++		const cc_u16f colour = clownmdemu.vdp.state.cram[i];
++
++		clownmdemu_callbacks.colour_updated(NULL, total_colours * 0 + i, colour | ((colour & 0x888) >> 3));
++		clownmdemu_callbacks.colour_updated(NULL, total_colours * 1 + i, colour >> 1);
++		clownmdemu_callbacks.colour_updated(NULL, total_colours * 2 + i, 0x888 + (colour >> 1));
++	}
++
++	colours_outdated = cc_false;
++}
++
+ static void ScanlineRenderedCallback_16Bit(void* const user_data, const cc_u8l* const source_pixels, void* const destination_pixels, const cc_u16f left_boundary, const cc_u16f right_boundary)
+ {
+ 	const cc_u8l *source_pixel_pointer = source_pixels + left_boundary;
+@@ -293,6 +315,9 @@ static void ScanlineRenderedCallback(void* const user_data, const cc_u16f scanli
+ 			scanline_rendered_callback = fallback_scanline_rendered_callback;
+ 		}
+ 
++		if (colours_outdated)
++			RebuildColours();
++
+ 		Geometry_SetScreenSize(screen_width, screen_height);
+ 	}
+ 
+@@ -740,6 +765,7 @@ void retro_init(void)
+ 	/* Initialise ClownMDEmu. */
+ 	clownmdemu_callbacks.user_data = NULL;
+ 	clownmdemu_callbacks.colour_updated    = ColourUpdatedCallback_0RGB1555;
++	colours_outdated = cc_true;
+ 	clownmdemu_callbacks.scanline_rendered = ScanlineRenderedCallback;
+ 	clownmdemu_callbacks.input_requested   = InputRequestedCallback;
+ 	clownmdemu_callbacks.fm_audio_to_be_generated   = FMAudioToBeGeneratedCallback;
+@@ -1176,6 +1202,7 @@ bool retro_unserialize(const void* const data, const size_t size)
+ 
+ 	ClownMDEmu_LoadState(&clownmdemu, &serialised_state->clownmdemu);
+ 	CDReader_LoadState(&cd_reader, &serialised_state->cd_reader);
++	colours_outdated = cc_true;
+ 	return true;
+ }
+ 

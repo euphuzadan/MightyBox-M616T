@@ -49,7 +49,7 @@ test('a good backup is read from its file', async () => {
   const file = path.join(folder, 'freetvbox-backup-2026-12-21.json')
   await fs.writeFile(file, JSON.stringify(goodBackup()))
   assert.deepEqual(await readBackupFile(file),
-    {name: 'freetvbox-backup-2026-12-21.json', backup: goodBackup()})
+    {name: 'freetvbox-backup-2026-12-21.json', file, backup: goodBackup()})
   await fs.writeFile(file, 'x'.repeat(BACKUP_BYTES_LIMIT + 1))
   await assert.rejects(readBackupFile(file), /not a Freetvbox backup/)
   await fs.writeFile(file, Buffer.from([0x7b, 0xff, 0x7d]))

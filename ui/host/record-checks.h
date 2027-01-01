@@ -1,4 +1,5 @@
 static int stopped_recording_index = -1;
+static int clash_answers;
 
 static void show_record_banner(void) {
   run_for(RECORD_PRESS_SETTLE_MS);
@@ -311,6 +312,15 @@ static void check_earlier_recording(lv_display_t *display, const char *directory
   run_for(300);
   expect(ui_watching() && stopped_recording_index < 0, "record: Keep recording keeps it");
   press_stop_key();
+  ui_watch_channel(10);
+  run_for(300);
+  expect(ui_watching() && !words_shown("End recording?"),
+    "record: a channel from the web app or a voice closes the question");
+  ui_handle_key(UI_KEY_BACK);
+  run_for(300);
+  expect(!ui_watching(), "record: and the next Back opens the list");
+  return_to_live();
+  press_stop_key();
   ui_handle_key(UI_KEY_DOWN);
   ui_handle_key(UI_KEY_OK);
   run_for(300);
@@ -323,6 +333,130 @@ static void check_earlier_recording(lv_display_t *display, const char *directory
   expect(!ui_watching() && !words_shown("End recording?"),
     "record: the next Stop leaves live TV, also while another channel records");
   return_to_live();
+  ui_set_recording_handler(apply_recording_action);
+  ui_set_recordings(sample_recordings, sample_recording_count);
+}
+
+static void open_stop_question(void) {
+  ui_show_home();
+  ui_watch_channel(10);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  show_earlier_recording(1);
+  press_stop_key();
+  expect(ui_watching() && words_shown("End recording?"), "sheets: the question is open");
+}
+
+static void expect_question_gone(const char *what) {
+  char check[UI_LONG_TEXT];
+  snprintf(check, sizeof check, "sheets: %s closes the question", what);
+  expect(!words_shown("End recording?"), check);
+}
+
+static void check_question_over_another_channel(void) {
+  open_stop_question();
+  ui_zap_channel(-1);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  expect_question_gone("a channel up or down by voice");
+  const int before = guide_actions;
+  stopped_recording_index = -1;
+  ui_handle_key(UI_KEY_STOP);
+  expect(ui_watching() && !words_shown("End recording?") && guide_actions == before &&
+    stopped_recording_index < 0, "sheets: a Stop meant for the question does nothing");
+  ui_handle_key(UI_KEY_BACK);
+  run_for(300);
+  expect(!ui_watching(), "sheets: the next Back opens the list");
+}
+
+static void check_question_over_a_recording(void) {
+  open_stop_question();
+  ui_watch_recording_from_web(1);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  expect_question_gone("a recording from the web app");
+  ui_handle_key(UI_KEY_BACK);
+  run_for(300);
+  expect(!ui_watching(), "sheets: the next Back stops the recording");
+}
+
+static void check_question_over_a_page(void) {
+  static const enum ui_place places[] = {UI_PLACE_GUIDE, UI_PLACE_RECORDINGS, UI_PLACE_LIVE_TV};
+  for (size_t i = 0; i < sizeof places / sizeof places[0]; i++) {
+    open_stop_question();
+    ui_open_place(places[i]);
+    expect_question_gone("a page from a voice or the web app");
+    const int in_menu = ui_live_behind_menu();
+    ui_handle_key(UI_KEY_STOP);
+    expect(in_menu ? ui_live_behind_menu() : ui_watching(),
+      "sheets: a Stop meant for the question does not end live TV behind a page");
+    if (!in_menu) continue;
+    press_stop_key();
+    expect(!ui_live_behind_menu(), "sheets: a later Stop on the page ends live TV");
+  }
+}
+
+static void check_sleep_timer_over_another_channel(void) {
+  open_stop_question();
+  ui_handle_key(UI_KEY_BACK);
+  ui_open_sleep_timer();
+  ui_watch_channel(9);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  expect(!ui_sleep_sheet_open(), "sheets: another channel closes the sleep timer");
+  ui_handle_key(UI_KEY_BACK);
+  run_for(300);
+  expect(!ui_watching(), "sheets: the next Back opens the list after the sleep timer");
+}
+
+static void note_clash_answer(enum ui_live_clash_answer answer, const char *other_uuid) {
+  (void)other_uuid;
+  clash_answers += answer == UI_LIVE_CLASH_DONT_RECORD;
+}
+
+static void check_no_tuner_over_another_channel(void) {
+  open_stop_question();
+  ui_handle_key(UI_KEY_BACK);
+  ui_set_live_record_handlers(NULL, note_clash_answer);
+  ui_show_live_record_clash(&(struct ui_live_record_clash){.channel_number = 10,
+    .title = "Gogglebox Australia", .channel = "10 HD", .tuners = 4});
+  pass_key_guard();
+  ui_watch_channel(9);
+  ui_player_update(UI_PLAYER_PLAYING, "");
+  expect(words_shown("No tuner free") && !clash_answers,
+    "sheets: No tuner free waits for its answer over another channel");
+  ui_handle_key(UI_KEY_BACK);
+  run_for(300);
+  expect(ui_watching() && !words_shown("No tuner free") && clash_answers == 1,
+    "sheets: and Back answers Don't record");
+  ui_set_live_record_handlers(NULL, NULL);
+}
+
+static void check_question_about_an_ended_recording(void) {
+  open_stop_question();
+  show_earlier_recording(0);
+  run_for(300);
+  expect(ui_watching() && words_shown("End recording?"),
+    "sheets: the question stays when its recording ends");
+  stopped_recording_index = -1;
+  ui_handle_key(UI_KEY_DOWN);
+  ui_handle_key(UI_KEY_OK);
+  run_for(300);
+  expect(ui_watching() && stopped_recording_index < 0 && !words_shown("Recording stopped"),
+    "sheets: End recording says nothing about a recording that had ended");
+}
+
+static void check_sheets_left_behind(void) {
+  run_for(6000);
+  live_record_marks(0, 0);
+  show_clock(SAMPLE_NOW, 0);
+  ui_set_recording_handler(note_stopped_recording);
+  check_question_over_another_channel();
+  check_question_over_a_recording();
+  check_question_over_a_page();
+  check_sleep_timer_over_another_channel();
+  check_no_tuner_over_another_channel();
+  check_question_about_an_ended_recording();
+  show_earlier_recording(0);
+  ui_show_home();
+  ui_watch_channel(10);
+  ui_player_update(UI_PLAYER_PLAYING, "");
   ui_set_recording_handler(apply_recording_action);
   ui_set_recordings(sample_recordings, sample_recording_count);
 }
@@ -385,5 +519,6 @@ static void check_recording_marks(lv_display_t *display, const char *directory) 
   check_booked_recording(display, directory);
   check_earlier_recording(display, directory);
   check_name_after_a_change(display, directory);
+  check_sheets_left_behind();
   press(UI_KEY_STOP, 1);
 }

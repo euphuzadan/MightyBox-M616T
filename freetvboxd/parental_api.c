@@ -81,7 +81,7 @@ void parental_patch_wipe(struct parental_patch *patch) {
 char *parental_api_json(const struct parental_state *state) {
   const struct ui_parental parental = {
     state->lock_on, state->limit, state->unrated_needs_pin, state->blocked_count, state->hours,
-    state->unlock_minutes,
+    state->unlock_minutes, 0,
   };
   cJSON *json = cJSON_CreateObject();
   cJSON_AddBoolToObject(json, "lock_on", state->lock_on != 0);

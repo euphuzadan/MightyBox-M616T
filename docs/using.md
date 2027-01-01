@@ -32,7 +32,7 @@ If you get stuck, press Blue ●. On any screen, it shows you what each button d
 
 The colour buttons change from screen to screen. The dots along the bottom of the TV tell you what they do. In Recordings, for example, there's a red dot next to "Delete".
 
-On some remotes, the volume buttons control the TV instead of the box. You can also [change what some buttons do](/remotes).
+On the Fetch remote, the volume buttons control the TV instead of the box. If they do nothing, [give the remote the code for your TV](/remotes#volume-buttons). You can also [change what some buttons do](/remotes#remote-buttons).
 
 ## Standby
 

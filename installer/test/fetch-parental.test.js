@@ -137,8 +137,8 @@ test('reads the Fetch user settings with the PIN blanked on the box', async () =
   const box = await boxFixture()
   try {
     const command = userEnvCommand()
-      .replace(TEXT_FILES.userEnv, path.join(box.directory, 'user_env.txt'))
-      .replace(`${SNAPSHOT_DIR}/user_env.txt`, path.join(box.directory, 'missing.txt'))
+      .replaceAll(TEXT_FILES.userEnv, path.join(box.directory, 'user_env.txt'))
+      .replaceAll(`${SNAPSHOT_DIR}/user_env.txt`, path.join(box.directory, 'missing.txt'))
     const {output} = await box.shell.run(command)
     assert.ok(!output.includes(SECRET_PIN))
     assert.equal(JSON.parse(output).time_zone, '600')

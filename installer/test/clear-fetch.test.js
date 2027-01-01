@@ -10,7 +10,7 @@ import {clearScript, WORK_DIR} from '../src/clear-fetch-script.js'
 import {bringInFirst, otherFetchLine, spaceWords} from '../src/clear-fetch-words.js'
 import {CLEAR_FETCH_ADVICE, driveToSetUp} from '../src/install.js'
 import {createUi} from '../src/ui.js'
-import {fillDrive, OLD_FILES, OTHER_BYTES, quietUi} from './clear-fixtures.js'
+import {fillDrive, OLD_FILES, OLD_RECORDINGS, OTHER_BYTES, quietUi} from './clear-fixtures.js'
 import {at, boot, makeBox, read, requestOk, treeHashes, write} from './uninstall-fixtures.js'
 
 const FAST = {pollMs: 1, typed: 'delete'}
@@ -54,6 +54,20 @@ test('counts the recordings and their files, and leaves what an uninstall puts b
   assert.deepEqual(drive(root), before)
   await clearFetchFiles({shell: shellOf({root}), ui: quietUi(), ...FAST})
   assert.deepEqual(drive(root), withoutOld(before))
+})
+
+test('deletes by recording number, and the small files of a recording before its video', () => {
+  const root = filledBox()
+  const work = path.join(root, 'work')
+  fs.mkdirSync(work, {recursive: true})
+  fs.writeFileSync(path.join(work, 'run.sh'), clearScript({root, work}))
+  const {stdout} = spawnSync('sh', [path.join(work, 'run.sh'), 'clear'], {encoding: 'utf8'})
+  assert.match(stdout, /^DONE$/m)
+  const files = fs.readFileSync(path.join(work, 'list'), 'utf8').split('\n')
+    .map((line) => /record\d+[.](?:nav|mda|mpg)$/.exec(line)?.[0]).filter(Boolean)
+  const numbered = Array.from({length: OLD_RECORDINGS}, (_, index) => `record${index + 1}`)
+  assert.deepEqual(files.slice(0, OLD_RECORDINGS * 3),
+    numbered.flatMap((name) => ['nav', 'mda', 'mpg'].map((kind) => `${name}.${kind}`)))
 })
 
 test('an imported file that no entry names keeps every small file that may belong to it', async () => {

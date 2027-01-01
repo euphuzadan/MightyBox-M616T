@@ -1,9 +1,10 @@
 import crypto from 'node:crypto'
 import {askOnce} from './http-reply.js'
-import {bestCopy, copiesOf, hasServices, isPoorCopy, streamOf} from './channel-copies.js'
+import {bestCopy, copiesOf, hasIds, hasServices, isPoorCopy, streamOf} from './channel-copies.js'
 import {channelNames} from './search-progress.js'
 import {isNear, muxFrequency, weakGroupOf} from './weak-channels.js'
 
+const LEFT_THE_AIR_SECONDS = 3 * 60 * 60
 export const NETWORK_NAME = 'Freetvbox'
 export const ADMIN_USERNAME = 'admin'
 export const STREAM_WAIT_SECONDS = 20
@@ -105,7 +106,7 @@ export const scanUntilDone = async ({client, networkUuid, weakFrequencies = [],
   return muxes
 }
 
-export const assertChannelsComplete = async ({client}) => {
+export const assertChannelsComplete = async ({client, offered = ''}) => {
   const network = (await client.call('mpegts/network/grid?limit=100')).entries
     .find((entry) => entry.networkname === NETWORK_NAME)
   const muxes = network ? (await networkMuxes({client, networkUuid: network.uuid}))
@@ -115,12 +116,26 @@ export const assertChannelsComplete = async ({client}) => {
   if (unscanned.length) {
     throw new Error(`The channel search failed on ${unscanned.map(muxName).join(', ')}.`)
   }
-  const unmapped = muxes.filter((mux) => mux.num_svc > 0 && !mux.num_chn)
+  const empty = muxes.filter((mux) => mux.num_svc > 0 && !mux.num_chn)
+  const unmapped = muxes.some((mux) => mux.num_chn > 0)
+    ? await withNewServices({client, muxes: empty, offered})
+    : empty
   if (unmapped.length) {
     throw new Error(`The channels on ${unmapped.map(muxName).join(', ')} are not in the ` +
       'channel list yet.')
   }
 }
+
+const withNewServices = async ({client, muxes, offered}) => {
+  if (!muxes.length || !offered) return muxes
+  const known = offered.split('\n').map((line) => line.trim().split(/\s+/).map(Number))
+  const services = (await client.call('mpegts/service/grid?limit=1000')).entries
+  return muxes.filter((mux) => services.some((service) => service.multiplex_uuid === mux.uuid &&
+    !known.some((line) => isBroadcastOf({line, mux, service}))))
+}
+
+const isBroadcastOf = ({line: [onid, tsid, sid, frequency], mux, service}) => sid === service.sid &&
+  ((hasIds(mux) && onid === mux.onid && tsid === mux.tsid) || frequency === muxFrequency(mux))
 
 export const settleMuxes = async ({client, muxes, weakFrequencies = [], faintFrequencies = [],
   measure = async () => new Map(), stopMs = MUX_STOP_MS}) => {
@@ -172,7 +187,9 @@ export const countChannels = async ({client}) => {
 }
 
 export const mapChannels = async ({client}) => {
-  const services = (await client.call('mpegts/service/grid?limit=1000')).entries
+  const {entries} = await client.call('mpegts/service/grid?limit=1000')
+  const muxes = new Map((await client.call('mpegts/mux/grid?limit=500')).entries.map((mux) => [mux.uuid, mux]))
+  const services = entries.filter((service) => wasOnAir({service, mux: muxes.get(service.multiplex_uuid)}))
   await client.call('service/mapper/save', {node: {services: services.map((s) => s.uuid),
     encrypted: false, merge_same_name: false, check_availability: false, type_tags: true,
     provider_tags: false, network_tags: false}})
@@ -180,6 +197,9 @@ export const mapChannels = async ({client}) => {
   await removeOrphanChannels({client})
   return (await client.call('channel/grid?limit=1000')).total
 }
+
+const wasOnAir = ({service: {svcname, lcn, last_seen: lastSeen}, mux}) => Boolean(svcname || lcn) &&
+  !(lastSeen && mux?.scan_last && lastSeen < mux.scan_last - LEFT_THE_AIR_SECONDS)
 
 export const waitForNumbers = async ({client, networkUuid, waitMs = NUMBER_WAIT_MS, pollMs = 1000,
   retries = SCAN_RETRIES}) => {

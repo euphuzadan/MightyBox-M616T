@@ -1,7 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {spawnSync} from 'node:child_process'
 import {uninstall, screenFits, levelOfAnswer, SCREEN_COPY, UNINSTALL_SCRIPT, finishQuestion,
-  PUT_BACK_QUESTION}
+  PUT_BACK_QUESTION, followRunCommand, runSteps, startAndFollow}
   from '../src/uninstall.js'
 import {STOCK, INSTALLED} from './uninstall-fixtures.js'
 
@@ -38,7 +42,13 @@ const fakeShell = ({bootFilesReady = false, requestCode = 0, freeKb = 100000, ..
         return {code: box.summaryCode, output: box.summary ?? SUMMARY}
       }
       if (command.includes(' request ') && box.requestAnswer) return box.requestAnswer()
-      if (command.includes(' run --finish')) return box.finishAnswer?.() ?? {code: 0, output: ''}
+      if (command.includes(' run --finish')) {
+        box.finished = await box.finishAnswer?.() ?? {code: 0, output: ''}
+        return {code: 0, output: ''}
+      }
+      if (command === followRunCommand()) {
+        return {code: 0, output: `RUN_PID 7\n${box.finished.output}\nRUN_ENDED ${box.finished.code}`}
+      }
       if (command.startsWith('grep -q uninstall_boot')) return {code: bootFilesReady ? 0 : 1, output: ''}
       if (command.startsWith('df -P -k')) return {code: 0, output: String(freeKb)}
       if (command.includes(' request ')) {
@@ -323,6 +333,35 @@ test('a finish that stops shows the reason, and a dropped finish points at the T
   assert.match((await stoppedWith(run(dropped, {}, {ui: answering()}))).advice, /^Look at the TV/)
 })
 
+const followed = (answers) => {
+  const left = [...answers]
+  return {run: async (command) => ({code: 0, output: command === followRunCommand() ? left.length > 1 ? left.shift() : left[0] : ''})}
+}
+
+test('the command line shows each stage once', async () => {
+  const told = []
+  const shell = followed(['RUN_PID 7\nRUN_STAGE Stage 1 of 9: checking', 'RUN_PID 7\nRUN_STAGE Stage 1 of 9: checking',
+    'RUN_PID 7\nRUN_STAGE Stage 4 of 9: deleting', 'RUN_PID 7\nRUN_ENDED 0'])
+  await runSteps({shell, ui: {...quietUi(), info: (text) => told.push(text)}, state: {phase: 'stopped', level: 'b', mac: MAC}})
+  assert.deepEqual(told, ['Stage 1 of 9: checking', 'Stage 4 of 9: deleting'])
+})
+
+test('a run that takes too long is said to be running still, and only one that is gone to have stopped', async () => {
+  const ask = (output) => startAndFollow({shell: followed([output]), command: 'x', onStage: () => {}, limitMs: 0})
+  assert.equal((await ask('RUN_PID 7')).code, 'still-runs')
+  assert.match((await ask('RUN_GONE\nRUN_PID 7')).output, /stopped part way/)
+  const goneWith = (log) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'run-log-')), 'log')
+    fs.writeFileSync(file, log)
+    return /RUN_GONE/.test(spawnSync('sh', ['-c', followRunCommand().replaceAll('/tmp/freetvbox-uninstall-run.log', file)
+      .replaceAll('/proc/', `${file}-proc/`)],
+      {encoding: 'utf8', env: {...process.env, FREETVBOX_TICK: '0'}}).stdout)
+  }
+  assert.equal(goneWith(`RUN_PID ${process.pid}\n`), false)
+  assert.equal(goneWith('RUN_PID 99999999\n'), true)
+  assert.equal(goneWith('sh: setsid: not found\n'), true)
+})
+
 test('leaving a question unanswered says that nothing was deleted', async () => {
   const ui = answering({ask: async () => {
     throw Object.assign(new Error('No answer was typed.'), {code: 'no-answer'})
@@ -334,6 +373,17 @@ test('a dry run on a stopped uninstall changes nothing', async () => {
   const shell = fakeShell({status: STOPPED_STATUS})
   assert.deepEqual(await run(shell, {dryRun: true}), {dryRun: true})
   assert.equal(shell.log.length, 1)
+})
+
+test('a dry run never tells an older box to wait for a restart that does nothing', async () => {
+  const told = async (start) => {
+    const lines = []
+    await run(fakeShell({status: `running start ${start}\nrequested a 1765000000\nstarted no`}), {dryRun: true},
+      {ui: {...quietUi(), info: (text) => lines.push(text)}})
+    return lines.join(' ')
+  }
+  assert.match(await told('rw runlevel=4 HYBROAD_SECURE_BOOT'), /has not finished\. .*offers to finish it\.$/)
+  assert.match(await told('rw runlevel=4 vmalloc=380m bmem=768m@1279m'), /waiting for this box to restart/)
 })
 
 test('a summary that was cut never shows a count that is missing', async () => {

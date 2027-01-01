@@ -37,7 +37,7 @@ const saveFiles = ({root, names}) => {
 
 const run = ({ui = uiWith(), root = newHome().root, result = {mac: MAC, level: 'b'},
   during = () => {}, pairs = false, ...more}) =>
-  runUninstall({ui, logins: rememberLogins({root}), choose: async () => TARGET,
+  runUninstall({ui, forgetInstall: async () => {}, logins: rememberLogins({root}), choose: async () => TARGET,
     readPayload: async () => ({manifest: {version: '0.133.0'}}), env: {},
     connect: async ({pair}) => pair({mac: MAC}), pair: async () => {},
     remove: async ({connect}) => {
@@ -46,6 +46,16 @@ const run = ({ui = uiWith(), root = newHome().root, result = {mac: MAC, level: '
       if (result instanceof Error) throw result
       return result
     }, ...more})
+
+test('the choices of a stopped install go with an uninstall, and stay when nothing is uninstalled', async () => {
+  const forgotten = async (result) => {
+    const macs = []
+    await run({result: {mac: MAC, ...result}, forgetInstall: async (mac) => macs.push(mac)})
+    return macs
+  }
+  for (const result of [{level: 'a'}, {level: 'b', finished: true}]) assert.deepEqual(await forgotten(result), [MAC])
+  for (const result of [{dryRun: true}, {cancelled: true}, {cancelledRequest: true}]) assert.deepEqual(await forgotten(result), [])
+})
 
 test('a login made by the uninstall goes away again, also after a failure', async () => {
   for (const result of [{mac: MAC, level: 'b'}, {cancelled: true}, new Error('stopped')]) {
@@ -235,4 +245,12 @@ test('a stopped uninstall carries the line about the recordings, once the choice
   assert.deepEqual(await Promise.all(['a', 'c', 'b', null].map(stopped)),
     ['Your Fetch and Freetvbox recordings are safe.', 'Your Fetch and Freetvbox recordings are safe.',
       'Your Fetch recordings are safe.', undefined])
+})
+
+test('files that stay after a finished uninstall are told, and only then', async () => {
+  for (const filesStay of [true, false]) {
+    const ui = uiWith()
+    await run({ui, result: {mac: MAC, level: 'a', finished: true, filesStay}})
+    assert.equal(/Some Freetvbox files couldn’t be removed.*Fetch software doesn’t show them/.test(ui.lines.join('\n')), filesStay)
+  }
 })

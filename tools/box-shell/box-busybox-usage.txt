@@ -1,0 +1,1776 @@
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+BusyBox is copyrighted by many authors between 1998-2012.
+Licensed under GPLv2. See source distribution for detailed
+copyright notices.
+
+Usage: busybox [function [arguments]...]
+   or: busybox --list
+   or: function [arguments]...
+
+	BusyBox is a multi-call binary that combines many common Unix
+	utilities into a single executable.  Most people will create a
+	link to busybox for each function they wish to use and BusyBox
+	will act like whatever it was invoked as.
+
+Currently defined functions:
+	adduser, arp, awk, basename, bootchartd, brctl, bunzip2, bzcat, bzip2,
+	cat, chgrp, chmod, chown, chroot, chrt, cmp, cp, cttyhack, cut, date,
+	dd, devmem, df, dirname, dmesg, dnsdomainname, du, echo, egrep, env,
+	expr, false, fdisk, fgrep, find, free, fstrim, ftpget, ftpput, getty,
+	grep, gunzip, gzip, halt, hdparm, head, hexdump, hostname, id,
+	ifconfig, ifplugd, init, insmod, install, iostat, ip, kill, killall,
+	klogd, less, linuxrc, ln, logger, login, ls, lsmod, lsof, lspci, lsusb,
+	md5sum, mdev, mkdir, mkdosfs, mkfs.vfat, mknod, mkswap, mktemp, more,
+	mount, mpstat, mv, nameif, netstat, nice, ntpd, od, pidof, ping,
+	pivot_root, pmap, poweroff, printenv, printf, pstree, pwd, pwdx,
+	readlink, reboot, renice, rm, rmdir, rmmod, route, rpm, sed, seq,
+	setserial, setsid, sha1sum, sha3sum, sleep, smemcap, sort, stat,
+	strings, stty, su, swapoff, swapon, sync, syslogd, tail, tar, taskset,
+	tee, telnet, telnetd, tftp, time, touch, tr, true, tty, udhcpc, umount,
+	uname, uniq, unzip, usleep, vconfig, vi, wc, wget, which, whoami,
+	xargs, yes, zcat, zcip
+
+=== adduser
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: adduser [OPTIONS] USER [GROUP]
+
+Create new user, or add USER to GROUP
+
+	-h DIR		Home directory
+	-g GECOS	GECOS field
+	-s SHELL	Login shell
+	-G GRP		Add user to existing group
+	-S		Create a system user
+	-D		Don't assign a password
+	-H		Don't create home directory
+	-u UID		User id
+
+=== arp
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: arp 
+[-vn]	[-H HWTYPE] [-i IF] -a [HOSTNAME]
+[-v]		    [-i IF] -d HOSTNAME [pub]
+[-v]	[-H HWTYPE] [-i IF] -s HOSTNAME HWADDR [temp]
+[-v]	[-H HWTYPE] [-i IF] -s HOSTNAME HWADDR [netmask MASK] pub
+[-v]	[-H HWTYPE] [-i IF] -Ds HOSTNAME IFACE [netmask MASK] pub
+
+Manipulate ARP cache
+
+	-a		Display (all) hosts
+	-s		Set new ARP entry
+	-d		Delete a specified entry
+	-v		Verbose
+	-n		Don't resolve names
+	-i IF		Network interface
+	-D		Read <hwaddr> from given device
+	-A,-p AF	Protocol family
+	-H HWTYPE	Hardware address type
+
+=== awk
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: awk [OPTIONS] [AWK_PROGRAM] [FILE]...
+
+	-v VAR=VAL	Set variable
+	-F SEP		Use SEP as field separator
+	-f FILE		Read program from FILE
+
+=== basename
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: basename FILE [SUFFIX]
+
+Strip directory path and .SUFFIX from FILE
+
+
+=== bootchartd
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: bootchartd start [PROG ARGS]|stop|init
+
+Create /var/log/bootchart.tgz with boot chart data
+
+start: start background logging; with PROG, run PROG, then kill logging with USR1
+stop: send USR1 to all bootchartd processes
+init: start background logging; stop when getty/xdm is seen (for init scripts)
+Under PID 1: as init, then exec $bootchart_init, /init, /sbin/init
+
+=== brctl
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: brctl COMMAND [BRIDGE [INTERFACE]]
+
+Manage ethernet bridges
+
+Commands:
+	show			Show a list of bridges
+	addbr BRIDGE		Create BRIDGE
+	delbr BRIDGE		Delete BRIDGE
+	addif BRIDGE IFACE	Add IFACE to BRIDGE
+	delif BRIDGE IFACE	Delete IFACE from BRIDGE
+	setageing BRIDGE TIME		Set ageing time
+	setfd BRIDGE TIME		Set bridge forward delay
+	sethello BRIDGE TIME		Set hello time
+	setmaxage BRIDGE TIME		Set max message age
+	setpathcost BRIDGE COST		Set path cost
+	setportprio BRIDGE PRIO		Set port priority
+	setbridgeprio BRIDGE PRIO	Set bridge priority
+	stp BRIDGE [1/yes/on|0/no/off]	STP on/off
+
+=== bunzip2
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: bunzip2 [-cf] [FILE]...
+
+Decompress FILEs (or stdin)
+
+	-c	Write to stdout
+	-f	Force
+
+=== bzcat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: bzcat FILE
+
+Decompress to stdout
+
+=== bzip2
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: bzip2 [OPTIONS] [FILE]...
+
+Compress FILEs (or stdin) with bzip2 algorithm
+
+	-1..9	Compression level
+	-d	Decompress
+	-c	Write to stdout
+	-f	Force
+
+=== cat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: cat [FILE]...
+
+Concatenate FILEs and print them to stdout
+
+=== chgrp
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: chgrp [-RhLHP]... GROUP FILE...
+
+Change the group membership of each FILE to GROUP
+
+	-R	Recurse
+	-h	Affect symlinks instead of symlink targets
+	-L	Traverse all symlinks to directories
+	-H	Traverse symlinks on command line only
+	-P	Don't traverse symlinks (default)
+
+=== chmod
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: chmod [-R] MODE[,MODE]... FILE...
+
+Each MODE is one or more of the letters ugoa, one of the
+symbols +-= and one or more of the letters rwxst
+
+	-R	Recurse
+
+=== chown
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: chown [-RhLHP]... OWNER[<.|:>[GROUP]] FILE...
+
+Change the owner and/or group of each FILE to OWNER and/or GROUP
+
+	-R	Recurse
+	-h	Affect symlinks instead of symlink targets
+	-L	Traverse all symlinks to directories
+	-H	Traverse symlinks on command line only
+	-P	Don't traverse symlinks (default)
+
+=== chroot
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: chroot NEWROOT [PROG ARGS]
+
+Run PROG with root directory set to NEWROOT
+
+=== chrt
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: chrt [-prfom] [PRIO] [PID | PROG ARGS]
+
+Change scheduling priority and class for a process
+
+	-p	Operate on PID
+	-r	Set SCHED_RR class
+	-f	Set SCHED_FIFO class
+	-o	Set SCHED_OTHER class
+	-m	Show min/max priorities
+
+=== cmp
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: cmp [-l] [-s] FILE1 [FILE2]
+
+Compare FILE1 with FILE2 (or stdin)
+
+	-l	Write the byte numbers (decimal) and values (octal)
+		for all differing bytes
+	-s	Quiet
+
+=== cp
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: cp [OPTIONS] SOURCE... DEST
+
+Copy SOURCE(s) to DEST
+
+	-a	Same as -dpR
+	-R,-r	Recurse
+	-d,-P	Preserve symlinks (default if -R)
+	-L	Follow all symlinks
+	-H	Follow symlinks on command line
+	-p	Preserve file attributes if possible
+	-f	Overwrite
+	-i	Prompt before overwrite
+	-l,-s	Create (sym)links
+
+=== cttyhack
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: cttyhack [PROG ARGS]
+
+Give PROG a controlling tty if possible.
+Example for /etc/inittab (for busybox init):
+	::respawn:/bin/cttyhack /bin/sh
+Giving controlling tty to shell running with PID 1:
+	$ exec cttyhack sh
+Starting interactive shell from boot shell script:
+	setsid cttyhack sh
+
+=== cut
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: cut [OPTIONS] [FILE]...
+
+Print selected fields from each input FILE to stdout
+
+	-b LIST	Output only bytes from LIST
+	-c LIST	Output only characters from LIST
+	-d CHAR	Use CHAR instead of tab as the field delimiter
+	-s	Output only the lines containing delimiter
+	-f N	Print only these fields
+	-n	Ignored
+
+=== date
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: date [OPTIONS] [+FMT] [TIME]
+
+Display time (using +FMT), or set time
+
+	[-s,--set] TIME	Set time to TIME
+	-u,--utc	Work in UTC (don't convert to local time)
+	-R,--rfc-2822	Output RFC-2822 compliant date string
+	-I[SPEC]	Output ISO-8601 compliant date string
+			SPEC='date' (default) for date only,
+			'hours', 'minutes', or 'seconds' for date and
+			time to the indicated precision
+	-r,--reference FILE	Display last modification time of FILE
+	-d,--date TIME	Display TIME, not 'now'
+	-D FMT		Use FMT for -d TIME conversion
+
+Recognized TIME formats:
+	hh:mm[:ss]
+	[YYYY.]MM.DD-hh:mm[:ss]
+	YYYY-MM-DD hh:mm[:ss]
+	[[[[[YY]YY]MM]DD]hh]mm[.ss]
+	'date TIME' form accepts MMDDhhmm[[YY]YY][.ss] instead
+
+=== dd
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: dd [if=FILE] [of=FILE] [bs=N] [count=N] [skip=N]
+	[seek=N]
+
+Copy a file with converting and formatting
+
+	if=FILE		Read from FILE instead of stdin
+	of=FILE		Write to FILE instead of stdout
+	bs=N		Read and write N bytes at a time
+	count=N		Copy only N input blocks
+	skip=N		Skip N input blocks
+	seek=N		Skip N output blocks
+
+Numbers may be suffixed by c (x1), w (x2), b (x512), kD (x1000), k (x1024),
+MD (x1000000), M (x1048576), GD (x1000000000) or G (x1073741824)
+
+=== devmem
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: devmem ADDRESS [WIDTH [VALUE]]
+
+Read/write from physical address
+
+	ADDRESS	Address to act upon
+	WIDTH	Width (8/16/...)
+	VALUE	Data to be written
+
+=== df
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: df [-Pkmh] [FILESYSTEM]...
+
+Print filesystem usage statistics
+
+	-P	POSIX output format
+	-k	1024-byte blocks (default)
+	-m	1M-byte blocks
+	-h	Human readable (e.g. 1K 243M 2G)
+
+=== dirname
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: dirname FILENAME
+
+Strip non-directory suffix from FILENAME
+
+=== dmesg
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: dmesg [-c] [-n LEVEL] [-s SIZE]
+
+Print or control the kernel ring buffer
+
+	-c		Clear ring buffer after printing
+	-n LEVEL	Set console logging level
+	-s SIZE		Buffer size
+
+=== dnsdomainname
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+No help available.
+
+=== du
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: du [-aHLdclsxhmk] [FILE]...
+
+Summarize disk space used for each FILE and/or directory
+
+	-a	Show file sizes too
+	-L	Follow all symlinks
+	-H	Follow symlinks on command line
+	-d N	Limit output to directories (and files with -a) of depth < N
+	-c	Show grand total
+	-l	Count sizes many times if hard linked
+	-s	Display only a total for each argument
+	-x	Skip directories on different filesystems
+	-h	Sizes in human readable format (e.g., 1K 243M 2G)
+	-m	Sizes in megabytes
+	-k	Sizes in kilobytes (default)
+
+=== echo (skipped)
+=== egrep
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+No help available.
+
+=== env
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: env [-iu] [-] [name=value]... [PROG ARGS]
+
+Print the current environment or run PROG after setting up
+the specified environment
+
+	-, -i	Start with an empty environment
+	-u	Remove variable from the environment
+
+=== expr
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: expr EXPRESSION
+
+Print the value of EXPRESSION to stdout
+
+EXPRESSION may be:
+	ARG1 | ARG2	ARG1 if it is neither null nor 0, otherwise ARG2
+	ARG1 & ARG2	ARG1 if neither argument is null or 0, otherwise 0
+	ARG1 < ARG2	1 if ARG1 is less than ARG2, else 0. Similarly:
+	ARG1 <= ARG2
+	ARG1 = ARG2
+	ARG1 != ARG2
+	ARG1 >= ARG2
+	ARG1 > ARG2
+	ARG1 + ARG2	Sum of ARG1 and ARG2. Similarly:
+	ARG1 - ARG2
+	ARG1 * ARG2
+	ARG1 / ARG2
+	ARG1 % ARG2
+	STRING : REGEXP		Anchored pattern match of REGEXP in STRING
+	match STRING REGEXP	Same as STRING : REGEXP
+	substr STRING POS LENGTH Substring of STRING, POS counted from 1
+	index STRING CHARS	Index in STRING where any CHARS is found, or 0
+	length STRING		Length of STRING
+	quote TOKEN		Interpret TOKEN as a string, even if
+				it is a keyword like 'match' or an
+				operator like '/'
+	(EXPRESSION)		Value of EXPRESSION
+
+Beware that many operators need to be escaped or quoted for shells.
+Comparisons are arithmetic if both ARGs are numbers, else
+lexicographical. Pattern matches return the string matched between
+\( and \) or null; if \( and \) are not used, they return the number
+of characters matched or 0.
+
+=== false (skipped)
+=== fdisk
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: fdisk [-ul] [-C CYLINDERS] [-H HEADS] [-S SECTORS] [-b SSZ] DISK
+
+Change partition table
+
+	-u		Start and End are in sectors (instead of cylinders)
+	-l		Show partition table for each DISK, then exit
+	-b 2048		(for certain MO disks) use 2048-byte sectors
+	-C CYLINDERS	Set number of cylinders/heads/sectors
+	-H HEADS
+	-S SECTORS
+
+=== fgrep
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+No help available.
+
+=== find
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: find [PATH]... [OPTIONS] [ACTIONS]
+
+Search for files and perform actions on them.
+First failed action stops processing of current file.
+Defaults: PATH is current directory, action is '-print'
+
+	-follow		Follow symlinks
+	-xdev		Don't descend directories on other filesystems
+
+Actions:
+	ACT1 [-a] ACT2	If ACT1 fails, stop, else do ACT2
+	ACT1 -o ACT2	If ACT1 succeeds, stop, else do ACT2
+			Note: -a has higher priority than -o
+	-name PATTERN	Match file name (w/o directory name) to PATTERN
+	-iname PATTERN	Case insensitive -name
+	-type X		File type is X (one of: f,d,l,b,c,...)
+	-perm MASK	At least one mask bit (+MASK), all bits (-MASK),
+			or exactly MASK bits are set in file's mode
+	-mtime DAYS	mtime is greater than (+N), less than (-N),
+			or exactly N days in the past
+	-mmin MINS	mtime is greater than (+N), less than (-N),
+			or exactly N minutes in the past
+If none of the following actions is specified, -print is assumed
+	-print		Print file name
+	-print0		Print file name, NUL terminated
+	-exec CMD ARG ;	Run CMD with all instances of {} replaced by
+			file name. Fails if CMD exits with nonzero
+
+=== free
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: free 
+
+Display the amount of free and used system memory
+
+=== fstrim
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: fstrim [OPTIONS] MOUNTPOINT
+
+	-o,--offset=OFFSET	Offset in bytes to discard from
+	-l,--length=LEN		Bytes to discard
+	-m,--minimum=MIN	Minimum extent length
+	-v,--verbose		Print number of discarded bytes
+
+=== ftpget
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ftpget [OPTIONS] HOST [LOCAL_FILE] REMOTE_FILE
+
+Download a file via FTP
+
+	-c	Continue previous transfer
+	-v	Verbose
+	-u USER	Username
+	-p PASS	Password
+	-P NUM	Port
+
+=== ftpput
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ftpput [OPTIONS] HOST [REMOTE_FILE] LOCAL_FILE
+
+Upload a file to a FTP server
+
+	-v	Verbose
+	-u USER	Username
+	-p PASS	Password
+	-P NUM	Port number
+
+=== getty (skipped)
+=== grep
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: grep [-HhnlLoqvsriwFE] [-m N] [-A/B/C N] PATTERN/-e PATTERN.../-f FILE [FILE]...
+
+Search for PATTERN in FILEs (or stdin)
+
+	-H	Add 'filename:' prefix
+	-h	Do not add 'filename:' prefix
+	-n	Add 'line_no:' prefix
+	-l	Show only names of files that match
+	-L	Show only names of files that don't match
+	-c	Show only count of matching lines
+	-o	Show only the matching part of line
+	-q	Quiet. Return 0 if PATTERN is found, 1 otherwise
+	-v	Select non-matching lines
+	-s	Suppress open and read errors
+	-r	Recurse
+	-i	Ignore case
+	-w	Match whole words only
+	-x	Match whole lines only
+	-F	PATTERN is a literal (not regexp)
+	-E	PATTERN is an extended regexp
+	-m N	Match up to N times per file
+	-A N	Print N lines of trailing context
+	-B N	Print N lines of leading context
+	-C N	Same as '-A N -B N'
+	-e PTRN	Pattern to match
+	-f FILE	Read pattern from file
+
+=== gunzip
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: gunzip [-cft] [FILE]...
+
+Decompress FILEs (or stdin)
+
+	-c	Write to stdout
+	-f	Force
+	-t	Test file integrity
+
+=== gzip
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: gzip [-cfd] [FILE]...
+
+Compress FILEs (or stdin)
+
+	-d	Decompress
+	-c	Write to stdout
+	-f	Force
+
+=== halt (skipped)
+=== hdparm
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: hdparm [OPTIONS] [DEVICE]
+
+	-a	Get/set fs readahead
+	-A	Set drive read-lookahead flag (0/1)
+	-b	Get/set bus state (0 == off, 1 == on, 2 == tristate)
+	-B	Set Advanced Power Management setting (1-255)
+	-c	Get/set IDE 32-bit IO setting
+	-C	Check IDE power mode status
+	-D	Enable/disable drive defect-mgmt
+	-f	Flush buffer cache for device on exit
+	-g	Display drive geometry
+	-h	Display terse usage information
+	-i	Display drive identification
+	-I	Detailed/current information directly from drive
+	-k	Get/set keep_settings_over_reset flag (0/1)
+	-K	Set drive keep_features_over_reset flag (0/1)
+	-L	Set drive doorlock (0/1) (removable harddisks only)
+	-m	Get/set multiple sector count
+	-n	Get/set ignore-write-errors flag (0/1)
+	-p	Set PIO mode on IDE interface chipset (0,1,2,3,4,...)
+	-P	Set drive prefetch count
+	-Q	Get/set DMA tagged-queuing depth (if supported)
+	-r	Get/set readonly flag (DANGEROUS to set)
+	-S	Set standby (spindown) timeout
+	-t	Perform device read timings
+	-T	Perform cache read timings
+	-u	Get/set unmaskirq flag (0/1)
+	-v	Defaults; same as -mcudkrag for IDE drives
+	-V	Display program version and exit immediately
+	-W	Set drive write-caching flag (0/1) (DANGEROUS)
+	-X	Set IDE xfer mode (DANGEROUS)
+	-y	Put IDE drive in standby mode
+	-Y	Put IDE drive to sleep
+	-Z	Disable Seagate auto-powersaving mode
+	-z	Reread partition table
+
+=== head
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: head [OPTIONS] [FILE]...
+
+Print first 10 lines of each FILE (or stdin) to stdout.
+With more than one FILE, precede each with a filename header.
+
+	-n N[kbm]	Print first N lines
+
+N may be suffixed by k (x1024), b (x512), or m (x1024^2).
+
+=== hexdump
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: hexdump [-bcCdefnosvx] [FILE]...
+
+Display FILEs (or stdin) in a user specified format
+
+	-b		One-byte octal display
+	-c		One-byte character display
+	-C		Canonical hex+ASCII, 16 bytes per line
+	-d		Two-byte decimal display
+	-e FORMAT_STRING
+	-f FORMAT_FILE
+	-n LENGTH	Interpret only LENGTH bytes of input
+	-o		Two-byte octal display
+	-s OFFSET	Skip OFFSET bytes
+	-v		Display all input data
+	-x		Two-byte hexadecimal display
+
+=== hostname
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: hostname [OPTIONS] [HOSTNAME | -F FILE]
+
+Get or set hostname or DNS domain name
+
+	-s	Short
+	-i	Addresses for the hostname
+	-d	DNS domain name
+	-f	Fully qualified domain name
+	-F FILE	Use FILE's content as hostname
+
+=== id
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: id [OPTIONS] [USER]
+
+Print information about USER or the current user
+
+	-u	User ID
+	-g	Group ID
+	-G	Supplementary group IDs
+	-n	Print names instead of numbers
+	-r	Print real ID instead of effective ID
+
+=== ifconfig
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ifconfig [-a] interface [address]
+
+Configure a network interface
+
+	[[-]broadcast [ADDRESS]] [[-]pointopoint [ADDRESS]]
+	[netmask ADDRESS] [dstaddr ADDRESS]
+	[hw ether ADDRESS] [metric NN] [mtu NN]
+	[[-]trailers] [[-]arp] [[-]allmulti]
+	[multicast] [[-]promisc] [txqueuelen NN] [[-]dynamic]
+	[mem_start NN] [io_addr NN] [irq NN]
+	[up|down] ...
+
+=== ifplugd
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ifplugd [OPTIONS]
+
+Network interface plug detection daemon
+
+	-n		Don't daemonize
+	-s		Don't log to syslog
+	-i IFACE	Interface
+	-f/-F		Treat link detection error as link down/link up
+			(otherwise exit on error)
+	-a		Don't up interface at each link probe
+	-M		Monitor creation/destruction of interface
+			(otherwise it must exist)
+	-r PROG		Script to run
+	-x ARG		Extra argument for script
+	-I		Don't exit on nonzero exit code from script
+	-p		Don't run "up" script on startup
+	-q		Don't run "down" script on exit
+	-l		Always run script on startup
+	-t SECS		Poll time in seconds
+	-u SECS		Delay before running script after link up
+	-d SECS		Delay after link down
+	-m MODE		API mode (mii, priv, ethtool, wlan, iff, auto)
+	-k		Kill running daemon
+
+=== init (skipped)
+=== insmod
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: insmod FILE [SYMBOL=VALUE]...
+
+Load the specified kernel modules into the kernel
+
+=== install
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: install [-cdDsp] [-o USER] [-g GRP] [-m MODE] [SOURCE]... DEST
+
+Copy files and set attributes
+
+	-c	Just copy (default)
+	-d	Create directories
+	-D	Create leading target directories
+	-s	Strip symbol table
+	-p	Preserve date
+	-o USER	Set ownership
+	-g GRP	Set group ownership
+	-m MODE	Set permissions
+
+=== iostat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: iostat [-c] [-d] [-t] [-z] [-k|-m] [ALL|BLOCKDEV...] [INTERVAL [COUNT]]
+
+Report CPU and I/O statistics
+
+	-c	Show CPU utilization
+	-d	Show device utilization
+	-t	Print current time
+	-z	Omit devices with no activity
+	-k	Use kb/s
+	-m	Use Mb/s
+
+=== ip
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ip [OPTIONS] {address | route | link | } {COMMAND}
+
+ip [OPTIONS] OBJECT {COMMAND}
+where OBJECT := {address | route | link | }
+OPTIONS := { -f[amily] { inet | inet6 | link } | -o[neline] }
+
+=== kill
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: kill [-l] [-SIG] PID...
+
+Send a signal (default: TERM) to given PIDs
+
+	-l	List all signal names and numbers
+
+=== killall
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: killall [-l] [-q] [-SIG] PROCESS_NAME...
+
+Send a signal (default: TERM) to given processes
+
+	-l	List all signal names and numbers
+	-q	Don't complain if no processes were killed
+
+=== klogd (skipped)
+=== less
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: less [-ENh~I?] [FILE]...
+
+View FILE (or stdin) one screenful at a time
+
+	-E	Quit once the end of a file is reached
+	-N	Prefix line number to each line
+	-I	Ignore case in all searches
+	-~	Suppress ~s displayed past EOF
+
+=== linuxrc (skipped)
+=== ln
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ln [OPTIONS] TARGET... LINK|DIR
+
+Create a link LINK or DIR/TARGET to the specified TARGET(s)
+
+	-s	Make symlinks instead of hardlinks
+	-f	Remove existing destinations
+	-n	Don't dereference symlinks - treat like normal file
+	-b	Make a backup of the target (if exists) before link operation
+	-S suf	Use suffix instead of ~ when making backup files
+	-T	2nd arg must be a DIR
+	-v	Verbose
+
+=== logger
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: logger [OPTIONS] [MESSAGE]
+
+Write MESSAGE (or stdin) to syslog
+
+	-s	Log to stderr as well as the system log
+	-t TAG	Log using the specified tag (defaults to user name)
+	-p PRIO	Priority (numeric or facility.level pair)
+
+=== login (skipped)
+=== ls
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ls [-1AaCxdLHRFplinsehrSXvctu] [-w WIDTH] [FILE]...
+
+List directory contents
+
+	-1	One column output
+	-a	Include entries which start with .
+	-A	Like -a, but exclude . and ..
+	-C	List by columns
+	-x	List by lines
+	-d	List directory entries instead of contents
+	-L	Follow symlinks
+	-H	Follow symlinks on command line
+	-R	Recurse
+	-p	Append / to dir entries
+	-F	Append indicator (one of */=@|) to entries
+	-l	Long listing format
+	-i	List inode numbers
+	-n	List numeric UIDs and GIDs instead of names
+	-s	List allocated blocks
+	-e	List full date and time
+	-h	List sizes in human readable format (1K 243M 2G)
+	-r	Sort in reverse order
+	-S	Sort by size
+	-X	Sort by extension
+	-v	Sort by version
+	-c	With -l: sort by ctime
+	-t	With -l: sort by mtime
+	-u	With -l: sort by atime
+	-w N	Assume the terminal is N columns wide
+	--color[={always,never,auto}]	Control coloring
+
+=== lsmod
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: lsmod 
+
+List the currently loaded kernel modules
+
+=== lsof
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: lsof 
+
+Show all open files
+
+=== lspci
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: lspci [-mk]
+
+List all PCI devices
+
+	-m	Parsable output
+	-k	Show driver
+
+=== lsusb
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+No help available.
+
+=== md5sum
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: md5sum [FILE]...
+
+Print MD5 checksums
+
+=== mdev
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mdev [-s]
+
+mdev -s is to be run during boot to scan /sys and populate /dev.
+
+Bare mdev is a kernel hotplug helper. To activate it:
+	echo /sbin/mdev >/proc/sys/kernel/hotplug
+
+It uses /etc/mdev.conf with lines
+	[-][ENV=regex;]...DEVNAME UID:GID PERM [>|=PATH]|[!] [@|$|*PROG]
+where DEVNAME is device name regex, @major,minor[-minor2], or
+environment variable regex. A common use of the latter is
+to load modules for hotplugged devices:
+	$MODALIAS=.* 0:0 660 @modprobe "$MODALIAS"
+
+If /dev/mdev.seq file exists, mdev will wait for its value
+to match $SEQNUM variable. This prevents plug/unplug races.
+To activate this feature, create empty /dev/mdev.seq at boot.
+
+If /dev/mdev.log file exists, debug log will be appended to it.
+
+=== mkdir
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mkdir [OPTIONS] DIRECTORY...
+
+Create DIRECTORY
+
+	-m MODE	Mode
+	-p	No error if exists; make parent directories as needed
+
+=== mkdosfs
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mkdosfs [-v] [-n LABEL] BLOCKDEV [KBYTES]
+
+Make a FAT32 filesystem
+
+	-v	Verbose
+	-n LBL	Volume label
+
+=== mkfs.vfat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mkfs.vfat [-v] [-n LABEL] BLOCKDEV [KBYTES]
+
+Make a FAT32 filesystem
+
+	-v	Verbose
+	-n LBL	Volume label
+
+=== mknod
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mknod [-m MODE] NAME TYPE MAJOR MINOR
+
+Create a special file (block, character, or pipe)
+
+	-m MODE	Creation mode (default a=rw)
+TYPE:
+	b	Block device
+	c or u	Character device
+	p	Named pipe (MAJOR and MINOR are ignored)
+
+=== mkswap
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mkswap [-L LBL] BLOCKDEV [KBYTES]
+
+Prepare BLOCKDEV to be used as swap partition
+
+	-L LBL	Label
+
+=== mktemp
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mktemp [-dt] [-p DIR] [TEMPLATE]
+
+Create a temporary file with name based on TEMPLATE and print its name.
+TEMPLATE must end with XXXXXX (e.g. [/dir/]nameXXXXXX).
+Without TEMPLATE, -t tmp.XXXXXX is assumed.
+
+	-d	Make directory, not file
+	-q	Fail silently on errors
+	-t	Prepend base directory name to TEMPLATE
+	-p DIR	Use DIR as a base directory (implies -t)
+	-u	Do not create anything; print a name
+
+Base directory is: -p DIR, else $TMPDIR, else /tmp
+
+=== more
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: more [FILE]...
+
+View FILE (or stdin) one screenful at a time
+
+=== mount
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mount [OPTIONS] [-o OPTS] DEVICE NODE
+
+Mount a filesystem. Filesystem autodetection requires /proc.
+
+	-a		Mount all filesystems in fstab
+	-v		Verbose
+	-r		Read-only mount
+	-w		Read-write mount (default)
+	-t FSTYPE[,...]	Filesystem type(s)
+	-O OPT		Mount only filesystems with option OPT (-a only)
+-o OPT:
+	loop		Ignored (loop devices are autodetected)
+	[a]sync		Writes are [a]synchronous
+	[no]atime	Disable/enable updates to inode access times
+	[no]diratime	Disable/enable atime updates to directories
+	[no]relatime	Disable/enable atime updates relative to modification time
+	[no]dev		(Dis)allow use of special device files
+	[no]exec	(Dis)allow use of executable files
+	[no]suid	(Dis)allow set-user-id-root programs
+	[r]shared	Convert [recursively] to a shared subtree
+	[r]slave	Convert [recursively] to a slave subtree
+	[r]private	Convert [recursively] to a private subtree
+	[un]bindable	Make mount point [un]able to be bind mounted
+	[r]bind		Bind a file or directory [recursively] to another location
+	move		Relocate an existing mount point
+	remount		Remount a mounted filesystem, changing flags
+	ro/rw		Same as -r/-w
+
+There are filesystem-specific -o flags.
+
+=== mpstat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mpstat [-A] [-I SUM|CPU|ALL|SCPU] [-u] [-P num|ALL] [INTERVAL [COUNT]]
+
+Per-processor statistics
+
+	-A			Same as -I ALL -u -P ALL
+	-I SUM|CPU|ALL|SCPU	Report interrupt statistics
+	-P num|ALL		Processor to monitor
+	-u			Report CPU utilization
+
+=== mv
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: mv [-fin] SOURCE DEST
+or: mv [-fin] SOURCE... DIRECTORY
+
+Rename SOURCE to DEST, or move SOURCE(s) to DIRECTORY
+
+	-f	Don't prompt before overwriting
+	-i	Interactive, prompt before overwrite
+	-n	Don't overwrite an existing file
+
+=== nameif
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: nameif [-s] [-c FILE] [IFNAME HWADDR]...
+
+Rename network interface while it in the down state.
+The device with address HWADDR is renamed to IFACE.
+
+	-c FILE	Configuration file (default: /etc/mactab)
+	-s	Log to syslog
+
+=== netstat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: netstat [-ral] [-tuwx] [-enWp]
+
+Display networking information
+
+	-r	Routing table
+	-a	All sockets
+	-l	Listening sockets
+		Else: connected sockets
+	-t	TCP sockets
+	-u	UDP sockets
+	-w	Raw sockets
+	-x	Unix sockets
+		Else: all socket types
+	-e	Other/more information
+	-n	Don't resolve names
+	-W	Wide display
+	-p	Show PID/program name for sockets
+
+=== nice
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: nice [-n ADJUST] [PROG ARGS]
+
+Change scheduling priority, run PROG
+
+	-n ADJUST	Adjust priority by ADJUST
+
+=== ntpd
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ntpd [-dnqNw] [-S PROG] [-p PEER]...
+
+NTP client/server
+
+	-d	Verbose
+	-n	Do not daemonize
+	-q	Quit after clock is set
+	-N	Run at high priority
+	-w	Do not set time (only query peers), implies -n
+	-S PROG	Run PROG after stepping time, stratum change, and every 11 mins
+	-p PEER	Obtain time from PEER (may be repeated)
+
+=== od
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: od [-aBbcDdeFfHhIiLlOovXx] [FILE]
+
+Print FILE (or stdin) unambiguously, as octal bytes by default
+
+=== pidof
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: pidof [NAME]...
+
+List PIDs of all processes with names that match NAMEs
+
+=== ping
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: ping [OPTIONS] HOST
+
+Send ICMP ECHO_REQUEST packets to network hosts
+
+	-4,-6		Force IP or IPv6 name resolution
+	-c CNT		Send only CNT pings
+	-s SIZE		Send SIZE data bytes in packets (default:56)
+	-t TTL		Set TTL
+	-I IFACE/IP	Use interface or IP address as source
+	-W SEC		Seconds to wait for the first response (default:10)
+			(after all -c CNT packets are sent)
+	-w SEC		Seconds until ping exits (default:infinite)
+			(can exit earlier with -c CNT)
+	-q		Quiet, only displays output at start
+			and when finished
+
+=== pivot_root
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: pivot_root NEW_ROOT PUT_OLD
+
+Move the current root file system to PUT_OLD and make NEW_ROOT
+the new root file system
+
+=== pmap
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: pmap [-xq] PID
+
+Display detailed process memory usage
+
+	-x	Show details
+	-q	Quiet
+
+=== poweroff (skipped)
+=== printenv
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: printenv [VARIABLE]...
+
+Print environment VARIABLEs.
+If no VARIABLE specified, print all.
+
+=== printf (skipped)
+=== pstree
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: pstree [-p] [PID|USER]
+
+Display process tree, optionally start from USER or PID
+
+	-p	Show pids
+
+=== pwd
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: pwd 
+
+Print the full filename of the current working directory
+
+=== pwdx
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: pwdx PID...
+
+Show current directory for PIDs
+
+
+=== readlink
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: readlink FILE
+
+Display the value of a symlink
+
+=== reboot (skipped)
+=== renice
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: renice {{-n INCREMENT} | PRIORITY} [[-p | -g | -u] ID...]
+
+Change scheduling priority for a running process
+
+	-n	Adjust current nice value (smaller is faster)
+	-p	Process id(s) (default)
+	-g	Process group id(s)
+	-u	Process user name(s) and/or id(s)
+
+=== rm
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: rm [-irf] FILE...
+
+Remove (unlink) FILEs
+
+	-i	Always prompt before removing
+	-f	Never prompt
+	-R,-r	Recurse
+
+=== rmdir
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: rmdir [OPTIONS] DIRECTORY...
+
+Remove DIRECTORY if it is empty
+
+	-p	Include parents
+
+=== rmmod
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: rmmod [-wfa] [MODULE]...
+
+Unload kernel modules
+
+	-w	Wait until the module is no longer used
+	-f	Force unload
+	-a	Remove all unused modules (recursively)
+
+=== route
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: route [{add|del|delete}]
+
+Edit kernel routing tables
+
+	-n	Don't resolve names
+	-e	Display other/more information
+	-A inet	Select address family
+
+=== rpm
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: rpm -i PACKAGE.rpm; rpm -qp[ildc] PACKAGE.rpm
+
+Manipulate RPM packages
+
+Commands:
+	-i	Install package
+	-qp	Query package
+	-i	Show information
+	-l	List contents
+	-d	List documents
+	-c	List config files
+
+=== sed
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: sed [-inr] [-f FILE]... [-e CMD]... [FILE]...
+or: sed [-inr] CMD [FILE]...
+
+	-e CMD	Add CMD to sed commands to be executed
+	-f FILE	Add FILE contents to sed commands to be executed
+	-i[SFX]	Edit files in-place (otherwise sends to stdout)
+		Optionally back files up, appending SFX
+	-n	Suppress automatic printing of pattern space
+	-r	Use extended regex syntax
+
+If no -e or -f, the first non-option argument is the sed command string.
+Remaining arguments are input files (stdin if none).
+
+=== seq
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: seq [-w] [-s SEP] [FIRST [INC]] LAST
+
+Print numbers from FIRST to LAST, in steps of INC.
+FIRST, INC default to 1.
+
+	-w	Pad to last with leading zeros
+	-s SEP	String separator
+
+=== setserial
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: setserial [-gabGvzV] DEVICE [PARAMETER [ARG]]...
+
+Request or set Linux serial port information
+
+	-g	Interpret parameters as list of devices for reporting
+	-a	Print all available information
+	-b	Print summary information
+	-G	Print in form which can be fed back
+		to setserial as command line parameters
+	-z	Zero out serial flags before setting
+	-v	Verbose
+
+Parameters: (* = takes an argument, ^ = can be turned off by preceding ^)
+	*port, *irq, *divisor, *uart, *baund_base, *close_delay, *closing_wait,
+	^fourport, ^auto_irq, ^skip_test, ^sak, ^session_lockout, ^pgrp_lockout,
+	^callout_nohup, ^split_termios, ^hup_notify, ^low_latency, autoconfig,
+	spd_normal, spd_hi, spd_vhi, spd_shi, spd_warp, spd_cust
+
+UART types:
+	unknown, 8250, 16450, 16550, 16550A, Cirrus, 16650, 16650V2, 16750,
+	16950, 16954, 16654, 16850, RSA, NS16550A, XSCALE, RM9000, OCTEON, AR7,
+	U6_16550A
+
+=== setsid
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: setsid PROG ARGS
+
+Run PROG in a new session. PROG will have no controlling terminal
+and will not be affected by keyboard signals (Ctrl-C etc).
+See setsid(2) for details.
+
+=== sha1sum
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: sha1sum [FILE]...
+
+Print SHA1 checksums
+
+=== sha3sum
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: sha3sum [FILE]...
+
+Print SHA3-512 checksums
+
+=== sleep
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: sleep N
+
+Pause for N seconds
+
+=== smemcap
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: smemcap >SMEMDATA.TAR
+
+Collect memory usage data in /proc and write it to stdout
+
+=== sort
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: sort [-nru] [FILE]...
+
+Sort lines of text
+
+	-n	Sort numbers
+	-r	Reverse sort order
+	-u	Suppress duplicate lines
+
+=== stat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: stat [OPTIONS] FILE...
+
+Display file (default) or filesystem status
+
+	-c fmt	Use the specified format
+	-f	Display filesystem status
+	-L	Follow links
+	-t	Display info in terse form
+
+Valid format sequences for files:
+ %a	Access rights in octal
+ %A	Access rights in human readable form
+ %b	Number of blocks allocated (see %B)
+ %B	The size in bytes of each block reported by %b
+ %d	Device number in decimal
+ %D	Device number in hex
+ %f	Raw mode in hex
+ %F	File type
+ %g	Group ID of owner
+ %G	Group name of owner
+ %h	Number of hard links
+ %i	Inode number
+ %n	File name
+ %N	File name, with -> TARGET if symlink
+ %o	I/O block size
+ %s	Total size, in bytes
+ %t	Major device type in hex
+ %T	Minor device type in hex
+ %u	User ID of owner
+ %U	User name of owner
+ %x	Time of last access
+ %X	Time of last access as seconds since Epoch
+ %y	Time of last modification
+ %Y	Time of last modification as seconds since Epoch
+ %z	Time of last change
+ %Z	Time of last change as seconds since Epoch
+
+Valid format sequences for file systems:
+ %a	Free blocks available to non-superuser
+ %b	Total data blocks in file system
+ %c	Total file nodes in file system
+ %d	Free file nodes in file system
+ %f	Free blocks in file system
+ %i	File System ID in hex
+ %l	Maximum length of filenames
+ %n	File name
+ %s	Block size (for faster transfer)
+ %S	Fundamental block size (for block counts)
+ %t	Type in hex
+ %T	Type in human readable form
+
+=== strings
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: strings [-afo] [-n LEN] [FILE]...
+
+Display printable strings in a binary file
+
+	-a	Scan whole file (default)
+	-f	Precede strings with filenames
+	-n LEN	At least LEN characters form a string (default 4)
+	-o	Precede strings with decimal offsets
+
+=== stty
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: stty [-a|g] [-F DEVICE] [SETTING]...
+
+Without arguments, prints baud rate, line discipline,
+and deviations from stty sane
+
+	-F DEVICE	Open device instead of stdin
+	-a		Print all current settings in human-readable form
+	-g		Print in stty-readable form
+	[SETTING]	See manpage
+
+=== su
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: su [OPTIONS] [-] [USER]
+
+Run shell under USER (by default, root)
+
+	-,-l	Clear environment, run shell as login shell
+	-p,-m	Do not set new $HOME, $SHELL, $USER, $LOGNAME
+	-c CMD	Command to pass to 'sh -c'
+	-s SH	Shell to use instead of user's default
+
+=== swapoff
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: swapoff [-a] [DEVICE]
+
+Stop swapping on DEVICE
+
+	-a	Stop swapping on all swap devices
+
+=== swapon
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: swapon [-a] [DEVICE]
+
+Start swapping on DEVICE
+
+	-a	Start swapping on all swap devices
+
+=== sync
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: sync 
+
+Write all buffered blocks to disk
+
+=== syslogd (skipped)
+=== tail
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: tail [OPTIONS] [FILE]...
+
+Print last 10 lines of each FILE (or stdin) to stdout.
+With more than one FILE, precede each with a filename header.
+
+	-f		Print data as file grows
+	-s SECONDS	Wait SECONDS between reads with -f
+	-n N[kbm]	Print last N lines
+	-c N[kbm]	Print last N bytes
+	-q		Never print headers
+	-v		Always print headers
+
+N may be suffixed by k (x1024), b (x512), or m (x1024^2).
+If N starts with a '+', output begins with the Nth item from the start
+of each file, not from the end.
+
+=== tar
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: tar -[cxtzjhvO] [-f TARFILE] [-C DIR] [FILE]...
+
+Create, extract, or list files from a tar file
+
+Operation:
+	c	Create
+	x	Extract
+	t	List
+	f	Name of TARFILE ('-' for stdin/out)
+	C	Change to DIR before operation
+	v	Verbose
+	z	(De)compress using gzip
+	j	(De)compress using bzip2
+	O	Extract to stdout
+	h	Follow symlinks
+
+=== taskset
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: taskset [-p] [MASK] [PID | PROG ARGS]
+
+Set or get CPU affinity
+
+	-p	Operate on an existing PID
+
+=== tee
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: tee [-ai] [FILE]...
+
+Copy stdin to each FILE, and also to stdout
+
+	-a	Append to the given FILEs, don't overwrite
+	-i	Ignore interrupt signals (SIGINT)
+
+=== telnet
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: telnet [-a] [-l USER] HOST [PORT]
+
+Connect to telnet server
+
+	-a	Automatic login with $USER variable
+	-l USER	Automatic login as USER
+
+=== telnetd (skipped)
+=== tftp
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: tftp [OPTIONS] HOST [PORT]
+
+Transfer a file from/to tftp server
+
+	-l FILE	Local FILE
+	-r FILE	Remote FILE
+	-g	Get file
+	-p	Put file
+	-b SIZE	Transfer blocks of SIZE octets
+
+=== time
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: time [-v] PROG ARGS
+
+Run PROG, display resource usage when it exits
+
+	-v	Verbose
+
+=== touch
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: touch [-c] [-d DATE] [-t DATE] [-r FILE] FILE...
+
+Update the last-modified date on the given FILE[s]
+
+	-c	Don't create files
+	-d DT	Date/time to use
+	-t DT	Date/time to use
+	-r FILE	Use FILE's date/time
+
+=== tr
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: tr [-cds] STRING1 [STRING2]
+
+Translate, squeeze, or delete characters from stdin, writing to stdout
+
+	-c	Take complement of STRING1
+	-d	Delete input characters coded STRING1
+	-s	Squeeze multiple output characters of STRING2 into one character
+
+=== true (skipped)
+=== tty
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: tty 
+
+Print file name of stdin's terminal
+
+	-s	Print nothing, only return exit status
+
+=== udhcpc (skipped)
+=== umount
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: umount [OPTIONS] FILESYSTEM|DIRECTORY
+
+Unmount file systems
+
+	-a	Unmount all file systems
+	-r	Try to remount devices as read-only if mount is busy
+	-l	Lazy umount (detach filesystem)
+	-f	Force umount (i.e., unreachable NFS server)
+	-D	Don't free loop device even if it has been used
+
+=== uname
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: uname [-amnrspv]
+
+Print system information
+
+	-a	Print all
+	-m	The machine (hardware) type
+	-n	Hostname
+	-r	OS release
+	-s	OS name (default)
+	-p	Processor type
+	-v	OS version
+
+=== uniq
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: uniq [-cdu][-f,s,w N] [INPUT [OUTPUT]]
+
+Discard duplicate lines
+
+	-c	Prefix lines by the number of occurrences
+	-d	Only print duplicate lines
+	-u	Only print unique lines
+	-f N	Skip first N fields
+	-s N	Skip first N chars (after any skipped fields)
+	-w N	Compare N characters in line
+
+=== unzip
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: unzip [-lnopq] FILE[.zip] [FILE]... [-x FILE...] [-d DIR]
+
+Extract FILEs from ZIP archive
+
+	-l	List contents (with -q for short form)
+	-n	Never overwrite files (default: ask)
+	-o	Overwrite
+	-p	Print to stdout
+	-q	Quiet
+	-x FILE	Exclude FILEs
+	-d DIR	Extract into DIR
+
+=== usleep
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: usleep N
+
+Pause for N microseconds
+
+=== vconfig
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: vconfig COMMAND [OPTIONS]
+
+Create and remove virtual ethernet devices
+
+	add		IFACE VLAN_ID
+	rem		VLAN_NAME
+	set_flag	IFACE 0|1 VLAN_QOS
+	set_egress_map	VLAN_NAME SKB_PRIO VLAN_QOS
+	set_ingress_map	VLAN_NAME SKB_PRIO VLAN_QOS
+	set_name_type	NAME_TYPE
+
+=== vi
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: vi [OPTIONS] [FILE]...
+
+Edit FILE
+
+	-c CMD	Initial command to run ($EXINIT also available)
+	-R	Read-only
+	-H	List available features
+
+=== wc
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: wc [-clwL] [FILE]...
+
+Count lines, words, and bytes for each FILE (or stdin)
+
+	-c	Count bytes
+	-l	Count newlines
+	-w	Count words
+	-L	Print longest line length
+
+=== wget
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: wget [-csq] [-O FILE] [-Y on/off] [-P DIR] [-U AGENT] [-T SEC] URL...
+
+Retrieve files via HTTP or FTP
+
+	-s	Spider mode - only check file existence
+	-c	Continue retrieval of aborted transfer
+	-q	Quiet
+	-P DIR	Save to DIR (default .)
+	-T SEC	Network read timeout is SEC seconds
+	-O FILE	Save to FILE ('-' for stdout)
+	-U STR	Use STR for User-Agent header
+	-Y	Use proxy ('on' or 'off')
+
+=== which
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: which [COMMAND]...
+
+Locate a COMMAND
+
+=== whoami
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: whoami 
+
+Print the user name associated with the current effective user id
+
+=== xargs
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: xargs [OPTIONS] [PROG ARGS]
+
+Run PROG on every item given by stdin
+
+	-r	Don't run command if input is empty
+	-0	Input is separated by NUL characters
+	-t	Print the command on stderr before execution
+	-e[STR]	STR stops input processing
+	-n N	Pass no more than N args to PROG
+	-s N	Pass command line of no more than N bytes
+	-x	Exit if size is exceeded
+
+=== yes (skipped)
+=== zcat
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: zcat FILE
+
+Decompress to stdout
+
+=== zcip
+BusyBox v1.21.1 (2014-12-30 12:01:35 CST) multi-call binary.
+
+Usage: zcip [OPTIONS] IFACE SCRIPT
+
+Manage a ZeroConf IPv4 link-local address
+
+	-f		Run in foreground
+	-q		Quit after obtaining address
+	-r 169.254.x.x	Request this address first
+	-v		Verbose
+
+With no -q, runs continuously monitoring for ARP conflicts,
+exits only on I/O errors (link down etc)

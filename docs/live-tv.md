@@ -15,6 +15,8 @@ Press Info to see what's on, and again to read what it's about and what's coming
 
 Press Play/Pause to pause the TV, and again to carry on from the same spot. You can rewind too, and fast-forward until you've caught up with live TV. For a short jump, Left goes back 10 seconds and Right goes forward 30.
 
+To jump straight to live, press a button that's [set to open Live TV](/remotes#remote-buttons).
+
 ![Live TV paused, with the time behind live on the banner.](/screens/live-paused.png)
 
 You can go back up to 2 hours on the channel you're watching, but only as far as the moment you switched to it. If you change channel, it starts again from there. For 1 or 4 hours instead, go to Settings › Recordings › Playback › Pause and rewind live TV. When the hard drive is nearly full you get less, and then you can't pause at all until you [free up some space](/recordings#disk-space).
@@ -49,7 +51,7 @@ You can keep an eye on the surfing in the corner while you watch something else.
 
 ![A surfer in the small picture at the top right, over a dog on the full screen. The keys for the small picture are below it, and the banner shows its channel.](/screens/pip-hints.png)
 
-The buttons for it show under the small picture. OK moves the sound and the remote from one picture to the other, and Green ● swaps their sizes. You'll need to close the small picture with Exit before you can pause.
+The big picture can go black for a second or two when the small one opens or closes. The buttons for the small picture show under it. OK moves the sound and the remote from one picture to the other, and Green ● swaps their sizes. You'll need to close the small picture with Exit before you can pause.
 
 The picture with the sound has a teal border and a sound icon. If you'd rather not have the teal border, turn off [Show picture in picture focus border](/settings#picture-settings) in Settings › Picture and sound › Picture.
 

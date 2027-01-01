@@ -7,6 +7,7 @@ import {wantedSettings} from './fetch-settings.js'
 import {parentalStatusCommand, FETCH_RATING_LIMITS} from './fetch-parental.js'
 import {INSTALL_IMPORT_MARKER} from './fetch-import.js'
 import {countWords, hasFetchSettings} from './source-choice.js'
+import {DATA_DIR, LEGACY_DATA_DIR} from './box.js'
 import {friendlyTime} from './friendly-time.js'
 
 export const readInstallSources = async ({host, mac, connect = connectToBox}) => {
@@ -24,10 +25,12 @@ export const installSourcesOn = async ({shell, mac}) => {
   const fetch = await fetchSourceOn({shell}).catch(() => failed)
   return {
     lastInstall: lastInstall?.isUnread ? null : lastInstall,
-    fetch: fetch?.isUnread ? null : fetch,
+    fetch: fetch?.isUnread ? null : fetch?.source ?? null,
+    ...(fetch?.isFetchUnread && {isFetchUnread: true}),
     file: null,
     isUnread: Boolean(lastInstall?.isUnread || fetch?.isUnread),
     ...(await isFirstBringInDone({shell}) && {isSettled: true}),
+    hasChannels: await hasChannelsOn({shell}),
   }
 }
 
@@ -86,7 +89,8 @@ const SHARED_FILES = `tab=$(printf '\\t'); shared_files() { while IFS="$tab" rea
 
 export const keptCountCommand = () => `${HOLDS_LISTS}${SHARED_FILES}for set in ${KEPT_DIR}/*; do [ -d "$set" ] || continue; ` +
   'if [ -f "$set/moves" ]; then count=$(grep -c ".ts$(printf \'\\t\')" "$set/moves"); ' +
-  'else count=$(find "$set/recordings" -type f -name "*.ts" 2>/dev/null | wc -l); fi; ' +
+  'else count=$({ find "$set/recordings" -type f -name "*.ts"; find "$set/fetch-relink-hold" -type f | ' +
+  'grep -v -e "[.]json$" -e "[.]edl$"; } 2>/dev/null | wc -l); fi; ' +
   `text="$set/${KEPT_FILE}"; ` +
   'left=$(sed -n "s/^left //p; s/^rest 1/rest/p" "$text" 2>/dev/null | tr "\\n" " "); ' +
   '[ -z "$left" ] || grep -q "^file " "$text" || left="$left empty"; ' +
@@ -119,6 +123,17 @@ export const parseKeptCounts = (text) => {
     .sort((a, b) => b.id.localeCompare(a.id))
 }
 
+const hasChannelsOn = async ({shell}) => {
+  const {output} = await shell.run(channelsSeenCommand()).catch(() => ({output: ''}))
+  return {HAS_CHANNELS: true, NO_CHANNELS: false}[output.trim()] ?? null
+}
+
+export const channelsSeenCommand = () => `if [ -n "$(ls -d ${CHANNEL_FOLDERS.join(' ')} 2>/dev/null)" ]; ` +
+  'then echo HAS_CHANNELS; else echo NO_CHANNELS; fi'
+
+const CHANNEL_FOLDERS = [DATA_DIR, LEGACY_DATA_DIR]
+  .map((folder) => `${folder}/alpine/var/lib/tvheadend/channel/config/*`)
+
 const isFirstBringInDone = async ({shell}) => {
   const {output} = await shell.run(`if [ -e ${INSTALL_IMPORT_MARKER} ] || [ -s ${RESTORED_FILE} ]; ` +
     'then echo SETTLED; fi').catch(() => ({output: ''}))
@@ -132,11 +147,12 @@ const fetchSourceOn = async ({shell}) => {
     return null
   }
   const sources = await readFetchSources({shell})
-  if (sources.source === 'none') return null
+  if (sources.source === 'none') return {source: null, isFetchUnread: sources.isUnread}
   const library = await readFetchLibrary({shell, sources})
+  const isFetchUnread = sources.isUnread || library.isCut
   const fetchPin = (await shell.run(parentalStatusCommand())).output.includes('FETCH_PIN_FOUND')
-  return fetchSourceOf({sources, recordings: importPlan({recordings: library.recordings}).length,
-    fetchPin})
+  return {isFetchUnread, source: fetchSourceOf({sources, fetchPin,
+    recordings: importPlan({recordings: library.recordings}).length})}
 }
 
 export const fetchSourceOf = ({sources, recordings, fetchPin}) => {
@@ -156,7 +172,7 @@ export const laterSources = ({sets, plan}) => {
   return {file: null, isInstalled: true, isLater: true, isUnread: false,
     lastInstall: waiting.length
       ? keptSource(waiting.map((set) => ({...set, isOnComputer: !set.onBox}))) : null,
-    fetch: laterFetch(plan)}
+    fetch: laterFetch(plan), ...(plan.isUnread && {isFetchUnread: true})}
 }
 
 const laterFetch = (plan) => {

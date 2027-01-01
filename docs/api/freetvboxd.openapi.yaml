@@ -405,7 +405,7 @@ paths:
         | Digits 1 to 9 | `0x0231`, `0x0332`, `0x0433`, `0x0534`, `0x0635`, `0x0736`, `0x0837`, `0x0938`, `0x0a39` |
         | Digit 0 | `0x0b30` |
 
-        Volume up, Volume down, and Mute go to the TV by infrared and send no code to the box. Use the names `volup`, `voldown`, and `mute` to change the box's own volume.
+        Volume up, Volume down, and Mute go to the TV by infrared and send no code to the box. The names `volup`, `voldown`, and `mute` send the key to the TV over HDMI-CEC. Add `/answer` to the path (`/key/mute/answer`) to wait until the TV refuses the key, at most about one second after it went out. `/key/answer` presses nothing and returns at once with what is known of the newest volume key: `{"answer": "sent"}`, `waiting`, `refused` or `unavailable`. It is `refused` for two seconds after the TV refused any volume key, also while newer keys wait. `sent` means that the TV did not refuse the key.
       parameters:
         - name: key
           in: path
@@ -439,7 +439,7 @@ paths:
             power: {summary: Power, value: '0x5d'}
             digit1: {summary: Digit 1, value: '0x0231'}
             digit0: {summary: Digit 0, value: '0x0b30'}
-            volumeUp: {summary: Box volume up, value: volup}
+            volumeUp: {summary: TV volume up, value: volup}
       responses:
         '200':
           description: Key queued.
@@ -458,6 +458,11 @@ paths:
           content:
             text/plain:
               schema: {type: string, const: "No TV screen on this box\n"}
+        '503':
+          description: 'For `volup`, `voldown` and `mute`. `The TV refused the key` (with `/answer` only), or `TV volume unavailable` when HDMI-CEC is off or the TV did not get the key.'
+          content:
+            text/plain:
+              schema: {type: string}
   /key/{key}/{press}:
     get:
       tags: [Remote]
@@ -1319,7 +1324,7 @@ paths:
       description: |
         Changes one or more settings. The body holds any of the writable names in `GET` (every name not in `read_only`). The box checks every value against the choices the TV offers and changes nothing when one is wrong. It then makes each change on the TV screen thread, the same way as the Settings screen, so the TV shows the new value at once. The reply is the full settings object.
 
-        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `picture_rate`, `wifi`, `ip_address`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
+        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `resolution_now`, `picture_rate`, `wifi`, `ip_address`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
 
         Box-only route. The body is at most 8192 bytes. The web app relays it at `PATCH /api/v1/settings`.
       requestBody:
@@ -2274,7 +2279,7 @@ paths:
       tags: [Control]
       operationId: startChannelScan
       summary: Scan for channels
-      description: Starts a channel scan in the background. The scan checks each frequency of the region's plan that has no TVHeadend mux yet, adds the ones with a signal, rescans every frequency, and adds channels for new services only. It skips a new frequency with a weak signal and lists it in `weak`. A new service with the name of an existing channel joins that channel, so favourites and channel order stay. Channels that went off air stay in the list. The scan stops with `refusal` `recording_now` or `recording_soon` when a recording is in progress or due before the slowest scan could finish (about 45 minutes for 27 new frequencies). Box-only route.
+      description: Starts a channel scan in the background. The scan checks each frequency of the region's plan that has no TVHeadend mux yet, adds the ones with a signal, rescans every frequency, and adds channels for new services only. It skips a new frequency with a weak signal and lists it in `weak`. Each new service gets its own channel. When two channels have the same number, one keeps it and the other gets the first free number from 350 to 799. Channels that an older version joined by name are separated. Channels that went off air stay in the list, and a channel that a person deleted in TVHeadend stays away. The scan stops with `refusal` `recording_now` or `recording_soon` when a recording is in progress or due before the slowest scan could finish (about 60 minutes for 27 new frequencies). Box-only route.
       responses:
         '200':
           description: The scan has started; poll `GET /channels/scan` for progress.
@@ -2300,6 +2305,43 @@ paths:
           $ref: '#/components/responses/BoxOnly'
         '409':
           description: No scan runs, or the scan is in its last stage, or the box has no TV screen.
+  /channels/tidy:
+    post:
+      tags: [Control]
+      operationId: tidyChannels
+      summary: Add the channels of the scanned frequencies
+      description: Adds a channel for each service that TVHeadend has scanned, and gives each channel its own number. The installer calls it after its channel search. It tunes to nothing, so the caller sends the signal of each frequency. The answer comes when the work is done, up to a few minutes later. Box-only route.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [frequencies]
+              properties:
+                frequencies:
+                  type: array
+                  items:
+                    type: object
+                    required: [frequency, strength]
+                    properties:
+                      frequency: {type: integer, description: In Hz., example: 177500000}
+                      strength: {type: integer, description: In percent., example: 88}
+                      errors: {type: integer, example: 0}
+      responses:
+        '200':
+          description: The channels are in the list.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChannelScan'}
+        '400':
+          description: The body has no list of frequencies.
+        '403':
+          $ref: '#/components/responses/BoxOnly'
+        '409':
+          description: A channel scan runs, or a recording is in progress or near.
+        '500':
+          description: TVHeadend did not add the channels.
   /channels/weak/check:
     post:
       tags: [Control]
@@ -3794,6 +3836,13 @@ components:
         stopping: {type: boolean, description: A person stopped the scan and it has not ended yet.}
         stopped: {type: boolean, description: 'The last scan was stopped. `stage` is then `idle`.'}
         weak_added: {type: integer, description: 'New channel groups below `50` percent that this scan added, because three samples of 3 seconds had no errors.'}
+        channels_separated: {type: integer, description: Channels that this scan took out of a channel that an older version had joined by name.}
+        channels_replaced: {type: integer, description: 'Channels that took a broadcast with a new service id, because the old one left the air.'}
+        channels_renumbered: {type: integer, description: 'Channels that got a number from 350, because another channel has their own number.'}
+        first_new_number: {type: integer, description: 'The lowest number that this scan gave out, or `0`.'}
+        listed_renumbered: {type: integer, description: 'Those of `channels_renumbered` that were in the list before the scan.'}
+        numbers_shared: {type: integer, description: 'Channels that share a number, because 350 to 799 are all in use.'}
+        channels_in_use: {type: integer, description: Joined channels that this scan left as they were because another device played them.}
         problem: {type: string}
         weak:
           type: array
@@ -4148,8 +4197,9 @@ components:
         away_from_home: {type: boolean, readOnly: true}
         dlna_sharing: {type: boolean, readOnly: true}
         app_login: {type: boolean, readOnly: true, description: The login for other apps is on. Change it with `/tvheadend-login`.}
-        resolution: {type: string, enum: [automatic, 1080p, 1080i, 720p], readOnly: true}
-        picture_rate: {type: integer, enum: [50, 60], readOnly: true, description: The picture rate in hertz.}
+        resolution: {type: string, enum: [automatic, 1080p, 1080i, 720p, unchosen], readOnly: true, description: 'The choice in Settings. It is `unchosen` while the box keeps the picture that Fetch left.'}
+        resolution_now: {type: string, enum: [1080p, 1080i, 720p, 4k, other], readOnly: true, description: The picture that the box sends to the TV.}
+        picture_rate: {type: integer, enum: [24, 25, 30, 50, 60], readOnly: true, description: The picture rate in hertz.}
         intro_hold_ms: {type: integer, readOnly: true}
         recordings_sort: {type: integer, readOnly: true}
         games_sort: {type: integer, readOnly: true}
@@ -4171,7 +4221,7 @@ components:
         developer_access: false
         agent_access: false
         agent_delete: false
-        read_only: [developer_access, agent_access, agent_delete, away_from_home, dlna_sharing, app_login, resolution, picture_rate, intro_hold_ms, recordings_sort, games_sort, favourites_ordered]
+        read_only: [developer_access, agent_access, agent_delete, away_from_home, dlna_sharing, app_login, resolution, resolution_now, picture_rate, intro_hold_ms, recordings_sort, games_sort, favourites_ordered]
     SettingsLock:
       type: object
       required: [on, wait_seconds, pin_id]
@@ -4522,7 +4572,7 @@ components:
         pip:
           type: object
           description: Picture in picture.
-          required: [open, big, focus, corner, tags, services, unavailable]
+          required: [open, big, focus, corner, tags, services, unavailable, beside, displayed, at_ms, sound_frames, sound_pts]
           properties:
             open: {type: integer, description: "`1` when two pictures show."}
             big: {type: integer, enum: [0, 1], description: Index of the large picture in `tags` and `services`.}
@@ -4541,6 +4591,16 @@ components:
               minItems: 2
               maxItems: 2
             unavailable: {type: integer, description: "`1` when the box could not open a second picture, so picture in picture is off until the next restart."}
+            beside: {type: integer, description: "`1` when the small picture has a video decoder of its own, so live TV did not stop for it."}
+            displayed:
+              type: array
+              description: Number of half pictures shown since the start of each decoder. The first is the decoder of live TV.
+              items: {type: integer}
+              minItems: 2
+              maxItems: 2
+            at_ms: {type: integer, description: "Time of the two numbers in `displayed`, in milliseconds."}
+            sound_frames: {type: integer, description: Number of sound frames since the last start of the sound.}
+            sound_pts: {type: integer, description: "Time stamp of the sound that plays, on the clock of `pts`. `0` with no sound."}
     WifiDriver:
       type: object
       required: [state, driver_rc, address]

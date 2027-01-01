@@ -1,3 +1,4 @@
+#define CHANNEL_TIDY_BODY_LIMIT 16384
 #define _GNU_SOURCE
 #include <malloc.h>
 #include <arpa/inet.h>
@@ -69,6 +70,7 @@
 #include "outside_stream_rules.h"
 #include "picture_shape.h"
 #include "box_restart.h"
+#include "pip_way.h"
 #include "player.h"
 #include "player_rescue_thread.h"
 #include "player_stopped_message.h"
@@ -209,7 +211,7 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define LIVE_TV_KEEP_MS 15000
 #define SIGNAL_SETTLE_MS 500
 #define SIGNAL_THOUSANDTHS_PER_PERCENT 10
-#define FREETVBOXD_VERSION "1.0.15"
+#define FREETVBOXD_VERSION "1.0.16"
 #define AGENTS_DIRECTORY "/tmp/sda1/freetvbox/agents"
 #define DEVELOPER_DIRECTORY "/tmp/sda1/freetvbox/ssh"
 #define DATA_DIRECTORY "/tmp/sda1/freetvbox"
@@ -485,6 +487,7 @@ static int reply_control(int client, const char *method, const char *path,
 static void reply_restart(int client);
 static void reply_guide_update(int client);
 static void reply_channel_scan(int client, const char *method);
+static void reply_channel_tidy(int client, const char *method, const char *request_text);
 static void reply_weak_channels(int client, const char *method, const char *path);
 static void reply_scan_state(int client);
 static void reply_sleep_timer(int client, const char *method, const char *request_text);
@@ -518,9 +521,11 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   mallopt(M_MMAP_THRESHOLD, LARGE_MEMORY_BYTES);
   crash_note_start();
-  saved_clock_trust_restored(boot_cause_note_box() == BOOT_CAUSE_PLANNED);
+  const int planned_start = boot_cause_note_box() == BOOT_CAUSE_PLANNED;
+  saved_clock_trust_restored(planned_start);
   chip_watchdog_note_boot();
   reset_settings_finish(DATA_DIRECTORY, FREETVBOXD_VERSION);
+  pip_way_load(PIP_WAY_NOTE, FREETVBOXD_VERSION, boot_cause_stop_was_planned());
   developer_access_start(DEVELOPER_DIRECTORY, AUTHORIZED_KEYS_FILE);
   agent_access_start(AGENTS_DIRECTORY);
   const struct computer_pairing_hooks pairing_hooks = {ui_pair_request_computer,
@@ -945,7 +950,7 @@ static int reply_speed_test(int client, const char *method, const char *path) {
 }
 
 static void reply_status(int client) {
-  char body[6880];
+  char body[7072];
   char box_name[96];
   quoted_box_name(box_name, sizeof box_name);
   size_t used = (size_t)snprintf(body, sizeof body,
@@ -960,7 +965,7 @@ static void reply_status(int client) {
       slot->frequency_hz, slot->bytes, slot->pids, slot->last_error);
   }
   pthread_mutex_unlock(&slots_lock);
-  char player[1408] = "null";
+  char player[1568] = "null";
   if (display_wanted()) player_describe_json(player, sizeof player);
   char wifi[192];
   wifi_describe_json(wifi, sizeof wifi);
@@ -1119,7 +1124,22 @@ static int tv_volume_code_of(const char *name) {
   return strcmp(name, "mute") ? -1 : TV_CEC_MUTE;
 }
 
+static void reply_volume_answer(int client) {
+  const enum tv_volume_answer answer = tv_cec_newest_volume_answer();
+  const char *word = answer == TV_VOLUME_WAITING ? "waiting"
+    : answer == TV_VOLUME_REFUSED ? "refused"
+    : answer == TV_VOLUME_NOT_REACHED ? "unavailable"
+    : "sent";
+  char json[40];
+  snprintf(json, sizeof json, "{\"answer\":\"%s\"}\n", word);
+  reply(client, 200, "application/json", json);
+}
+
 static void reply_key(int client, const char *path) {
+  if (!strncmp(path, "/key/answer ", strlen("/key/answer "))) {
+    reply_volume_answer(client);
+    return;
+  }
   if (display_install_holding()) {
     reply(client, 409, "text/plain", INSTALLING_REFUSAL "\n");
     return;
@@ -1129,7 +1149,17 @@ static void reply_key(int client, const char *path) {
   const int tv_volume_code = tv_volume_code_of(name);
   if (tv_volume_code >= 0) {
     display_note_use();
-    if (tv_cec_press_tv_key((uint8_t)tv_volume_code)) {
+    const unsigned press = tv_cec_press_tv_key((uint8_t)tv_volume_code);
+    const char *suffix = strchr(path + strlen("/key/"), '/');
+    const int waits = suffix && !strncmp(suffix, "/answer ", 8);
+    const enum tv_volume_answer answer = waits
+      ? tv_cec_await_volume_answer(press)
+      : tv_cec_volume_answer(press);
+    if (answer == TV_VOLUME_REFUSED) {
+      reply(client, 503, "text/plain", "The TV refused the key\n");
+      return;
+    }
+    if (answer == TV_VOLUME_NOT_REACHED) {
       reply(client, 503, "text/plain", "TV volume unavailable\n");
       return;
     }
@@ -1558,9 +1588,12 @@ static int reply_control(int client, const char *method, const char *path,
   const int favourites = !strncmp(path, "/favourites ", 12);
   const int watch = !strncmp(path, "/watch ", 7);
   const int channel_scan = !strncmp(path, "/channels/scan ", 15);
+  const int channel_tidy = !strncmp(path, "/channels/tidy ", 15);
   const int weak_channels = !strncmp(path, "/channels/weak/", 15);
   const int known = restart || guide_update || sleep_timer || reminders || favourites || watch ||
     channel_scan || weak_channels;
+  if (channel_tidy) reply_channel_tidy(client, method, request_text);
+  if (channel_tidy) return 1;
   if (!known) return 0;
   if (answered_without_screen(client)) return 1;
   const int get = !strcmp(method, "GET");
@@ -1606,6 +1639,38 @@ static void reply_channel_scan(int client, const char *method) {
     return;
   }
   reply_scan_state(client);
+}
+
+static void reply_channel_tidy(int client, const char *method, const char *request_text) {
+  static const char wanted[] =
+    "Use POST /channels/tidy with {\"frequencies\":[{\"frequency\":<hz>,\"strength\":<percent>}]}";
+  char *body = strcmp(method, "POST") ? NULL
+    : read_body(client, request_text, CHANNEL_TIDY_BODY_LIMIT);
+  cJSON *json = body ? cJSON_Parse(body) : NULL;
+  free(body);
+  const cJSON *frequencies = cJSON_GetObjectItem(json, "frequencies");
+  if (!cJSON_IsArray(frequencies)) {
+    cJSON_Delete(json);
+    reply_json_error(client, 400, wanted);
+    return;
+  }
+  struct channel_scan_strength strengths[CHANNEL_SCAN_PLAN_LIMIT];
+  int count = 0;
+  const cJSON *entry;
+  cJSON_ArrayForEach(entry, frequencies) {
+    if (count == CHANNEL_SCAN_PLAN_LIMIT) break;
+    const double frequency = tvh_number(entry, "frequency");
+    if (frequency <= 0 || frequency > UINT32_MAX) continue;
+    strengths[count++] = (struct channel_scan_strength){(uint32_t)frequency,
+      (int)tvh_number(entry, "strength"), (int)tvh_number(entry, "errors")};
+  }
+  cJSON_Delete(json);
+  const int answer = channel_scan_tidy(strengths, count);
+  if (answer == CHANNEL_SCAN_TIDY_BUSY) {
+    reply_json_error(client, 409, "A channel scan runs, or a recording is near");
+  } else if (answer == CHANNEL_SCAN_TIDY_FAILED) {
+    reply_json_error(client, 500, "The channels were not added");
+  } else reply_scan_state(client);
 }
 
 static void reply_weak_channels(int client, const char *method, const char *path) {
@@ -2638,7 +2703,10 @@ static char *pin_check_answer(const char *pin, int *status) {
     *status = 429;
     return parental_api_pin_error("Too many wrong PINs. Try again later", wait_seconds);
   }
-  if (answer != SETTINGS_LOCK_WRONG) return NULL;
+  if (answer != SETTINGS_LOCK_WRONG) {
+    parental_read_again();
+    return NULL;
+  }
   *status = 403;
   return parental_api_pin_error("Wrong PIN", wait_seconds);
 }

@@ -18,7 +18,7 @@ arm-linux-gnueabihf-gcc -std=gnu11 -Wall -Wextra -Werror -O2 -U_FORTIFY_SOURCE -
   -Wl,--dynamic-linker=/lib/ld-linux-armhf.so.3 -Wl,--build-id=none -Wl,--no-as-needed -Wl,--hash-style=both \
   -Wl,-rpath-link,$l -Wl,--gc-sections \
   -o /v/freetvbox-games/freetvbox-games $S/crt1.o $S/crti.o $B /v/freetvbox-games/freetvbox-games.c \
-  /v/freetvboxd/game_files.c /v/freetvboxd/game_place.c /v/freetvboxd/sound_ring.c /v/freetvbox-games/sound_decimator.c /v/freetvbox-games/board_play.c \
+  /v/freetvboxd/folder_reader.c /v/freetvboxd/game_files.c /v/freetvboxd/game_place.c /v/freetvboxd/sound_ring.c /v/freetvbox-games/sound_decimator.c /v/freetvbox-games/board_play.c \
   /v/freetvbox-games/board_text.c /v/build/generated/fonts.c \
   /v/freetvbox-games/board_games.c /v/freetvbox-games/runner_board.c \
   /v/freetvbox-games/racer_board.c /v/freetvbox-games/racer_objects.c \
@@ -41,7 +41,7 @@ cp freetvbox-games /v/build/arm/freetvbox-games.debug
 arm-linux-gnueabihf-strip freetvbox-games
 arm-linux-gnueabihf-readelf -h freetvbox-games | grep -E "Flags:"
 arm-linux-gnueabihf-readelf -d freetvbox-games | grep NEEDED | sed "s/.*library: //" | tr "\n" " "; echo
-arm-linux-gnueabihf-nm -D --undefined-only freetvbox-games | grep -E "@GLIBC_2\.(19|2[0-9]|3[0-9])|__isoc23" && { echo "ERROR: symbol newer than glibc 2.18"; exit 1; } || true
+sh /v/tools/check-box-program.sh freetvbox-games
 arm-linux-gnueabihf-nm -D --undefined-only freetvbox-games | grep GLIBC | sed "s/.*@//" | sort | uniq -c
 ls -l freetvbox-games | awk "{print \"SIZE\", \$5}"
 '

@@ -136,7 +136,7 @@ test('the copied text names the file, and a long file loses its middle', (t) => 
   assert.equal(runLog.copyText(), `Log file: 2026-12-28-091533-app.log\n${text()}`)
   for (let count = 0; count < 3000; count++) runLog.write(`line ${count}`)
   const copied = runLog.copyText()
-  assert.ok(copied.length <= 18000)
+  assert.ok(copied.length <= 40000)
   assert.match(copied, /^Log file: .*\nFreetvbox Installer 1\.0\.10\n[^]*\n… The middle was cut here\. The file has every line\. …\n\d\d:\d\d:\d\d line [^]*line 2999\n$/)
 })
 

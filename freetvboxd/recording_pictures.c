@@ -1,5 +1,4 @@
 #define _GNU_SOURCE
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -20,6 +19,7 @@
 #endif
 #include "ad_scan.h"
 #include "child_limits.h"
+#include "folder_reader.h"
 #include "large_file.h"
 #include "library.h"
 #include "monotonic.h"
@@ -527,14 +527,14 @@ static void sweep_when_due(void) {
 }
 
 static void sweep(void) {
-  DIR *folder = opendir(RECORDING_PICTURES_DIRECTORY);
+  struct folder_reader *folder = folder_open(RECORDING_PICTURES_DIRECTORY);
   if (!folder) return;
   int removed = 0;
-  for (struct dirent *entry; (entry = readdir(folder));) {
-    if (entry->d_name[0] == '.' || kept_file(entry->d_name)) continue;
-    removed += unlinkat(dirfd(folder), entry->d_name, 0) == 0;
+  for (struct folder_entry entry; folder_next(folder, &entry) > 0;) {
+    if (entry.name[0] == '.' || kept_file(entry.name)) continue;
+    removed += unlinkat(folder_descriptor(folder), entry.name, 0) == 0;
   }
-  closedir(folder);
+  folder_close(folder);
   if (removed) printf("FREETVBOXD PICTURES SWEPT REMOVED=%d\n", removed);
 }
 

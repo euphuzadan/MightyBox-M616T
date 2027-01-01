@@ -26,8 +26,8 @@ test('plain messages for people stay as they are', () => {
   assert.equal(readableError('That code is not right'), 'That code is not right.')
   assert.equal(readableError('Use a game file type from the list, with a plain name'),
     'Use a game file type from the list, with a plain name.')
-  assert.equal(readableError('Use the TV remote for the volume'),
-    'Use the TV remote for the volume.')
+  assert.equal(readableError('Use the TV remote for volume control'),
+    'Use the TV remote for volume control.')
 })
 
 test('a reply with no message reads as the plain failure', async () => {

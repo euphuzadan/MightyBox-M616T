@@ -1,5 +1,6 @@
 import {DATA_DIR} from './box.js'
 import {SNAPSHOT_DIR, TEXT_FILES} from './fetch-sources.js'
+import {firstReadable} from './readable-files.js'
 
 export const FETCH_RATING_LIMITS = {20: 'g', 40: 'pg', 60: 'm', 65: 'ma15'}
 export const FETCH_RATING_OFF = 70
@@ -82,7 +83,7 @@ const fetchOffReason = (raw, level) => {
 }
 
 const userEnvText = ({userEnvFiles}) =>
-  `{ ${userEnvFiles.map((file) => `cat ${file} 2>/dev/null`).join(' || ')}; }`
+  firstReadable(userEnvFiles)
 
 const pinBodyScript = (extra) =>
   `sed -n 's/.*"pin" *: *"\\([0-9][0-9][0-9][0-9]\\)".*/{"pin":"\\1"${extra}}/p'`

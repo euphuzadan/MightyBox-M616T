@@ -69,7 +69,7 @@ Without a terminal, add the box address, `--yes` and either `--keep-recordings` 
 The installer asks which remote you have, then shows the steps for that remote:
 
 1. Plug the box into your router with a network cable. Wi-Fi doesn't work in Service Mode.
-2. Check that the TV aerial cable is in the box, and choose the input for the box on the TV.
+2. If you have a TV aerial, check that its cable is in the RF IN socket on the back of the box, and choose the input for the box on the TV.
 3. Switch the box off and on at the wall.
 4. Wait for "Welcome to Fetch" on the TV. You then have 14 seconds for the keys.
 5. On a remote with number keys, press Up, Down, Left, Right, `6`, `9`, `1`, `5`, Red.
@@ -145,6 +145,8 @@ cd installer && npm test
 `installer/test/containers/drive/run.sh` tests the set-up of a hard drive on image files in a privileged Linux container: drives that must stay untouched, read errors, and a set-up that stops part way. `erase.container.mjs` tests the erase of a used drive: Windows, Mac, Linux and network drives, a power cut at each write, a drive that changes after the look, and Fetch drives, which can't be erased. It also mounts, starts from and uninstalls from Fetch drives with one partition and with no partition table. Add `linux/arm/v7` to run it as 32-bit ARM programs. This feature is currently untested on a real drive.
 
 `installer/test/containers/clear/run.sh` deletes old Fetch recordings on an XFS image that also holds Freetvbox files, with links, a lost connection, a power cut and a recording at the same time. It compares every other file before and after.
+
+`installer/test/containers/fetch-file/run.sh` puts a bad sector under one Fetch file on an XFS image and reads and copies the Fetch data, also with a slow, full, read-only and dead drive.
 
 `installer/test/containers/copy/run.sh` builds the small ARM program that receives the files (`installer/receiver`) and sends files to it through the telnet server of BusyBox 1.21.1: broken and silent connections, changed bytes, a full drive, a slow link, and an installer that is stopped or killed. Set `PAYLOAD` to a payload folder to compare its time with the slower way.
 

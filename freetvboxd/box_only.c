@@ -15,7 +15,7 @@ int box_only_path(const char *path) {
     "/experiment/", "/timeshift/", "/developer", "/refresh/", "/audio", "/update/",
     "/outside-stream", "/schedule/", "/text ", "/power", "/settings", "/restart ",
     "/guide/update ", "/sleep-timer ", "/reminders", "/favourites ", "/watch ",
-    "/status/check ", "/internet-speed ", "/channels/scan ", "/channels/weak/",
+    "/status/check ", "/internet-speed ", "/channels/scan ", "/channels/tidy ", "/channels/weak/",
     "/channels/hidden ", "/parental/", "/parental ", "/kids-menu", "/tvheadend-login",
     DELETED_API_PREFIX, MEDIA_API_PREFIX, TUNER_SHARING_PATH, OWN_STREAMS_API_PREFIX,
     AGENT_API_PREFIX, AGENTS_API_PATH,

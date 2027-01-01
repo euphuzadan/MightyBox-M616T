@@ -1,22 +1,26 @@
 #!/usr/bin/env node
+import fs from 'node:fs'
 import path from 'node:path'
 import {parseArgs} from 'node:util'
 import {createUi} from '../src/ui.js'
-import {findEveryBox, isSavedBox, SILENT_WORDS} from '../src/silent-box.js'
+import {findEveryBox, isSavedBox} from '../src/silent-box.js'
 import {knownBoxes, STATE_ROOT} from '../src/state.js'
 import {describeInstalledBox} from '../src/check-command.js'
-import {install, READING_DRIVE} from '../src/install.js'
+import {READING_DRIVE} from '../src/install.js'
 import {dataLine} from '../src/drive-words.js'
 import {status, doctor, check, bringInOnBox, clearFetchOnBox, importFromFetch, collectFingerprint, laterSourcesOnBox,
   savedFingerprints, resetPin}
   from '../src/manage.js'
 import {firmwareName} from '../src/install.js'
 import {runUninstall} from '../src/uninstall-command.js'
-import {showOlderBoxSteps, startFetch} from '../src/failed-drive.js'
+import {runStartFetch} from '../src/start-fetch-command.js'
+import {boxLine, boxRow, repairLine} from '../src/find-words.js'
+import {runInstallSteps} from '../src/install-command.js'
+import {labelBoxes} from '../src/uninstall-target.js'
 import {forgetKept} from '../src/kept.js'
 import {otherFetchLine, spaceWords} from '../src/clear-fetch-words.js'
 import {countWords} from '../src/source-choice.js'
-import {readBackupFile} from '../src/backup-file.js'
+import {reportText, wholeReport} from '../src/report-text.js'
 import {SCAN_AGAIN, cameBackOf, hasMissingChannels, readyTitle} from '../src/came-back.js'
 import {connectToBox} from '../src/install.js'
 import {loadPayload, payloadVersion} from '../src/payload.js'
@@ -24,19 +28,19 @@ import {createRunLog, finishAtExit, withRunLog} from '../src/run-log.js'
 import {withoutSecrets} from '../src/safe-text.js'
 import {catchStrayErrors} from '../src/stray-errors.js'
 import {tellLogFile} from '../src/reach-terminal.js'
-import {askSources} from '../src/ask-sources.js'
-import {RESTART_NOTE, hasSourceToOffer} from '../src/source-choice.js'
+import {BACKUP_FILE_STOP, askSources, readBackupOption} from '../src/ask-sources.js'
+import {RESTART_NOTE, SOME_UNREAD, hasSourceToOffer, nothingLeft} from '../src/source-choice.js'
 import {bringInStopped, stoppedLineOf} from '../src/stopped-lines.js'
 import {DETAILS_HINT, withStepNames} from '../src/step-names.js'
 import {REGIONS} from '../src/regions.js'
 import {packagesNotice} from '../src/finish-words.js'
 import {faintChannelsNotice, weakChannelsNotice} from '../src/weak-channels.js'
-import {READY_WITHOUT_TV, withoutTvLines} from '../src/scan-words.js'
+import {READY_WITHOUT_TV, inTheTerminal, withoutTvLines} from '../src/scan-words.js'
 import {phoenixNotice, STICK_MESSAGE} from '../src/phoenix-dvr.js'
 import {chooseBox, finishSteps, showServiceModeSteps} from '../src/guide.js'
 import {findHiddenFromTerminal} from '../src/find-hidden-box.js'
 import {hasUnreachedBox, nearbyBoxLine, reachFromTerminal} from '../src/reach.js'
-import {DARK_TV, macEnd} from '../src/reach-words.js'
+import {DARK_TV} from '../src/reach-words.js'
 
 const USAGE = `freetvbox: turn a Fetch Mighty into a self-contained 4-tuner TVHeadend recorder
 
@@ -85,8 +89,9 @@ Options:
                         install: go on when the installer finds a PhoenixDVR USB stick by mistake
   --skip-internet-check
                         install: go on when only this computer can't reach the download servers
-  --without-tv          install: go on without TV channels when there's no TV signal. Without this
-                        option, a question appears
+  --without-tv          install: don't find TV channels, for a box with no aerial. Without this
+                        option, a question appears. On a box that has channels, they stay, and
+                        the install goes on when there's no TV signal
   --region <code>       Channel plan: ${Object.keys(REGIONS).join(', ')} (default from your time zone)
   --backup <file>       install: take the settings, favourites, series recordings and remote
                         buttons from a backup file saved in the web app, and from nowhere else
@@ -158,10 +163,13 @@ const main = async () => {
       address: await reachFromTerminal({host: address, ui})}),
     restore: async () => runUninstall({ui, address: await reachFromTerminal({host: address, ui}),
       values: {...values, 'keep-recordings': true, 'service-mode': true}}),
-    'start-fetch': () => runStartFetch({ui, address, values}),
+    'start-fetch': async () => runStartFetch({ui, values,
+      host: await reachFromTerminal({host: address, ui})}),
     'forget-kept': () => runForgetKept({ui, address: required(address), id: setId}),
-    doctor: async () => console.log(JSON.stringify(await doctor({
-      host: await reachFromTerminal({host: required(address), ui})}), null, 2)),
+    doctor: async () => {
+      const report = await doctor({host: await reachFromTerminal({host: required(address), ui})})
+      console.log(printsToFile() ? wholeReport(report) : reportText({report}))
+    },
     fingerprint: () => runFingerprint({ui, address}),
     'reset-pin': async () => {
       await resetPin({host: required(address), ui})
@@ -175,21 +183,35 @@ const main = async () => {
   if (!commands[command]) return console.log(USAGE)
   if (!UNLOGGED.includes(command)) startRunLog({runLog, command, values})
   try {
-    await runLog.run({name: command, work: commands[command]})
+    await runLog.run({name: command, work: () => notingDetails({ui, work: commands[command]})})
   } catch (error) {
-    showStop({ui, error, hint: command === 'install' && !values.details && DETAILS_HINT})
-    process.exitCode = 1
+    showStop({ui, error, hint: command === 'install' && !values.details &&
+      error.code !== BACKUP_FILE_STOP && DETAILS_HINT})
+    endWithOpenConnections()
+  }
+}
+
+const endWithOpenConnections = () => {
+  process.exitCode = 1
+  process.stdout.write('', () => process.stderr.write('', () => process.exit()))
+}
+
+const notingDetails = async ({ui, work}) => {
+  try {
+    return await work()
+  } catch (error) {
+    const details = error.boxDetails ?? error.cause?.boxDetails ?? []
+    details.forEach((detail) => ui.runLog.write(withoutSecrets(detail)))
+    throw error
   }
 }
 
 const showStop = ({ui, error, hint}) => {
   ui.fail(error)
-  const details = error.boxDetails ?? error.cause?.boxDetails ?? []
-  details.forEach((detail) => ui.runLog.note(withoutSecrets(detail)))
   const line = stoppedLineOf(error)
   if (line) ui.info(line)
   if (hint) ui.info(hint)
-  if (!['cancelled', 'stopped'].includes(error.code)) tellLogFile(ui)
+  if (!['cancelled', 'stopped', BACKUP_FILE_STOP].includes(error.code)) tellLogFile(ui)
 }
 
 const UNLOGGED = ['status']
@@ -202,7 +224,8 @@ const startRunLog = ({runLog, command, values}) => {
 }
 
 const runFind = async ({ui}) => {
-  const answering = await ui.step('Search this network for Fetch boxes', () => findEveryBox())
+  const answering = await ui.step('Search this network for Fetch boxes',
+    async () => labelBoxes({boxes: await findEveryBox()}))
   const boxes = answering.filter(({isOther}) => !isOther)
   if (boxes.length) showBoxes({ui, boxes})
   answering.filter(({isOther}) => isOther).forEach((found) => ui.warn(otherDeviceFound(found)))
@@ -228,21 +251,12 @@ const SAVED_BOX_LINE = 'If Freetvbox is already on your box, check that the box 
   'restarting, wait 2 minutes, then run this command again.'
 
 const showBoxes = ({ui, boxes}) => {
-  ui.table(boxes.map((found) => [addressList(found), found.kind === 'installed'
-    ? `Freetvbox ${found.version || '(old version)'} installed, ${found.isSilent
-      ? 'nothing shows on the TV' : `${found.tuners} tuners`}, MAC ${found.mac || 'unknown'}`
-    : `Service Mode (ready to install)${found.mac ? `, MAC ends in ${macEnd(found.mac)}` : ''}`]))
-  boxes.filter(({isSilent}) => isSilent).forEach(({host}) => ui.info(repairLine(host)))
+  ui.table(boxes.map(boxRow))
+  boxes.map(boxLine).filter(Boolean).forEach((line) => ui.info(line))
 }
 
 const otherDeviceFound = ({host}) => `Another device, at ${host}, asks for a login. It's probably ` +
   'not a Fetch box.'
-
-const repairLine = (host) => `${SILENT_WORDS} To fix it, run "freetvbox install ${host}".`
-
-const addressList = (found) => found.addresses.length > 1
-  ? found.addresses.map(({host, network}) => `${host} (${network})`).join(', ')
-  : found.host
 
 const runCheck = async ({ui, address: typedAddress, values}) => {
   const address = await reachFromTerminal({host: typedAddress, ui})
@@ -310,13 +324,14 @@ const runFingerprint = async ({ui, address}) => {
 }
 
 const runInstall = async ({ui, plainUi, address, values}) => {
-  const backup = values.backup ? await readBackupFile(values.backup) : null
+  const backup = values.backup === undefined ? null
+    : await readBackupOption({file: values.backup})
   const host = await reachFromTerminal({ui,
     host: address || await chooseBox({ui, find: findEveryBox, hasUnreachedBox,
       findHidden: () => findHiddenFromTerminal({ui})})})
   const steps = values.details ? ui
     : withRunLog({ui: withStepNames({ui: plainUi}), runLog: ui.runLog})
-  const result = await install({host, ui: steps,
+  const result = await runInstallSteps({host, ui, steps,
     options: {region: values.region, timezone: values.timezone,
       skipRecordingTest: values['skip-recording-test'], skipRebootTest: values['skip-reboot-test'],
       skipImport: values['skip-import'], updateSource: values['update-source'],
@@ -332,7 +347,8 @@ const runInstall = async ({ui, plainUi, address, values}) => {
     ['Wi-Fi address', result.wifiAddress || 'not connected'],
     ...(values.details ? technicalRows(result) : []),
   ])
-  withoutTvLines(result).forEach(({title, text}) => ui.info(`${title}: ${text}`))
+  const bringIn = inTheTerminal(result.wifiAddress || result.address)
+  withoutTvLines({...result, bringIn}).forEach(({title, text}) => ui.info(`${title}: ${text}`))
   const weakNotice = weakChannelsNotice(result.summary.weakGroups)
   if (weakNotice) ui.info(weakNotice)
   const faintNotice = faintChannelsNotice(result.summary.faintGroups)
@@ -351,7 +367,8 @@ const runInstall = async ({ui, plainUi, address, values}) => {
 const runBringIn = async ({ui, address}) => {
   const host = await reachFromTerminal({host: address, ui})
   const {mac, sources} = await laterSourcesOnBox({host, ui})
-  if (!hasSourceToOffer(sources)) return ui.info('There’s nothing left to bring in.')
+  if (!hasSourceToOffer(sources)) return ui.info(nothingLeft(sources))
+  if (sources.isFetchUnread) ui.warn(SOME_UNREAD)
   const chosen = await askSources({ui, sources})
   ui.info(RESTART_NOTE)
   if (!await ui.confirm('Bring them in?')) return ui.info('Nothing was changed.')
@@ -401,19 +418,6 @@ const runFetchImport = async ({ui, address, values}) => {
   ])
 }
 
-const runStartFetch = async ({ui, address, values}) => {
-  const host = await reachFromTerminal({host: address, ui})
-  const result = await startFetch({host, ui, options: {dryRun: values['dry-run'],
-    serviceMode: values['service-mode']}})
-  if (result.dryRun) return ui.info('Dry run: nothing was changed.')
-  if (result.cancelled) return ui.info('Nothing was changed.')
-  if (result.isOlderBox) return showOlderBoxSteps({ui})
-  ui.info(result.serviceMode
-    ? 'The box restarts in Service Mode.'
-    : 'The box restarts with the Fetch software.')
-  ui.info('If the TV shows nothing after 5 minutes, switch the box off at the wall and on again.')
-}
-
 const runClearFetch = async ({ui, address, values}) => {
   const host = await reachFromTerminal({host: address, ui})
   const result = await clearFetchOnBox({host, ui, dryRun: values['dry-run']})
@@ -454,6 +458,8 @@ const argumentProblem = ({code, message}) => {
 
 const removedOptionIn = (args) => Object.keys(REMOVED_OPTIONS)
   .find((name) => args.some((arg) => arg === `--${name}` || arg.startsWith(`--${name}=`)))
+
+const printsToFile = () => fs.fstatSync(process.stdout.fd).isFile()
 
 const required = (address) => {
   if (!address) throw Object.assign(new Error('This command needs the box address.'), {

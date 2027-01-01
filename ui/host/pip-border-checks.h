@@ -6,6 +6,8 @@
 #define PIP_BIG_AT_MS 1000
 #define PIP_SMALL_AT_MS 1800
 #define PIP_FILM_MS 3000
+#define PIP_NEXT_EVENT 9390
+#define PIP_INFO_OPENS_MS 1500
 #define PIP_FILM_STEP_MS 40
 
 static int pip_focus_border_saved = -1;
@@ -75,6 +77,11 @@ static int pixels_inside(const lv_area_t *picture, uint32_t colour) {
     }
   }
   return found == (int)lv_area_get_size(picture);
+}
+
+static int panel_is_black(void) {
+  lv_area_t picture;
+  return ui_pip_video_area(&picture) && pixels_inside(&picture, 0x000000);
 }
 
 static int panel_is_solid(void) {
@@ -271,6 +278,134 @@ static void check_pip_panel_changes(void) {
   ui_pip_set_window_bars(0);
 }
 
+static void check_pip_panel_for_a_swap(void) {
+  open_waiting_pip();
+  ui_pip_cover_for_swap();
+  expect_pip_panel(1, 0, "at a swap before the first picture");
+  for (int corner = 0; corner < 4; corner++) {
+    ui_pip_show_window_picture();
+    ui_pip_set_window_bars(corner % 2);
+    ui_pip_cover_for_swap();
+    ui_handle_key(UI_KEY_GREEN);
+    ui_pip_keep_covered();
+    draw_once();
+    expect(panel_is_black(), "picture in picture panel: black during a swap");
+    lv_area_t picture;
+    expect(ui_pip_video_area(&picture) &&
+      ring_is(&picture, 1, corner % 2 ? COLOUR_BG : COLOUR_PRIMARY),
+      "picture in picture panel: the border shows during a swap");
+    ui_pip_show_window_picture();
+    draw_once();
+    expect(!panel_is_black(), "picture in picture panel: the picture shows after a swap");
+    ui_handle_key(UI_KEY_RIGHT);
+  }
+  ui_pip_set_window_bars(0);
+  ui_pip_cover_for_swap();
+  ui_pip_cover_window();
+  expect_pip_panel(1, 0, "at a new channel");
+  ui_handle_key(UI_KEY_EXIT);
+}
+
+static uint64_t panel_print(const lv_area_t *panel) {
+  const uint32_t *frame = composed_frame();
+  uint64_t print = 14695981039346656037U;
+  for (int y = panel->y1; y <= panel->y2; y++) {
+    for (int x = panel->x1; x <= panel->x2; x++) {
+      print = (print ^ composed_colour(frame, x, y)) * 1099511628211U;
+    }
+  }
+  return print;
+}
+
+static uint64_t shown_panel_print(void) {
+  lv_area_t panel;
+  draw_once();
+  if (!ui_banner_area(&panel)) return 0;
+  lv_area_increase(&panel, -CARD_RADIUS, -ui_px(2));
+  return panel_print(&panel);
+}
+
+static int panel_covers_picture(void) {
+  lv_area_t panel;
+  lv_area_t picture;
+  return ui_banner_area(&panel) && ui_pip_video_area(&picture) && panel.x1 < picture.x2 &&
+    panel.x2 > picture.x1 && panel.y1 + ui_px(2) < picture.y2;
+}
+
+static void put_pip_over_live(enum ui_pip_corner corner, int focused, int bordered) {
+  struct ui_pip_view view = pip_window_at(corner, focused && bordered);
+  view.frame = bordered ? UI_PIP_FRAME_DARK : UI_PIP_FRAME_BARE;
+  view.mark = bordered ? UI_PIP_MARK_OUTLINE_SPEAKER : UI_PIP_MARK_OUTLINE;
+  ui_pip_show(&view);
+}
+
+static void open_info_over_pip(enum ui_pip_corner corner, int focused) {
+  put_pip_over_live(corner, focused, 1);
+  pip_details();
+  run_for(PIP_INFO_OPENS_MS);
+}
+
+static void add_a_next_programme(const char *title) {
+  const int count = live_record_guide.event_count++;
+  memmove(live_record_events + 2, live_record_events + 1,
+    sizeof live_record_events[0] * (size_t)(count - 1));
+  live_record_events[1] = live_record_events[0];
+  live_record_events[1].id = PIP_NEXT_EVENT;
+  live_record_events[1].start = live_record_events[0].stop;
+  live_record_events[1].stop = live_record_events[1].start + 30 * 60;
+  live_record_events[1].title = live_record_text_at(title);
+  live_record_guide.channels[0].event_count++;
+  for (int c = 1; c < live_record_guide.channel_count; c++) {
+    live_record_guide.channels[c].first_event++;
+  }
+}
+
+static void watch_a_long_programme(void) {
+  const struct ui_audio_choices subtitles = {1, 0, 1, {"English"}, 1};
+  pip_build_guide();
+  add_a_next_programme("Home and Away");
+  show_clock(SAMPLE_NOW, 0);
+  ui_set_online_info(1, 1);
+  ui_set_channels(pip_channels, (int)(sizeof pip_channels / sizeof pip_channels[0]));
+  ui_set_guide(&live_record_guide);
+  ui_set_programme_handler(note_programme_request);
+  pip_recording_once(1);
+  live_info_tune(PIP_BIG);
+  ui_player_set_audio_choices(&subtitles);
+  ui_pip_show_window_picture();
+  run_for(PIP_FOCUS_BORDER_REST_MS);
+}
+
+static void check_pip_under_info(void) {
+  int overlaps = 0;
+  watch_a_long_programme();
+  for (int corner = 0; corner < PIP_FOCUS_BORDER_PLACES; corner++) {
+    for (int focused = 0; focused < 2; focused++) {
+      open_info_over_pip((enum ui_pip_corner)corner, focused);
+      overlaps += panel_covers_picture();
+      const uint64_t with_border = shown_panel_print();
+      ui_pip_cover_for_swap();
+      const uint64_t with_cover = shown_panel_print();
+      ui_pip_show_window_picture();
+      put_pip_over_live((enum ui_pip_corner)corner, focused, 0);
+      const uint64_t with_none = shown_panel_print();
+      expect(with_border && with_border == with_none,
+        "picture in picture under Info: the border and the sound icon stay below the panel");
+      expect(with_border == with_cover, "picture in picture under Info: so does a swap's cover");
+      pip_rest();
+    }
+  }
+  expect(overlaps > 0, "picture in picture under Info: the panel covers a part of the picture");
+  put_pip_over_live(UI_PIP_TOP_RIGHT, 1, 1);
+  raise_sample_notice(UI_NOTICE_REMINDER, "Starting", "Now", "Watch", "Not now");
+  draw_once();
+  lv_area_t picture;
+  expect(ui_pip_video_area(&picture) && !ring_pixels_of(&picture, 1, COLOUR_PRIMARY),
+    "picture in picture under a notice: its tint lies over the border");
+  ui_hide_notice(UI_NOTICE_REMINDER);
+  pip_close();
+}
+
 static void check_pip_panel_closing(void) {
   open_waiting_pip();
   ui_handle_key(UI_KEY_EXIT);
@@ -289,6 +424,7 @@ static void check_pip_panel_closing(void) {
 static void check_pip_panel(void) {
   check_pip_panel_opening();
   check_pip_panel_changes();
+  check_pip_panel_for_a_swap();
   check_pip_panel_closing();
   ui_pip_show_window_picture();
 }
@@ -334,6 +470,8 @@ static void check_pip_focus_border(lv_display_t *display, const char *directory)
   capture(display, directory, "pib-3-page");
   check_pip_focus_border_states(1);
   ui_stop_live();
+  check_pip_under_info();
+  ui_stop_live();
   preview_frame = usual_frame;
   pip_window_frame = usual_window;
   ui_set_pip_handlers(&(struct ui_pip_handlers){0});
@@ -376,6 +514,19 @@ static void capture_waiting_pip(lv_display_t *display, const char *directory) {
   move_pip_focus();
 }
 
+static void capture_pip_under_info(lv_display_t *display, const char *directory) {
+  watch_a_long_programme();
+  pip_pictures(0);
+  open_info_over_pip(UI_PIP_TOP_RIGHT, 1);
+  capture(display, directory, "pib-info");
+  ui_pip_cover_for_swap();
+  capture(display, directory, "pib-info-swap");
+  ui_pip_show_window_picture();
+  pip_close();
+  ui_stop_live();
+  load_samples();
+}
+
 static void film_pip_opening(lv_display_t *display, const char *directory) {
   if (!ui_stop_live()) ui_stop_watching();
   ui_show_home();
@@ -404,6 +555,7 @@ static int capture_pip_focus_border(lv_display_t *display, const char *directory
   if (pip_load_stills(getenv("FREETVBOX_PIP_FOCUS_BORDER"))) {
     capture_pip_focus_border_pictures(display, directory);
     capture_waiting_pip(display, directory);
+    capture_pip_under_info(display, directory);
     film_pip_opening(display, directory);
   }
   return failures ? 1 : 0;

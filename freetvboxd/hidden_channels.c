@@ -21,6 +21,7 @@ static int entry_count;
 static char matched_uuids[HIDDEN_CHANNELS_LIMIT][UI_CHANNEL_UUID_SIZE];
 static int matched_count;
 
+static struct ui_channel named_channel(const char *uuid, int number, const char *name);
 static int parse_line(char *line, struct hidden_entry *out);
 static int mark_hidden(struct ui_channel *channels, int count);
 static int entry_matches(const struct hidden_entry *entry, const struct ui_channel *channel);
@@ -88,6 +89,30 @@ enum hidden_channels_result hidden_channels_set(struct ui_channel *channels, int
   return result;
 }
 
+int hidden_channels_has(const char *uuid, int number, const char *name) {
+  const struct ui_channel channel = named_channel(uuid, number, name);
+  pthread_mutex_lock(&hidden_lock);
+  const int found = find_entry(&channel) >= 0;
+  pthread_mutex_unlock(&hidden_lock);
+  return found;
+}
+
+int hidden_channels_keep(const char *uuid, int number, const char *name) {
+  const struct ui_channel channel = named_channel(uuid, number, name);
+  pthread_mutex_lock(&hidden_lock);
+  int at = 0;
+  while (at < entry_count && strcmp(entries[at].uuid, uuid)) at++;
+  const int full = at == HIDDEN_CHANNELS_LIMIT;
+  int failed = full;
+  if (!full && (at == entry_count || !entry_is_current(&entries[at], &channel))) {
+    copy_channel(&entries[at], &channel);
+    if (at == entry_count) entry_count++;
+    failed = save() != 0;
+  }
+  pthread_mutex_unlock(&hidden_lock);
+  return failed;
+}
+
 int hidden_channels_describe_json(char *out, size_t size) {
   pthread_mutex_lock(&hidden_lock);
   size_t used = (size_t)snprintf(out, size, "{\"channels\":[");
@@ -97,6 +122,13 @@ int hidden_channels_describe_json(char *out, size_t size) {
   if (used < size) used += (size_t)snprintf(out + used, size - used, "]}\n");
   pthread_mutex_unlock(&hidden_lock);
   return used < size;
+}
+
+static struct ui_channel named_channel(const char *uuid, int number, const char *name) {
+  struct ui_channel channel = {.number = number};
+  snprintf(channel.uuid, sizeof channel.uuid, "%s", uuid);
+  snprintf(channel.name, sizeof channel.name, "%s", name);
+  return channel;
 }
 
 static int parse_line(char *line, struct hidden_entry *out) {

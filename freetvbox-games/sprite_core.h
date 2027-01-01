@@ -128,6 +128,8 @@ void sprite_polygon(const struct sprite_frame *frame, const float (*points)[2], 
   uint32_t colour, int opacity);
 void sprite_draw_turned(const struct sprite_frame *frame, const struct sprite_image *image,
   struct sprite_turn turn, int opacity);
+void sprite_draw_swung(const struct sprite_frame *frame, const struct sprite_image *image,
+  struct sprite_turn turn);
 void sprite_draw_turned_within(const struct sprite_frame *frame, const struct sprite_image *image,
   struct sprite_turn turn, int opacity, const uint8_t *inside);
 void sprite_scale(const uint32_t *source, int source_width, int source_height, int source_stride,

@@ -20,7 +20,7 @@ const tvh = await import('../../../src/tvheadend.js')
 const HOST = '127.0.0.1'
 const FREETVBOX = installedMemconfig({original: ORIGINAL})
 const KNOWN = {id: 'known', name: 'M616T'}
-const [SEVEN, NINE] = [177500000, 191500000]
+const [SEVEN, NINE, OTHER_SEVEN] = [177500000, 191500000, 557500000]
 const VIDEO = '/rig/welcome.ts'
 const client = tvh.createClient({url: `http://${HOST}:9981`})
 const FROM_FETCH = {sources: {fetch: {recordings: 3}}, answers: {source: 'fetch', 'import-recordings': true}}
@@ -112,11 +112,13 @@ const nothingLeftOfTheTrial = async () => {
 const scanOnTheTv = async () => JSON.parse((await promisify(execFile)('/rig/driver', ['scan'],
   {timeout: 900000})).stdout.trim().split('\n').at(-1))
 const aerialIn = () => setSignals([[SEVEN, 'seven'], [NINE, 'nine']])
+const bothRegionsIn = () => setSignals([[SEVEN, 'seven'], [NINE, 'nine'], [OTHER_SEVEN, 'other-seven']])
 const aerialOut = () => setSignals([])
 const died = () => new Promise(() => {})
 
 before(async () => {
   makeStream({name: 'seven', tsid: 1282, services: ['7', '7two'], lcns: [7, 72]})
+  makeStream({name: 'other-seven', tsid: 1298, services: ['7', '7two'], ids: [21, 22], lcns: [7, 72]})
   makeStream({name: 'nine', tsid: 1056, services: ['9'], lcns: [9]})
   makeStream({name: 'welcome', tsid: 1, services: ['Welcome']})
 })
@@ -279,6 +281,34 @@ test('a repair with no signal keeps every channel, and a trial that fails keeps 
   assert.deepEqual(await channels(), before)
   await startsWholeFreetvbox()
 })
+
+for (const answer of ['works', 404, 409, 500, 'silent']) {
+  test(`known version: an install adds each channel once when the box answers ${answer}`, async () => {
+    bothRegionsIn()
+    box.tidy = answer
+    const {error, summary} = await run({options: {skipRebootTest: true, skipRecordingTest: true}})
+    assert.equal(error, undefined, error?.stack)
+    assert.equal(summary.channels, 5)
+    assert.deepEqual(box.tidied[0].map(({frequency, strength}) => [frequency, strength]).sort(),
+      [[SEVEN, 94], [NINE, 94], [OTHER_SEVEN, 94]].sort())
+    if (answer === 'works') assert.deepEqual(await numbers(), [7, 9, 72, 350, 351])
+    const scan = await scanOnTheTv()
+    assert.equal(scan.stage, 'done', scan.problem)
+    assert.deepEqual(await numbers(), [7, 9, 72, 350, 351])
+  })
+}
+
+test('known version: a second install keeps a deleted channel away', async () => {
+  aerialIn()
+  const options = {skipRebootTest: true, skipRecordingTest: true}
+  assert.equal((await run({options})).error, undefined)
+  const deleted = (await grid('channel/grid')).find(({name}) => name === '7two')
+  await client.call('idnode/delete', {uuid: deleted.uuid})
+  assert.equal((await run({options})).error, undefined)
+  assert.deepEqual(await numbers(), [7, 9])
+})
+
+const numbers = async () => (await grid('channel/grid')).map(({number}) => number).sort((a, b) => a - b)
 
 const channels = async () => (await grid('channel/grid')).map(({uuid, name}) => [uuid, name]).sort()
 

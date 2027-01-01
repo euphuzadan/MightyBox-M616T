@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,7 @@ static struct ui_kids_rules now;
 static struct ui_kids_session session;
 static struct ui_kids_state state = {.phase = UI_KIDS_FULL_MENU, .seconds_left = -1};
 static int chosen;
+static int rules_unread;
 static int stepped;
 static int open_saved;
 
@@ -27,6 +29,7 @@ static const struct ui_kids_rules *rules_now(void);
 static int locked_now(void);
 static int pin_set(void);
 static void note_lock(int locked);
+static void read_saved(void);
 static int read_rules(const char *path, struct ui_kids_rules *into);
 static void read_line(const char *line, struct ui_kids_rules *into);
 static int read_number(const char *line, const char *key, int count, int when_wrong, int *value);
@@ -42,8 +45,8 @@ void kids_menu_load(const char *rules_path, const char *open_path) {
   snprintf(rules_file, sizeof rules_file, "%s", rules_path);
   snprintf(open_file, sizeof open_file, "%s", open_path);
   ui_kids_start_choices(&found, NULL, 0, NULL);
-  ui_kids_start_choices(&saved, NULL, 0, NULL);
-  chosen = read_rules(rules_file, &saved);
+  read_saved();
+  if (rules_unread) printf("FREETVBOXD KIDS NOT_READ\n");
   open_saved = read_open(open_file);
   ui_kids_session_start(&session, &saved, open_saved);
   stepped = 0;
@@ -106,6 +109,13 @@ int kids_menu_locks_too_soon(const struct ui_kids_rules *wanted, int lists_read)
 int kids_menu_replace(const struct ui_kids_rules *rules) {
   static struct ui_kids_rules wanted;
   pthread_mutex_lock(&kids_lock);
+  if (rules_unread) {
+    read_saved();
+    if (!rules_unread) {
+      pthread_mutex_unlock(&kids_lock);
+      return 1;
+    }
+  }
   wanted = *rules;
   ui_kids_settle(&wanted);
   const int locks_open_menu = session.open && wanted.locked && wanted.opens != UI_KIDS_OFF &&
@@ -120,6 +130,7 @@ int kids_menu_replace(const struct ui_kids_rules *rules) {
     }
     saved = wanted;
     chosen = 1;
+    rules_unread = 0;
   }
   pthread_mutex_unlock(&kids_lock);
   return failed;
@@ -133,7 +144,7 @@ int kids_menu_forget_channel(const char *uuid) {
     ui_kids_choose_channel(&found, uuid, 0);
     found.own_channels = 0;
   }
-  const int failed = listed && chosen && write_rules(&saved);
+  const int failed = listed && chosen && !rules_unread && write_rules(&saved);
   pthread_mutex_unlock(&kids_lock);
   return failed;
 }
@@ -180,6 +191,7 @@ int kids_menu_open(void) {
 
 int kids_menu_leave(void) {
   pthread_mutex_lock(&kids_lock);
+  if (rules_unread) read_saved();
   ui_kids_session_leave(&session);
   const int failed = open_saved && save_open(0);
   pthread_mutex_unlock(&kids_lock);
@@ -250,20 +262,29 @@ static void note_lock(int locked) {
   stepped = 1;
 }
 
+static void read_saved(void) {
+  ui_kids_start_choices(&saved, NULL, 0, NULL);
+  chosen = read_rules(rules_file, &saved);
+}
+
 static int read_rules(const char *path, struct ui_kids_rules *into) {
   FILE *file = fopen(path, "r");
-  if (!file) return 0;
+  rules_unread = !file && errno != ENOENT;
+  if (!file && !rules_unread) return 0;
   into->opens = UI_KIDS_AT_POWER_ON;
   into->locked = LOCK_NOT_READ;
   into->bedtime.on = 1;
   into->channel_count = into->series_count = into->game_count = 0;
   into->own_channels = into->own_series = into->own_games = 1;
   char line[LINE_SIZE];
-  while (fgets(line, sizeof line, file)) {
+  while (file && fgets(line, sizeof line, file)) {
     line[strcspn(line, "\r\n")] = 0;
     read_line(line, into);
   }
-  fclose(file);
+  if (file) {
+    rules_unread = ferror(file) != 0;
+    fclose(file);
+  }
   if (into->locked == LOCK_NOT_READ) into->locked = into->opens != UI_KIDS_OFF;
   ui_kids_settle(into);
   return 1;
@@ -355,7 +376,7 @@ static int write_rules(const struct ui_kids_rules *from) {
 
 static int read_open(const char *path) {
   FILE *file = fopen(path, "r");
-  if (!file) return 0;
+  if (!file) return errno != ENOENT;
   const int first = fgetc(file);
   fclose(file);
   return first != '0';

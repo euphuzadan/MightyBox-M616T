@@ -13,6 +13,8 @@ If the TV shows **Set up your remote**, press each button when its name comes up
 
 ![Set up your remote on the TV, with "Press Volume up" and OK to skip.](/screens/remote-setup.png)
 
+If the volume and mute buttons on the Fetch remote do nothing, the remote needs a [code for your brand of TV](/remotes#volume-buttons).
+
 ## Watch the welcome video
 
 When the TV shows **Freetvbox is ready**, press OK for a two-minute video on how to use the box. There's no rush, because the video doesn't start until you press OK. To go straight to the menu, press Back. You can watch the video any time from Settings › System › About, with Green ●.

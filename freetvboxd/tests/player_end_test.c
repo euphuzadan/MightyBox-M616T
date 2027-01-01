@@ -295,7 +295,7 @@ static void test_a_recorder_that_goes_on_with_another_library(void) {
 }
 
 static void never_ends_while_it_records(int other_library) {
-  begin(0, (struct pretend_growth){20 * SECOND, SECOND, 0, 0, other_library});
+  begin(0, (struct pretend_growth){20 * SECOND, SECOND, 0, 0, other_library, 0, 0, 0});
   play(GROWING, 0);
   for (int second = 0; second < 300; second++) {
     const struct sight now = pass(SECOND);
@@ -304,7 +304,7 @@ static void never_ends_while_it_records(int other_library) {
 }
 
 static void test_a_recorder_that_stops(void) {
-  begin(0, (struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 90 * SECOND, 0});
+  begin(0, (struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 90 * SECOND, 0, 0, 0, 0});
   play(GROWING, 0);
   const struct sight waits = pass(80 * SECOND);
   expect(waits.view.state == UI_PLAYER_PLAYING, "it waits for a recorder that is still at work");
@@ -316,12 +316,12 @@ static void test_a_recorder_that_stops(void) {
 }
 
 static void test_a_look_that_takes_time_at_the_end(void) {
-  begin(0, (struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 11 * SECOND, 1});
+  begin(0, (struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 11 * SECOND, 1, 0, 0, 0});
   play(GROWING, 0);
   pass(60 * SECOND);
   expect(ends == 1, "a refused growth ends once");
   for (int64_t look_ms = 50; look_ms < SECOND; look_ms += 50) {
-    pretend_grow((struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 11 * SECOND, 1});
+    pretend_grow((struct pretend_growth){20 * SECOND, SECOND, 10 * SECOND, 11 * SECOND, 1, 0, 0, 0});
     pretend_look_slowly(look_ms);
     pretend_player_begin(0);
     play(GROWING, 0);
@@ -332,7 +332,7 @@ static void test_a_look_that_takes_time_at_the_end(void) {
 }
 
 static void test_a_short_recording(void) {
-  begin(0, (struct pretend_growth){3 * SECOND, SECOND, 1, 1, 0});
+  begin(0, (struct pretend_growth){3 * SECOND, SECOND, 1, 1, 0, 0, 0, 0});
   for (int round = 0; round < ROUNDS; round++) {
     play(GROWING, 0);
     const struct sight end = pass(8 * SECOND);
@@ -375,7 +375,7 @@ static void test_a_file_that_never_opens(void) {
 }
 
 static void test_a_file_that_never_opens_while_it_records(void) {
-  begin(PRETEND_SILENT_SOURCE, (struct pretend_growth){20 * SECOND, SECOND, 0, 0, 0});
+  begin(PRETEND_SILENT_SOURCE, (struct pretend_growth){20 * SECOND, SECOND, 0, 0, 0, 0, 0, 0});
   play("/recordings/new-1.ts", 0);
   const struct sight waits = pass(120 * SECOND);
   expect(waits.view.state == UI_PLAYER_PLAYING, "a file in progress is not given up");

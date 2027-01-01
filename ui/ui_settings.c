@@ -183,6 +183,7 @@ enum style_row { STYLE_ROW_SIZE, STYLE_ROW_COLOUR, STYLE_ROW_BACKGROUND, STYLE_R
 enum bluetooth_row { BLUETOOTH_ROW_PAIR, BLUETOOTH_ROW_FORGET, BLUETOOTH_ROW_COUNT };
 enum remote_mark { REMOTE_MARK_NONE, REMOTE_MARK_MIC, REMOTE_MARK_TICK };
 #define REMOTE_NOTE_COUNT 2
+#define NO_BREAK "\xc2\xa0"
 struct remote_view {
   const char *lead;
   const char *notes[REMOTE_NOTE_COUNT];
@@ -1020,6 +1021,9 @@ static void describe_finished_scan(struct ui_scan_result *result,
   const struct ui_channel_scan_status *scan);
 static void describe_signals(struct ui_scan_result *result,
   const struct ui_channel_scan_status *scan);
+static void describe_numbers(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan);
+static const char *counted_words(int count, int are_new);
 static void build_standby_after_page(lv_obj_t *panel);
 static int standby_after_row(void);
 static void build_sharing_page(lv_obj_t *panel);
@@ -6284,12 +6288,15 @@ static void describe_finished_scan(struct ui_scan_result *result,
   const int added = LV_MAX(scan->channels_after - scan->channels_before, 0);
   const char *ending = added == 1 ? "" : "s";
   if (!added) {
-    set_result(result, scan->channels_moved ? "Scan finished"
+    const int changed = scan->channels_moved || scan->channels_renumbered ||
+      scan->channels_separated || scan->channels_replaced;
+    set_result(result, changed ? "Scan finished"
       : scan->channels_after ? "No new channels" : "No TV channels found", "");
   }
   else if (scan->channels_before) {
     snprintf(result->title, sizeof result->title, "%d new channel%s", added, ending);
   } else snprintf(result->title, sizeof result->title, "%d channel%s found", added, ending);
+  describe_numbers(result, scan);
   const int faint = scan->faint_added;
   if (faint) {
     add_detail(result, "%d new channel group%s a weak signal and may break up.", faint,
@@ -6305,6 +6312,50 @@ static void describe_finished_scan(struct ui_scan_result *result,
     add_detail(result, "%d weak channel group%s skipped.", weak, weak == 1 ? " was" : "s were");
   }
   if (weak && !scan->channels_after) add_detail(result, "Check the aerial, then scan again.");
+}
+
+static void describe_numbers(struct ui_scan_result *result,
+  const struct ui_channel_scan_status *scan) {
+  const int added = scan->channels_after - scan->channels_before;
+  const int separated = scan->channels_separated;
+  if (separated) {
+    const char *who = counted_words(separated, separated <= added);
+    add_detail(result, separated == 1
+      ? "%d %s shares a name with another channel, so it was left out before."
+      : "%d %s share a name with another channel, so they were left out before.", separated, who);
+  }
+  const int moved = scan->channels_renumbered;
+  if (moved) {
+    const int listed = scan->listed_renumbered;
+    const char *who = counted_words(moved, moved <= added && !listed);
+    const char *now = listed ? "now " : "";
+    const int had_them = scan->channels_before && !listed && !scan->renumbered_beside_new;
+    if (moved == 1) {
+      add_detail(result, "1 %s is %sat %d, because %s its usual number.", who, now,
+        scan->first_new_number, had_them ? "you already have a channel with" : "another channel has");
+    } else {
+      add_detail(result, "%d %s %sstart at %d, because %s their usual numbers.", moved, who, now,
+        scan->first_new_number, had_them ? "you already have channels with" : "other channels have");
+    }
+  }
+  const int shared = scan->numbers_shared;
+  if (shared) {
+    add_detail(result, "%d %s with another channel, because %d to %d are all in use.", shared,
+      shared == 1 ? "channel shares its number" : "channels share their number",
+      UI_FIRST_FREE_NUMBER, UI_LAST_FREE_NUMBER);
+  }
+  const int in_use = scan->channels_in_use;
+  if (in_use == 1) {
+    add_detail(result, "1 channel was in use, so it wasn't updated. Scan again when nothing is playing.");
+  } else if (in_use) {
+    add_detail(result, "%d channels were in use, so they weren't updated. Scan again when nothing is playing.",
+      in_use);
+  }
+}
+
+static const char *counted_words(int count, int are_new) {
+  if (are_new) return "of them";
+  return count == 1 ? "channel" : "channels";
 }
 
 static void describe_signals(struct ui_scan_result *result,
@@ -6502,13 +6553,14 @@ static void show_automatic_format(void) {
 static void show_resolution_note(void) {
   char text[UI_LONG_TEXT];
   const int sharper_waits = resolution == UI_RESOLUTION_COUNT && format_now[0] &&
-    strcmp(format_now, format_of_automatic);
+    format_of_automatic[0] && strcmp(format_now, format_of_automatic);
   if (sharper_waits) {
     snprintf(text, sizeof text, "The picture is %s now. Your TV lists %s too. To try it, choose "
       "Automatic.", format_now, format_of_automatic);
   }
   else {
-    snprintf(text, sizeof text, "%s%s%sAutomatic uses the sharpest picture that your TV lists.",
+    snprintf(text, sizeof text, "%s%s%sAutomatic uses the best one for your TV. Free-to-air TV "
+      "isn't" NO_BREAK "in" NO_BREAK "4K.",
       format_now[0] ? "The picture is " : "", format_now, format_now[0] ? " now. " : "");
   }
   ui_set_wrapped_text(resolution_note, text);

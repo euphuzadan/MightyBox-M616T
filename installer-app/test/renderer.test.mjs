@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {GO_BACK_BUTTONS, renderParts} from '../src/renderer/views.js'
+import {GO_BACK_BUTTON, renderParts} from '../src/renderer/views.js'
 import {nameButton} from '../src/advice.js'
 import {fixtures} from '../src/renderer/fixtures.js'
 
@@ -23,6 +23,8 @@ const HEADINGS = {
   'find-another-device': 'Probably not a Fetch box',
   'find-only-another-device': 'Another device',
   'find-unfinished': 'Finish the uninstall',
+  'find-no-reply': 'No reply from the box',
+  'find-no-reply-again': 'The box still didn’t answer.',
   'no-box': 'No reply from 192.168.1.44.',
   confirm: 'Install Freetvbox on this box?',
   'confirm-phoenix': 'PhoenixDVR files are on the hard drive.',
@@ -44,11 +46,17 @@ const HEADINGS = {
   'unfinished-install-service-mode': 'Change my choices',
   'find-unfinished-install': 'The install didn’t finish',
   'back-to-fetch': 'The box is going back to Fetch',
+  'back-to-fetch-files-stay': 'The box is going back to Fetch',
   'older-box': 'Freetvbox can’t go on this box yet',
+  'older-box-files': 'We recommend going back to Fetch',
+  'older-box-phoenix': 'Go back to PhoenixDVR or to Fetch',
+  'older-box-phoenix-files': 'going back removes them.',
   'older-box-going-back': 'Going back to Fetch…',
   'older-box-failed': 'confirm that the box will start the Fetch software.',
   'older-box-changed': 'Leave the box on.',
-  'older-box-back': 'Put the box in Service Mode again.',
+  'older-box-stick': 'Take the stick out of the box',
+  'older-box-had-setting': 'started without a memory setting that Freetvbox needs (MEMCONFIG).',
+  'older-box-back': 'The box is going back to Fetch',
   'pairing-code': 'Type the code from the TV',
   'pairing-code-again': 'That code isn’t right. Try again.',
   done: 'Freetvbox is ready',
@@ -59,10 +67,11 @@ const HEADINGS = {
   'installed-silent': 'Choose Update to 1.0.0 to fix it.',
   'installed-same': 'Repair',
   'installed-nothing-left': 'Repair',
+  'installed-fetch-unread': 'Look for recordings and settings that are still on the hard drive.',
   'installed-new-computer': 'Look for recordings and settings that are still on the hard drive.',
   'installed-unread': 'Look for recordings and settings that are still on the hard drive.',
   'installed-old-fetch': '560 recordings. You get about 707 GB back. 33 GB of 931 GB is free now.',
-  'bring-in-old-fetch': 'Need the space more than the old Fetch recordings?',
+  'bring-in-old-fetch': 'Your old Fetch settings stay on the hard drive',
   'clear-fetch': '32 of these can still come into Freetvbox.',
   'clear-fetch-typed': 'value="delete"',
   'clear-fetch-progress': 'Deleting the old Fetch recordings',
@@ -100,7 +109,7 @@ const HEADINGS = {
   uninstalled: 'Freetvbox is uninstalled',
   'uninstalled-deleted': 'Your Freetvbox recordings and settings are deleted.',
   'uninstalled-windows': 'open Settings, then Apps',
-  'uninstalled-files-stay': 'couldn’t be deleted and stay on the hard drive',
+  'uninstalled-files-stay': 'couldn’t be removed, so they stay on the hard drive',
   'uninstalled-unseen': 'You chose to delete',
   'uninstalled-login-left': 'The saved password for this box couldn’t be deleted',
   'no-reply': 'No reply from the box yet',
@@ -110,19 +119,24 @@ const HEADINGS = {
 }
 
 Object.assign(HEADINGS, {
-  'confirm-first': 'Have a Freetvbox backup file?',
+  'confirm-first': 'Have a Freetvbox backup file with your settings?',
   'confirm-two-installs': 'An earlier install',
   'confirm-earlier-install': 'An earlier install',
   'confirm-fetch': 'Where should your settings come from?',
   'confirm-fetch-no-lock': 'set it again on the TV.',
   'confirm-no-file': 'Choose your backup file first, then click Install.',
-  'confirm-file': 'The favourites and series recordings in the file will be on the TV.',
+  'confirm-file': 'freetvbox-backup-2026-12-23.json',
   'confirm-file-older': 'Changes you made after 14 December 2026, 8:15 pm aren’t in this file.',
   'confirm-fresh': 'Your old Freetvbox and Fetch settings stay on the hard drive, but',
   'confirm-computer': 'They’re on this computer.',
   'confirm-computer-fresh': 'your old Freetvbox settings stay on this computer, but',
   'confirm-first-file': 'What you’d set up on the Fetch software.',
   'confirm-unread': 'Your recordings and settings are safe on the hard drive, but the installer couldn’t read them just now.',
+  'confirm-fetch-unread-without-tv': 'Your Fetch recordings and settings stay on the hard drive.',
+  'confirm-fetch-part-unread': 'Some Fetch recordings or settings on the hard drive couldn’t be read.',
+  'confirm-part-unread': 'Some recordings or settings on the hard drive couldn’t be read. They stay where they are.',
+  'confirm-part-unread-without-tv': 'Some recordings or settings on the hard drive couldn’t be read. They stay where they are.',
+  'confirm-fetch-unread': 'Some Fetch recordings or settings on the hard drive couldn’t be read. Nothing was deleted. You can install now and try to bring them in later.',
   'drive-ready-file': 'Saved on 23 December 2026, 6:05 pm.',
   'done-update': 'Freetvbox is updated',
   'done-repair': 'Freetvbox is repaired',
@@ -134,6 +148,22 @@ Object.assign(HEADINGS, {
   'no-signal-trial': 'TV isn’t tested',
   'no-signal-repair': 'Your channels, recordings and settings stay as they are.',
   'no-signal-steps': 'Skipped',
+  'progress-without-tv': 'Usually about 10 minutes',
+  'confirm-way-back-failed': 'confirm that the box will start the Fetch software.',
+  'confirm-way-back-failed-kept': 'confirm that the box will start the Fetch software.',
+  'confirm-way-back-changed': 'Leave the box on.',
+  'confirm-bad-file': 'That file is not a Freetvbox backup.',
+  'progress-without-tv-steps': 'Skipped',
+  'progress-stopped-steps': 'The install stopped',
+  'done-without-tv-file': 'restore your backup file in the web app',
+  'confirm-without-tv': 'Your Fetch recordings and settings stay on the hard drive.',
+  'confirm-without-tv-trial': 'the installer can check only that a video plays.',
+  'confirm-without-tv-nothing': 'If you have a Freetvbox backup file, restore it after the scan',
+  'confirm-without-tv-file': 'Restore your backup file after the scan',
+  'confirm-without-tv-installs': 'Your recordings and settings stay where they are.',
+  'confirm-trial': 'does not start, record and play TV',
+  'confirm-has-channels': 'Install Freetvbox on this box?',
+  'unfinished-install-without-tv': 'You chose to install without TV channels.',
   'done-without-tv': 'Freetvbox is ready, without TV channels',
   'done-without-tv-trial': 'TV hasn’t been tested on this version of the box.',
   'installed-needs-scan': 'The box has no TV channels yet.',
@@ -143,7 +173,7 @@ Object.assign(HEADINGS, {
   'ssh-removing': 'Removing Freetvbox',
   'ssh-removed': 'Freetvbox is removed from this box',
   'progress-stopped-trial': 'The box is back in Service Mode. Don’t press the number keys.',
-  'bring-in-deleting': 'Delete them',
+  'bring-in-deleting': 'Delete them…',
   'bring-in-failed': 'Bringing in your recordings stopped',
   'uninstall-failed-delete': 'Your Fetch recordings are safe.',
   'done-reinstall': 'If you used these, set them up again',
@@ -168,7 +198,7 @@ Object.assign(HEADINGS, {
   'find-searching': 'Type the IP address shown on the TV',
   'find-nothing': 'Settings › Privacy &amp; Security › Local Network.',
   'hidden-question': 'Let the installer find the box',
-  'hidden-looking': 'Looking for the box…',
+  'hidden-looking': 'Searching for the box…',
   'hidden-no-reply': 'its address didn’t show up.',
   'hidden-not-here': 'no sign of the box on this network.',
   'hidden-in-use': 'Another device on your network uses 10.0.0.88.',
@@ -277,6 +307,7 @@ test('an unfinished install has one main button, and a way to the other choices'
   assert.deepEqual(buttonsOf('unfinished-install'), ['quiet back', 'primary carry-on'])
   assert.match(renderParts(fixtures['unfinished-install']).view, /data-action="other-way">Repair or uninstall instead</)
   assert.doesNotMatch(renderParts(fixtures['find-unfinished-install']).view, /Ready to install/)
+  assert.doesNotMatch(renderParts(fixtures['find-no-reply']).view, /Ready to install|is-ready/)
 })
 
 test('the PhoenixDVR stick question has Stop as the main button', () => {
@@ -318,14 +349,15 @@ test('the step bar names the action on a box that has Freetvbox', () => {
 
 test('the way back to Fetch shows only when the box can take it, and a line tells the other way', () => {
   const has = (facts) => /data-action="go-back-to-fetch"/.test(renderParts({...fixtures.confirm,
-    facts: {...fixtures.confirm.facts, ...facts}}).actions)
+    facts: {...fixtures.confirm.facts, ...facts}}).view)
   assert.deepEqual([has({}), has({canGoBack: false})], [true, false])
+  assert.deepEqual(buttonsOf('confirm'), ['quiet back', 'primary install'])
   assert.doesNotMatch(renderParts(fixtures.confirm).view, /finish the install first/)
 })
 
 for (const name of ['confirm-going-back', 'older-box-going-back']) test(`every button on ${name} is off`, () => {
   const {view, actions} = renderParts(fixtures[name])
-  assert.match(actions, /Going back to Fetch…/)
+  assert.match(view, /class="progress is-busy"[^]*Going back to Fetch…/)
   for (const [button] of (view + actions).matchAll(/<button[^>]*>/g)) assert.match(button, / disabled/)
 })
 
@@ -336,8 +368,11 @@ test('during the delete every tick, source and button is off', () => {
 
 test('a box from another computer cannot be continued, and a stopped uninstall keeps its words', () => {
   for (const name of ['find-locked', 'find-locked-uninstall']) {
-    assert.match(renderParts(fixtures[name]).actions, /data-action="continue" disabled/)
+    assert.deepEqual(buttonsOf(name), ['quiet start-over', 'quiet search', 'primary quit'], name)
   }
+  const withAnother = {...fixtures['find-locked'],
+    boxes: [...fixtures['find-locked'].boxes, fixtures.installed.box]}
+  assert.match(renderParts(withAnother).actions, /data-action="continue" disabled/)
   const named = renderParts({...fixtures['find-locked'],
     boxes: [{...fixtures['find-locked'].boxes[0], installedFrom: 'Lounge-iMac'}]}).view
   assert.match(named, /installed on this box from Lounge-iMac\./)
@@ -384,8 +419,32 @@ test('Cancel stands beside the code from the TV', () => {
   assert.match(renderParts(fixtures['pairing-code']).overlay, /data-answer="cancel">Cancel</)
 })
 
-test('Confirm says the usual time, and names the factory version only when it is not tested', () => {
-  assert.match(renderParts(fixtures.confirm).actions, /Usually about 20 minutes\./)
+test('the button bar holds buttons only, at most two beside the main one, on every screen', () => {
+  for (const [name, fixture] of Object.entries(fixtures)) {
+    const {actions} = renderParts(fixture)
+    assert.equal(textOf(actions.replace(/<button[^]*?<\/button>/g, '')).trim(), '', name)
+    assert.ok(buttonsOf(name).filter((button) => button.startsWith('quiet')).length <= 2, name)
+  }
+})
+
+test('every wait outside a run shows a moving bar', () => {
+  for (const name of ['installed-reading', 'bring-in-deleting', 'confirm-going-back',
+    'older-box-going-back', 'no-reply-checking', 'report-reading', 'find-checking', 'hidden-looking']) {
+    assert.match(renderParts(fixtures[name]).view, /class="progress is-busy"/, name)
+  }
+  const checking = {...fixtures['unfinished-install'], checking: true}
+  assert.match(renderParts(checking).view, /class="progress is-busy"[^]*Checking the box…/)
+  const starting = {...fixtures['progress-copy'], phases: []}
+  assert.match(renderParts(starting).view, /class="progress is-busy"[^]*Connecting to the box…/)
+})
+
+test('the MAC address of a box shows only when more than one box is listed', () => {
+  const has = (boxes) => /MAC/.test(renderParts({...fixtures.installed, boxes}).view)
+  const {box} = fixtures.installed
+  assert.deepEqual([undefined, [box], [box, {...box, host: '192.168.1.57'}]].map(has), [false, false, true])
+})
+
+test('Confirm names the factory version only when it is not tested', () => {
   assert.doesNotMatch(renderParts(fixtures.confirm).view, /Factory version|tuners/)
   assert.match(renderParts(fixtures['confirm-full']).view, /Factory version 1\.0\.1832 \(not tested\)/)
 })
@@ -394,7 +453,7 @@ test('Get ready goes on only with the ownership tick', () => {
   const {view, actions} = renderParts(fixtures['before-you-start'])
   assert.match(view, /role="checkbox" aria-checked="false"\s+data-action="toggle-ownership"/)
   assert.match(actions, /data-action="show-service-mode" disabled>Next</)
-  assert.match(actions, /Tick the line above to go on\./)
+  assert.match(view.replace(/\s+/g, ' '), /class="hint tick-hint">Tick this line to go on\./)
   assert.match(renderParts(fixtures['before-you-start-ticked']).actions,
     /data-action="show-service-mode">Next</)
   assert.match(view.replace(/\s+/g, ' '), /While an account is open, Fetch’s terms limit changes/)
@@ -415,7 +474,7 @@ test('the danger of the number keys stands beside a drawing of that screen, for 
     const [, note] = renderParts(fixtures[name]).view.split('class="danger-note"')
     assert.match(note, /<svg viewBox="0 0 200[^]*IP 10\.x\.x\.x/, name)
     assert.match(note, /some of those can erase data on the box\. Put the remote down now\./, name)
-    assert.match(renderParts(fixtures[name]).actions, /It often takes a few tries\./, name)
+    assert.match(renderParts(fixtures[name]).view, /It often takes a few tries\./, name)
   }
 })
 
@@ -430,13 +489,15 @@ test('the start screen has two paths and no other action', () => {
 test('Bring in shows only when something is left, or when that is not known yet', () => {
   const hasImport = (name) => /data-option="bring-in"/.test(renderParts(fixtures[name]).view)
   assert.deepEqual(['installed', 'installed-same', 'installed-new-computer', 'installed-unread',
-    'installed-nothing-left', 'installed-newer'].map(hasImport), [true, true, true, true, false, false])
+    'installed-fetch-unread', 'installed-nothing-left', 'installed-newer'].map(hasImport),
+  [true, true, true, true, true, false, false])
 })
 
 test('Finish uninstall says what the first choice does with the recordings', () => {
   const view = (level) => renderParts({...fixtures.unfinished,
     box: {...fixtures.unfinished.box, level}}).view
-  assert.match(view('a'), /so they stay\./)
+  assert.match(view('a'), /<p>Your Freetvbox recordings and settings stay\.</)
+  assert.doesNotMatch(view('a'), /You chose/)
   assert.match(view('b'), /so they go for good\./)
   assert.doesNotMatch(view(null), /You chose/)
 })
@@ -460,7 +521,8 @@ test('a report can be copied from every box with Freetvbox, a newer one too', ()
 
 test('the report page has one main button for each end, and Back while it reads', () => {
   assert.deepEqual(buttonsOf('report-reading'), ['quiet back'])
-  assert.deepEqual(buttonsOf('report-ready'), ['quiet back', 'quiet copy-report', 'primary save-report'])
+  assert.deepEqual(buttonsOf('report-ready'), ['quiet back', 'primary quit'])
+  assert.match(renderParts(fixtures['report-ready']).view, /data-action="save-report">Save as a file<[^]*data-action="copy-report">Copy again</)
   assert.deepEqual(buttonsOf('report-no-reply'), ['quiet back', 'primary read-report'])
   assert.deepEqual(buttonsOf('report-other-computer'), ['quiet back', 'primary quit'])
   const noReply = renderParts(fixtures['report-no-reply']).view
@@ -507,7 +569,8 @@ test('the last screen says deleted only when the app saw it', () => {
   assert.match(words({level: 'b', filesStay: false}), /settings are deleted\./)
   for (const level of ['a', 'b']) {
     const stay = words({level, filesStay: true})
-    assert.match(stay, /Some Freetvbox files couldn’t be deleted and stay on the hard drive\./)
+    assert.match(stay, /Some Freetvbox files couldn’t be removed, so they stay on the hard drive\. Any Fetch recordings among them are kept/)
+    assert.doesNotMatch(stay, /with your Fetch recordings/)
     assert.doesNotMatch(stay, /settings are deleted|install Freetvbox again/)
   }
   assert.doesNotMatch(words({level: 'b', filesStay: null}), /settings are deleted/)
@@ -517,7 +580,7 @@ test('the last screen says deleted only when the app saw it', () => {
 
 test('an uninstall that ends in Service Mode never speaks of Fetch', () => {
   const box = {...fixtures.unfinished.box, level: 'c'}
-  assert.match(renderParts({...fixtures.unfinished, box}).view, /put the box in Service Mode/)
+  assert.match(renderParts({...fixtures.unfinished, box}).view, /put the box in Service\sMode/)
   assert.doesNotMatch(renderParts({...fixtures.unfinished, box}).view, /Fetch software/)
   assert.doesNotMatch(renderParts({...fixtures['no-reply'], box}).view, /Welcome to Fetch/)
 })
@@ -675,7 +738,9 @@ test('the Confirm screen has a tick for each recording kind and one choice of se
 
 test('the backup row asks for a file, then shows its name and a way to change it', () => {
   const row = (screen) => renderParts(fixtures[screen]).view
-  assert.match(row('confirm'), /data-action="choose-file"[^>]*>Choose file</)
+  for (const name of ['confirm', 'confirm-no-file', 'confirm-first']) {
+    assert.match(row(name), /class="btn is-small"\s+data-action="choose-file"[^>]*>Choose file</, name)
+  }
   assert.match(row('confirm-file'),
     />freetvbox-backup-2026-12-23\.json<\/span><\/span>\s+<button[^>]+data-action="choose-file"[^>]*>Change</)
   const hostile = {...fixtures['confirm-file'], sources: {...fixtures['confirm-file'].sources,
@@ -705,10 +770,11 @@ test('the wall switch is named only when the last restart is slow', () => {
   assert.doesNotMatch(flatView({...fixtures['progress-restart'], isSlow: true}), /at the wall/)
 })
 
-test('finished steps are one line, and Show every step lists them all', () => {
+test('finished steps are one line on a stopped page, and Show every step lists them all', () => {
   const rows = (name) => renderParts(fixtures[name]).view.match(/<li class="phase /g).length
-  assert.match(flatView(fixtures['progress-running']), /4 steps done.*Find TV channels.*Next: Record a 30-second test/)
-  assert.deepEqual([rows('progress-running'), rows('progress-steps')], [3, 8])
+  assert.match(flatView(fixtures['progress-running']), /Step 5 of 8.*Find TV channels.*Next: Record a 30-second test/)
+  assert.match(flatView(fixtures.progress), /4 steps done.*Find TV channels/)
+  assert.deepEqual([rows('progress-running'), rows('progress'), rows('progress-steps')], [2, 2, 8])
 })
 
 test('text from the box is escaped', () => {
@@ -770,7 +836,7 @@ test('the ownership check has the three lines, the tick label and the link', () 
   assert.match(overlay, /The box is yours: you bought it, or your internet provider let you keep it\. Boxes on hire, or with instalments still owing, belong to the provider until paid off\./)
   assert.match(overlay, /Your Fetch account is closed, not just paused or suspended\. While an account is open, Fetch’s terms limit changes to the box software\./)
   assert.match(overlay, /This box is mine to change, and my Fetch account is closed\./)
-  assert.match(overlay, /data-action="open-ownership">Is my box mine to change\?/)
+  assert.match(overlay, /data-action="open-ownership">How to check/)
 })
 
 test('the way back to Fetch quotes the real labels of Start and Uninstall', () => {
@@ -912,28 +978,54 @@ test('a failed connection keeps the address, with the message in the same panel'
 
 test('a box with no memory setting has one main button, back to Fetch, and the details to copy', () => {
   for (const name of ['older-box', 'older-box-failed']) {
-    assert.deepEqual(buttonsOf(name), ['quiet back', 'primary go-back-to-fetch'], name)
+    assert.deepEqual(buttonsOf(name), ['quiet back', 'quiet quit', 'primary go-back-to-fetch'], name)
     assert.match(renderParts(fixtures[name]).view, /data-action="copy-details"/)
-    assert.equal(/currently untested, so it may not help/.test(wordsOf(name)), name === 'older-box', name)
+    assert.equal(/We recommend going back to Fetch/.test(wordsOf(name)), name === 'older-box', name)
+    assert.doesNotMatch(wordsOf(name), /[Tt]wo people|may fix|may add/)
     assert.equal(/Nothing was changed/.test(wordsOf(name)), name === 'older-box', name)
     assert.doesNotMatch(wordsOf(name), /MEMCONFIG|RUNLEVEL=|freetvbox (doctor|start-fetch)/)
   }
 })
 
-test('the notice after a failed way back names the button of its own page', () => {
-  for (const [name, label] of Object.entries(GO_BACK_BUTTONS)) {
-    const {actions} = renderParts(fixtures[name])
-    assert.equal(fixtures[name].screen, name)
-    assert.match(actions, new RegExp(`data-action="go-back-to-fetch"[^>]*>${label}<`), name)
-    assert.equal(nameButton({text: 'Then click Try again.', buttons: [label]}), `Then click ${label}.`)
+test('a box from PhoenixDVR gets the same button, and the way back to PhoenixDVR', () => {
+  assert.deepEqual(buttonsOf('older-box-phoenix'), buttonsOf('older-box'))
+  const words = wordsOf('older-box-phoenix')
+  assert.match(words, /put its USB stick back/)
+  assert.match(words, /leave the stick out and click Go\sback\sto\sFetch\./)
+  assert.match(words, /started without a memory setting that Freetvbox needs \(MEMCONFIG\)\./)
+  assert.doesNotMatch(words, /older boxes|We recommend|start-up setting|ask for help/)
+})
+
+test('the page after the way back says that files stay, and then promises no recordings in Fetch', () => {
+  const stay = wordsOf('back-to-fetch-files-stay')
+  assert.match(stay, /they stay on the hard drive\. Any Fetch recordings among them are kept, but the Fetch software doesn’t show them\./)
+  assert.doesNotMatch(stay, /Your Fetch recordings are still there/)
+  for (const name of ['back-to-fetch', 'older-box-back']) {
+    assert.match(wordsOf(name), /Your Fetch recordings are still there\./)
+    assert.doesNotMatch(wordsOf(name), /stay on the hard drive/)
   }
+})
+
+test('the stage of the way back shows on the page, with every button off', () => {
+  const {view, actions} = renderParts({...fixtures['older-box'], goingBack: 'Stage 4 of 9: <deleting> files…'})
+  assert.match(view, /Stage 4 of 9: &lt;deleting&gt; files…/)
+  assert.equal(actions.match(/<button/g).length, actions.match(/ disabled/g).length)
+})
+
+test('the way back to Fetch has one label on every page', () => {
+  for (const name of ['confirm', 'older-box']) {
+    const {view, actions} = renderParts(fixtures[name])
+    assert.match(view + actions, new RegExp(`data-action="go-back-to-fetch"[^>]*>${GO_BACK_BUTTON}<`), name)
+  }
+  assert.equal(nameButton({text: 'Then click Try again.', buttons: [GO_BACK_BUTTON]}), `Then click ${GO_BACK_BUTTON}.`)
+  assert.ok(wordsOf('back-to-fetch').includes(`click ${GO_BACK_BUTTON} again.`))
 })
 
 test('a box whose settings changed on the way back keeps no way to restart it, on either page', () => {
   const {notice} = fixtures['older-box-changed']
   for (const name of ['older-box', 'confirm']) {
     const {view, actions} = renderParts({...fixtures[name], notice})
-    assert.match(actions, /data-action="go-back-to-fetch" disabled/, name)
+    assert.doesNotMatch(view + actions, /data-action="go-back-to-fetch"(?! disabled)/, name)
     assert.doesNotMatch(actions, /data-action="back" disabled/, name)
     assert.equal(view.match(/data-action="copy-details"/g).length, 1, name)
     assert.doesNotMatch(view, /off and on at the wall/, name)
@@ -941,18 +1033,71 @@ test('a box whose settings changed on the way back keeps no way to restart it, o
 })
 
 test('the page warns that an update can close Service Mode before the way back', () => {
-  assert.match(wordsOf('older-box'), /can also close Service Mode/)
+  assert.match(wordsOf('older-box'), /A future update from Fetch may close Service\sMode\. If that happens, you won’t be able to install Freetvbox later\./)
 })
 
-test('after the way back, only a box with no memory setting gets the update steps', () => {
-  assert.match(wordsOf('older-box-back'), /don’t switch the box off.*Put the box in Service Mode again\..*install Freetvbox/)
-  assert.doesNotMatch(wordsOf('older-box-back'), /Cancel and go back/)
-  assert.doesNotMatch(wordsOf('back-to-fetch'), /System Update/)
+test('the page names left files only when there are any', () => {
+  assert.match(wordsOf('older-box-files'), /An earlier install left files on the box, and going back removes them\./)
+  assert.doesNotMatch(wordsOf('older-box'), /left files/)
+})
+
+test('a way back that stopped before its change does not say that the box may be back at Fetch', () => {
+  assert.match(wordsOf('older-box-failed'), /If the TV shows the Fetch software, the box went back/)
+  assert.doesNotMatch(wordsOf('older-box-stick'), /the box went back/)
+})
+
+test('a box with no reply gets an amber label, one warning and Try again, but not while it is checked', () => {
+  const {view, actions} = renderParts(fixtures['find-no-reply'])
+  assert.match(view, /row-side is-no-reply"><svg[^]*No reply from the box/)
+  assert.equal(view.split('class="notice').length, 2)
+  assert.match(actions, /data-action="continue"[^>]*>\s*Try again/)
+  assert.match(actions, /Search again/)
+  assert.match(view, /<p class="notice is-warning has-icon" role="status">/)
+  for (const more of [{checking: true}, {searching: true}, {isAddressOpen: true}]) {
+    assert.doesNotMatch(renderParts({...fixtures['find-no-reply'], ...more}).view, /didn’t answer/, JSON.stringify(more))
+  }
+  assert.doesNotMatch(renderParts(fixtures['find-the-box']).view, /is-no-reply|didn’t answer/)
+})
+
+test('Fetch data that cannot be read is named once on Confirm, with and without TV channels', () => {
+  const count = (state) => renderParts(state).view.split('Some Fetch recordings or settings on the hard drive').length - 1
+  for (const name of ['confirm-fetch-unread', 'confirm-fetch-unread-without-tv', 'confirm-fetch-part-unread']) {
+    for (const withoutTv of [false, true]) assert.equal(count({...fixtures[name], withoutTv}), 1, `${name} ${withoutTv}`)
+  }
+  for (const name of ['confirm-first', 'confirm-without-tv', 'confirm-unread']) assert.equal(count(fixtures[name]), 0, name)
+  assert.match(wordsOf('confirm-fetch-unread-without-tv'), /Your Fetch recordings and settings stay on the hard drive\. .*Bring in recordings or settings/)
+})
+
+test('what the hard drive did not give is said exactly once on Confirm, in every mix', () => {
+  const {sources: found} = fixtures['confirm-file']
+  const said = /couldn’t be read\.|couldn’t read them just now/g
+  for (const withoutTv of [false, true]) {
+    for (const lastInstall of [null, found.lastInstall]) for (const fetch of [null, found.fetch]) for (const file of [null, found.file]) {
+      for (const [isUnread, isFetchUnread] of [[true, false], [false, true], [true, true], [false, false]]) {
+        const sources = {...found, lastInstall, fetch, file, isUnread, isFetchUnread}
+        const {view} = renderParts({...fixtures['confirm-file'], source: 'fresh', withoutTv, sources})
+        const mix = JSON.stringify({withoutTv, lastInstall: Boolean(lastInstall), fetch: Boolean(fetch), file: Boolean(file), isUnread, isFetchUnread})
+        assert.equal((view.match(said) ?? []).length, isUnread || isFetchUnread ? 1 : 0, mix)
+        assert.ok((view.match(/stay where they are/g) ?? []).length < 2, mix)
+      }
+    }
+  }
+})
+
+test('the later Bring in page has its own notice and nothing about an install', () => {
+  const screen = fixtures['bring-in-fetch']
+  const view = renderParts({...screen, sources: {...screen.sources, isFetchUnread: true}}).view
+  assert.doesNotMatch(view, /You can install now|couldn’t be read/)
+})
+
+test('after the way back, an older box gets no steps for an update', () => {
+  assert.match(wordsOf('older-box-back'), /Wait for “Welcome to Fetch”.*still shows the Service Mode screen after 5 minutes/)
+  assert.doesNotMatch(wordsOf('older-box-back'), /update/i)
 })
 
 test('a stopped erase has no Back, and a drive that may hold recordings has a way to ask', () => {
   assert.doesNotMatch(renderParts(fixtures['erase-failed']).actions, />Back</)
-  assert.match(renderParts(fixtures['drive-failed']).actions, />Back</)
+  assert.match(renderParts(fixtures['drive-failed']).actions, />Back to the start</)
   const {view} = renderParts(fixtures['drive-keep'])
   assert.match(view, /Open the hard drive guide<[\s\S]*data-action="post-on-github">Start a discussion on GitHub</)
   assert.doesNotMatch(view + renderParts(fixtures['erase-failed']).view, /&#39;/)
@@ -965,10 +1110,10 @@ test('the delete of old Fetch recordings is offered only when there are any', ()
   }
   const facts = fixtures['installed-old-fetch'].boxFacts
   const withFiles = (fetchFiles) => ({boxFacts: {...facts, fetchFiles}})
-  assert.ok(offers('installed-old-fetch') && offers('bring-in-old-fetch'))
+  assert.ok(offers('installed-old-fetch'))
+  assert.equal(offers('bring-in-old-fetch'), false)
   for (const fetchFiles of [null, {...facts.fetchFiles, recordings: 0}]) {
     assert.equal(offers('installed-old-fetch', withFiles(fetchFiles)), false)
-    assert.equal(offers('bring-in-old-fetch', withFiles(fetchFiles)), false)
   }
   assert.equal(offers('installed-newer', {boxFacts: facts}), false)
 })

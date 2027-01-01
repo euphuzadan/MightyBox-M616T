@@ -1,6 +1,10 @@
 #include <string.h>
 #include "pip_rules.h"
 
+static int arrival_is_calm(struct pip_arrival *arrival, const struct pip_look *look,
+  int64_t now_ms);
+static enum pip_proof proof_found(struct pip_arrival *arrival, const struct pip_look *look,
+  int64_t now_ms);
 static int scaled(int design_value, int display_side, int design_side);
 static int on_left(int corner);
 static int on_bottom(int corner);
@@ -80,28 +84,52 @@ void pip_arrival_begin(struct pip_arrival *arrival, uint32_t displayed_before) {
   *arrival = (struct pip_arrival){.displayed_before = displayed_before};
 }
 
+void pip_arrival_wait_for_calm(struct pip_arrival *arrival, int64_t limit_ms) {
+  arrival->calm_limit_ms = limit_ms;
+}
+
+void pip_arrival_hold_calm(struct pip_arrival *arrival, int64_t now_ms) {
+  arrival->calm_since_ms = now_ms;
+}
+
 int pip_arrival_look(struct pip_arrival *arrival, const struct pip_look *look, int64_t now_ms) {
   if (arrival->proof) return 1;
+  const int calm = arrival_is_calm(arrival, look, now_ms);
+  const enum pip_proof found = proof_found(arrival, look, now_ms);
+  if (calm) arrival->proof = found;
+  return arrival->proof != PIP_PROOF_NONE;
+}
+
+static int arrival_is_calm(struct pip_arrival *arrival, const struct pip_look *look,
+  int64_t now_ms) {
+  if (now_ms >= arrival->calm_limit_ms) return 1;
+  const int counts = look->readable && look->displayed != arrival->counted;
+  const int stood = now_ms - arrival->counted_ms > PIP_CALM_STAND_MS;
+  if (stood || (counts && look->displayed < arrival->counted)) arrival->calm_since_ms = now_ms;
+  if (counts) {
+    arrival->counted = look->displayed;
+    arrival->counted_ms = now_ms;
+  }
+  return now_ms - arrival->calm_since_ms >= PIP_CALM_MS;
+}
+
+static enum pip_proof proof_found(struct pip_arrival *arrival, const struct pip_look *look,
+  int64_t now_ms) {
   if (!look->readable) {
     if (!arrival->unreadable_since_ms) arrival->unreadable_since_ms = now_ms;
-    if (now_ms - arrival->unreadable_since_ms >= PIP_DOUBT_MS) {
-      arrival->proof = PIP_PROOF_UNREADABLE;
-    }
-    return arrival->proof != PIP_PROOF_NONE;
+    const int in_doubt = now_ms - arrival->unreadable_since_ms >= PIP_DOUBT_MS;
+    return in_doubt ? PIP_PROOF_UNREADABLE : PIP_PROOF_NONE;
   }
   arrival->unreadable_since_ms = 0;
   if (!look->displayed || look->displayed < arrival->displayed_before) arrival->fresh = 1;
-  if (arrival->fresh && look->displayed >= PIP_DISPLAYED_ENOUGH) {
-    arrival->proof = PIP_PROOF_DISPLAYED;
-  }
   if (look->pts && look->pts != arrival->pts) {
     if (arrival->pts && !arrival->moves++) arrival->moving_since_ms = now_ms;
     arrival->pts = look->pts;
   }
+  if (arrival->fresh && look->displayed >= PIP_DISPLAYED_ENOUGH) return PIP_PROOF_DISPLAYED;
   const int moving = arrival->moves >= PIP_DOUBT_MOVES &&
     now_ms - arrival->moving_since_ms >= PIP_DOUBT_MS;
-  if (!arrival->proof && moving) arrival->proof = PIP_PROOF_MOVING;
-  return arrival->proof != PIP_PROOF_NONE;
+  return moving ? PIP_PROOF_MOVING : PIP_PROOF_NONE;
 }
 
 static int scaled(int design_value, int display_side, int design_side) {

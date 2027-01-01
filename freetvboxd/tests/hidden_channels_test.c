@@ -18,6 +18,7 @@ static void test_unknown_channel_is_refused(void);
 static void test_survives_a_reload(void);
 static void test_skips_malformed_lines(void);
 static void test_lists_hidden_uuids(void);
+static void test_keeps_twins_hidden(void);
 static void write_file(const char *text);
 static void read_file(char *out, size_t size);
 static struct ui_channel channel(int number, const char *name, const char *uuid);
@@ -37,6 +38,7 @@ int main(void) {
   test_survives_a_reload();
   test_skips_malformed_lines();
   test_lists_hidden_uuids();
+  test_keeps_twins_hidden();
   unlink(path);
   if (failures) {
     fprintf(stderr, "hidden_channels_test: %d failure%s\n", failures, failures == 1 ? "" : "s");
@@ -192,6 +194,22 @@ static void test_lists_hidden_uuids(void) {
   hidden_channels_apply(channels, 3);
   hidden_channels_describe_json(json, sizeof json);
   expect(!strcmp(json, "{\"channels\":[]}\n"), test, "an empty list");
+}
+
+static void test_keeps_twins_hidden(void) {
+  const char *test = "twins";
+  write_file("aaa\t2\tABC TV\n");
+  hidden_channels_load(path);
+  expect(hidden_channels_has("bbb", 2, "ABC TV"), test, "one entry hides both twins");
+  expect(!hidden_channels_has("bbb", 350, "ABC TV"), test, "until one has another number");
+  expect(!hidden_channels_keep("aaa", 2, "ABC TV") && !hidden_channels_keep("bbb", 2, "ABC TV"),
+    test, "each gets its own entry");
+  char saved[256];
+  read_file(saved, sizeof saved);
+  expect(!strcmp(saved, "aaa\t2\tABC TV\nbbb\t2\tABC TV\n"), test, "once, in the file");
+  struct ui_channel channels[] = {channel(2, "ABC TV", "aaa"), channel(350, "ABC TV", "bbb"),
+    channel(7, "7", "ccc")};
+  expect(hidden_channels_apply(channels, 3) == 2, test, "both stay hidden after the new number");
 }
 
 static void write_file(const char *text) {

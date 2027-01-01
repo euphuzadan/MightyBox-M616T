@@ -1,9 +1,9 @@
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "folder_reader.h"
 #include "region_lists.h"
 #include "stamped_file.h"
 
@@ -186,18 +186,18 @@ static int read_list(const char *path) {
 }
 
 static void remove_other_lists(const struct freeview_choice *choice) {
-  DIR *handle = opendir(directory);
+  struct folder_reader *handle = folder_open(directory);
   if (!handle) return;
-  struct dirent *entry;
-  while ((entry = readdir(handle))) {
-    const char *suffix = strstr(entry->d_name, LIST_SUFFIX);
-    const int is_list = !strncmp(entry->d_name, LIST_PREFIX, strlen(LIST_PREFIX)) && suffix;
-    if (!is_list || is_chosen(entry->d_name, choice)) continue;
+  struct folder_entry entry;
+  while (folder_next(handle, &entry) > 0) {
+    const char *suffix = strstr(entry.name, LIST_SUFFIX);
+    const int is_list = !strncmp(entry.name, LIST_PREFIX, strlen(LIST_PREFIX)) && suffix;
+    if (!is_list || is_chosen(entry.name, choice)) continue;
     char path[PATH_TEXT * 2];
-    path_of(entry->d_name, path, sizeof path);
+    path_of(entry.name, path, sizeof path);
     unlink(path);
   }
-  closedir(handle);
+  folder_close(handle);
 }
 
 static int is_chosen(const char *name, const struct freeview_choice *choice) {

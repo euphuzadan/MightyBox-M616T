@@ -86,7 +86,7 @@ list_files() {
   {
     list_records .
     [ -L $originals ] || [ ! -d $originals ] || { list_records $originals; list_set_aside; }
-  } | without_needed_details | sort -k1,1n -k2,2n
+  } | without_needed_details | sort -n
 }
 
 list_records() {

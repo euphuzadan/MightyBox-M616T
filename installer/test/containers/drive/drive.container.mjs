@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import {WORK_DIR} from '../../../src/drive-script.js'
 import {inspectDrive, setUpDrive} from '../../../src/drive-setup.js'
 import {attach, codeOf, GB, hashOf, isReady, makeImage, MODEL, ONE_TB, partitionOf, POLL, SATA,
   SERVICE_MODE, setUp, shellFor, SMALL, tool, ui, USB, wantedFrom, withBadPart, writeAt}
@@ -29,6 +30,24 @@ const refuses = async ({image, expected, layout = {}, inspected = expected}) => 
   fs.rmSync(image)
 }
 
+const TWO_TB = 2000398934016
+
+const MODEL_FILE = '"$(dirname "$0")/../sys/block/sda/device/model"'
+
+const setUpWithTool = async ({image, script}) => {
+  const folder = fs.mkdtempSync('/var/tmp/format-tool-')
+  const calls = path.join(folder, 'calls')
+  const keptLog = path.join(folder, 'log')
+  const {code} = await setUp({image, shims: {
+    'mkfs.xfs': `echo "$*" >> ${calls}\n${script}`,
+    rm: `[ "$*" != "-f ${WORK_DIR}/pid" ] || cat ${WORK_DIR}/log > ${keptLog}\nexec /box/rm "$@"`,
+  }})
+  const read = (file) => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+  const [formats, log] = [read(calls).trim().split('\n'), read(keptLog)]
+  fs.rmSync(folder, {recursive: true})
+  return {code, formats, log}
+}
+
 test('a blank 1 TB drive gets one partition with an empty XFS file system', async () => {
   const image = makeImage({bytes: ONE_TB})
   const {inspected, code} = await setUp({image})
@@ -51,6 +70,69 @@ test('the old format tool, near the age of the one on the box, makes a sound fil
   } finally {
     box.close()
   }
+  fs.rmSync(image)
+})
+
+test('each file number on the biggest drive fits in 32 bits, for the 32-bit programs of the box', async () => {
+  const image = makeImage({bytes: TWO_TB})
+  const {code} = await setUp({image, shims: {'mkfs.xfs': 'exec /old/mkfs.xfs "$@"'}})
+  assert.equal(code, 'test-failed', 'the kernel of this machine does not mount the old XFS version')
+  const box = attach({image})
+  try {
+    const facts = tool(`xfs_db -r -c 'sb 0' -c 'p inodesize agcount agblklog inopblog' ${partitionOf(box)}`)
+    const [size, groups, blockBits, inodeBits] = [...facts.matchAll(/= (\d+)/g)].map(([, value]) => Number(value))
+    assert.equal(size, 512)
+    assert.ok(groups * 2 ** (blockBits + inodeBits) <= 2 ** 32, facts)
+  } finally {
+    box.close()
+  }
+  fs.rmSync(image)
+})
+
+test('a format tool that refuses the inode size formats at the second try, and the log says so', async () => {
+  const image = makeImage()
+  const {code, log, formats} = await setUpWithTool({image, script: `case " $* " in *" size=512 "*) ` +
+    `echo "unknown option -i" >&2; exit 1 ;; esac\nexec /new/mkfs.xfs "$@"`})
+  assert.equal(code, 'done')
+  assert.match(log, /^AGAIN format without -i size=512: unknown option -i$/m)
+  assert.deepEqual(formats.map((words) => words.startsWith('-i size=512 ')), [true, false])
+  isReady({image})
+  fs.rmSync(image)
+})
+
+test('a format tool that works runs once', async () => {
+  const image = makeImage()
+  const {code, log, formats} = await setUpWithTool({image, script: 'exec /new/mkfs.xfs "$@"'})
+  assert.equal(code, 'done')
+  assert.doesNotMatch(log, /AGAIN format/)
+  assert.equal(formats.length, 1)
+  fs.rmSync(image)
+})
+
+test('a format that fails both times is a failed format', async () => {
+  const image = makeImage()
+  const {code, log, formats} = await setUpWithTool({image, script: 'echo "no space for the log" >&2; exit 1'})
+  assert.equal(code, 'format-failed')
+  assert.match(log, /^STOP format-failed no space for the log$/m)
+  assert.equal(formats.length, 2)
+  fs.rmSync(image)
+})
+
+test('a failed format gives both reasons when they differ', async () => {
+  const image = makeImage()
+  const {code, log} = await setUpWithTool({image, script: `case " $* " in *" size=512 "*) ` +
+    'echo "write error" >&2 ;; *) echo "existing file system" >&2 ;; esac; exit 1'})
+  assert.equal(code, 'format-failed')
+  assert.match(log, /^STOP format-failed write error; then: existing file system$/m)
+  fs.rmSync(image)
+})
+
+test('another drive that took the place during the first format is never formatted', async () => {
+  const image = makeImage()
+  const {code, formats} = await setUpWithTool({image, script:
+    `echo OTHER > ${MODEL_FILE}; echo "write error" >&2; exit 1`})
+  assert.equal(code, 'other-mark')
+  assert.equal(formats.length, 1)
   fs.rmSync(image)
 })
 

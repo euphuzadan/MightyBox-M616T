@@ -6,8 +6,7 @@ import path from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {DatabaseSync} from 'node:sqlite'
-import {parseDumpRows, parseDumps, parseWebSql, parseDvb, snapshotCommand, SNAPSHOT_DIR,
-  sqliteOpener} from '../src/fetch-sources.js'
+import {parseDumpRows, parseDumps, parseWebSql, parseDvb, sqliteOpener} from '../src/fetch-sources.js'
 
 const ROW = 'INSERT INTO recordings(id,meta_data,name,description,episodeTitle) VALUES ("9565012","' +
   '{""channelName"":""10 HD"",""diskId"":12,""name"":""Example Show"",""episodeTitle"":' +
@@ -172,11 +171,4 @@ test('reads the Fetch channel scan', () => {
   assert.deepEqual(parseDvb('[{"lcn":7,"triplet":"4115:1282:1312","name":""},{"lcn":"x"}]'),
     [{lcn: 7, onid: 4115, tsid: 1282, sid: 1312}])
   assert.deepEqual(parseDvb(''), [])
-})
-
-test('the snapshot never overwrites an earlier one', () => {
-  const command = snapshotCommand()
-  assert.match(command, new RegExp(`^if \\[ -e ${SNAPSHOT_DIR}/taken \\]; then echo SNAPSHOT_KEPT`))
-  assert.match(command, /chmod 700/)
-  assert.equal(command.includes('hybroad_wifi'), false)
 })

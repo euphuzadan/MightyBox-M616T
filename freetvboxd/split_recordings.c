@@ -1,5 +1,4 @@
 #define _GNU_SOURCE
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -16,6 +15,7 @@
 #include "cjson/cJSON.h"
 #include "disk_flush.h"
 #include "durable_file.h"
+#include "folder_reader.h"
 #include "large_file.h"
 #include "open_files.h"
 #include "recorded_length.h"
@@ -39,6 +39,7 @@
 #define BLOCK_PAUSE_US 40000
 #define FIRST_LOOK_SECONDS 120
 #define LOOK_SECONDS 60
+#define LOOK_AFTER_ERROR_SECONDS 600
 #endif
 #define FLUSH_EVERY_BLOCKS 32
 #define LONGEST_ADDED_SECONDS (12 * 3600)
@@ -53,7 +54,7 @@ static int pending_count;
 static int64_t looked_until;
 
 static void *join_when_finished(void *unused);
-static void find_changed_entries(void);
+static int find_changed_entries(void);
 static void add_pending(const char *name);
 static void join_pending(void);
 static int join_one(const char *name);
@@ -162,31 +163,34 @@ static void *join_when_finished(void *unused) {
   sleep(FIRST_LOOK_SECONDS);
   while (split_recordings_settle(data)) sleep(LOOK_SECONDS);
   for (;;) {
-    find_changed_entries();
+    const int unread = find_changed_entries();
     if (pending_count && !(restarting && restarting())) join_pending();
-    sleep(LOOK_SECONDS);
+    sleep(unread ? LOOK_AFTER_ERROR_SECONDS : LOOK_SECONDS);
   }
   return NULL;
 }
 
-static void find_changed_entries(void) {
+static int find_changed_entries(void) {
   char folder[PATH_MAX];
   snprintf(folder, sizeof folder, "%s" RECORDER_LOG, data);
-  DIR *entries = opendir(folder);
-  if (!entries) return;
+  struct folder_reader *entries = folder_open(folder);
+  if (!entries) return 0;
   int64_t newest = looked_until;
-  const struct dirent *entry;
-  while ((entry = readdir(entries))) {
-    if (entry->d_name[0] == '.') continue;
+  struct folder_entry entry;
+  int found;
+  while ((found = folder_next(entries, &entry)) > 0) {
+    if (entry.name[0] == '.') continue;
     char path[PATH_MAX];
-    join_path(path, folder, entry->d_name);
+    join_path(path, folder, entry.name);
     const int64_t changed = large_file_modified(path);
     if (changed < looked_until) continue;
     if (changed > newest) newest = changed;
-    add_pending(entry->d_name);
+    add_pending(entry.name);
   }
-  closedir(entries);
+  folder_close(entries);
+  if (found) return -1;
   looked_until = newest;
+  return 0;
 }
 
 static void add_pending(const char *name) {

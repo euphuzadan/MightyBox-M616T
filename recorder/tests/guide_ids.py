@@ -36,7 +36,7 @@ def main():
             return
         for mux in (WRONG, SHARED):
             api('idnode/save', node=json.dumps({'uuid': muxes[mux], 'eit_tsid_nocheck': 1}))
-        grab(len(GUIDES) - 1)
+        grab(len(GUIDES))
         print(f'CHANGED LATER {titles()}')
     finally:
         program.terminate()

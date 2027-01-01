@@ -57,6 +57,12 @@ Both lines above leave the `freetvbox` command on your computer. After that, ope
 freetvbox doctor 192.168.1.50
 ```
 
+The report on the screen is short enough to paste into GitHub, so long logs lose their middle. On a Mac or Linux, you can save the whole report to a file instead:
+
+```sh
+freetvbox doctor 192.168.1.50 > report.json
+```
+
 To update the command itself, run `freetvbox update`. That doesn't update your box.
 
 ## Find the IP address

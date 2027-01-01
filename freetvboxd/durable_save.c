@@ -19,6 +19,7 @@ static pthread_mutex_t pending_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t pending_added = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t write_lock = PTHREAD_MUTEX_INITIALIZER;
 static int worker_running;
+static int is_refused;
 
 static void start_worker_once(void);
 static void *save_when_due(void *argument);
@@ -53,6 +54,10 @@ void durable_save_soon(void) {
   }
   pthread_cond_signal(&pending_added);
   pthread_mutex_unlock(&pending_lock);
+}
+
+void durable_save_refuse(void) {
+  is_refused = 1;
 }
 
 void durable_save_flush(void) {
@@ -128,10 +133,11 @@ static void write_now(const char *path, durable_save_fill fill) {
     note_failed_write(path);
     return;
   }
+  is_refused = 0;
   fill(memory);
   const int filled = fclose(memory) == 0;
   char temporary[DURABLE_FILE_TEMPORARY_LIMIT];
-  FILE *file = filled ? durable_file_open(path, temporary, sizeof temporary) : NULL;
+  FILE *file = filled && !is_refused ? durable_file_open(path, temporary, sizeof temporary) : NULL;
   const int written = file && fwrite(text, 1, size, file) == size;
   const int committed = file && durable_file_commit(file, temporary, path) == 0;
   if (!written || !committed) note_failed_write(path);

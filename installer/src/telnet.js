@@ -8,9 +8,9 @@ export const openShell = async ({host, port = 23, password, passwordFor, timeout
   try {
     const {prompt, secret} = await logIn({session, password, passwordFor, timeoutMs, isSameBox})
     await session.prepare()
-    session.openStream = (program) => openStream({session, program,
-      open: () => openShell({host, port, password: secret, timeoutMs,
-        isSameBox: (next) => boxNameIn(next) === boxNameIn(prompt)})})
+    session.openAnother = () => openShell({host, port, password: secret, timeoutMs,
+      isSameBox: (next) => boxNameIn(next) === boxNameIn(prompt)})
+    session.openStream = (program) => openStream({session, program, open: session.openAnother})
   } catch (error) {
     session.close()
     throw error
@@ -135,6 +135,7 @@ const createSession = ({socket, host}) => {
     },
     prepare: async () => {
       write('stty -echo 2>/dev/null; PS1=""; PS2=""; export PS1 PS2\r\n')
+      write('(set +H) 2>/dev/null && set +H\r\n')
       await run({session, command: 'true', timeoutMs: 10000})
     },
     run: (command, options = {}) => run({session, command, ...options}),

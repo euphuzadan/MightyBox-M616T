@@ -34,6 +34,7 @@ read -r name
 PS1='# ' exec /bin/sh -i
 LOGIN
 chmod 755 /box/login.sh
+mkdir -p /box/home/hybroad/lib
 cp -a /box /box2
 for root in box box2; do
   for folder in proc sys dev; do mount --rbind /$folder /$root/$folder; done

@@ -29,12 +29,15 @@ dropped_on_keep="web-app-pairing tailscale bluetooth-remote wifi-password develo
 state=$home/uninstall
 requested=$state/requested
 unread_note=$home/uninstall-unread
+unread_folders_note=$home/uninstall-unread-folders
 plan_file=$state/plan
 done_file=$state/done
 failures_file=$state/failures
 started_file=$state/started
 changed_file=$state/freetvbox-changed
 handover_file=$state/handover
+back_to_fetch_file=$state/back-to-fetch
+unread_folders_file=$state/unread-folders
 screen_copy=$home/uninstall-screen
 cancelled_file=$state/cancelled
 screen_file=$state/screen
@@ -65,6 +68,7 @@ min_free_kb=1024
 action_count=0
 dry_run=0
 reason=
+unread_folders=
 stopped_advice="Don't unplug the box. Plug in a network cable, then uninstall again from a computer: furey.github.io/freetvbox/uninstall."
 computer_needed="This box needs a computer to uninstall. See furey.github.io/freetvbox/uninstall."
 
@@ -75,6 +79,7 @@ main() {
     request) request "${2:-}" ;;
     check) check_command ;;
     run) run_command "$2" ;;
+    back-to-fetch) back_to_fetch_command ;;
     cancel) cancel_command ;;
     expire) expire_command ;;
     status) status_command ;;
@@ -89,7 +94,7 @@ main() {
     setting) setting_command "$2" ;;
     version) echo "$uninstall_script_version" ;;
     *) echo "Use: uninstall.sh plan <a|b|c> | summary <a|b|c> | request <a|b|c> | check |" \
-      "run [--finish] | cancel | expire | status | export [file] | kept | kept-read <id> [dvr] |" \
+      "run [--finish] | back-to-fetch | cancel | expire | status | export [file] | kept | kept-read <id> [dvr] |" \
       "bring-back <id> | bring-back-games <id> | entries-done <id> | restore-settings | forget <id> [--brought-back] |" \
       "setting <file> | version" >&2
       exit 2 ;;
@@ -97,19 +102,24 @@ main() {
 }
 
 request() {
-  local level=$1 code
+  local level=$1 code unread_folders=
   valid_level "$level" || refuse_request 2 "Unknown uninstall level \"$level\"."
-  request_blocker
+  request_blocker "$level"
   code=$?
   [ $code = 0 ] || refuse_request $code "$reason"
   boot_files_handle_uninstall || refuse_request 6 "$computer_needed"
   rm -f $staged_settings $staged_settings.new
+  unread_folders_told || refuse_request 5 "$reason"
   local plan
   plan=$(build_plan "$level") || refuse_request 5 "$(plan_refusal)"
   printf '%s\n' "$plan" | plan_paths_allowed > /dev/null || refuse_request 5 "$(plan_refusal)"
-  [ "$level" = b ] || export_settings $staged_settings ||
-    refuse_request 5 "The settings to keep couldn't be written to the hard disk. Nothing was deleted. Free some space, then try again."
-  [ "$level" = b ] || unread_files_told || refuse_request 5 "$reason"
+  if [ "$level" != b ] && ! known_absent $data; then
+    export_settings $staged_settings ||
+      refuse_request 5 "The settings to keep couldn't be written to the hard disk. Nothing was deleted. Free some space, then try again."
+    unread_files_told || refuse_request 5 "$reason"
+  fi
+  things_readable "$level" || refuse_request 5 "$reason"
+  unread_folders_told || refuse_request 5 "$reason"
   save_request "$level" "$plan" ||
     refuse_request 5 "The box's settings storage can't be written to. Restart the box and try again."
   printf '%s\n' "$plan" | summary_of_plan
@@ -121,7 +131,7 @@ request() {
 request_blocker() {
   [ -f $requested ] && { reason="An uninstall is already waiting for the box to restart."; return 4; }
   [ -f $home/update/trial ] && { reason="An update is being checked. Try again in 10 minutes."; return 5; }
-  [ -f $home/pending ] && {
+  install_pending && {
     reason="The install isn't finished. Run the installer again, then uninstall."
     return 5
   }
@@ -130,6 +140,7 @@ request_blocker() {
   start_settings_ok || return 5
   storage_writable || return 5
   layout_ok || return 5
+  things_readable "$1" || return 5
   return 0
 }
 
@@ -147,6 +158,7 @@ save_request() {
   rm -rf $state.new || return 1
   mkdir -p $state.new || return 1
   printf '%s\n' "$2" > $state.new/plan || return 1
+  [ -z "$unread_folders" ] || printf '%s\n' "$unread_folders" > $state.new/unread-folders || return 1
   echo "$1 $(date +%s)" > $state.new/requested.new || return 1
   sync
   rm -rf $state && mv $state.new $state || return 1
@@ -184,14 +196,14 @@ freetvbox_intact() {
 }
 
 install_pending() {
-  [ -f $home/pending ]
+  [ -z "$UNINSTALL_NEVER_STARTS" ] && [ -f $home/pending ]
 }
 
 run_command() {
   install_pending && { echo "UNINSTALL_RUN skipped: an install is in progress"; return 3; }
   if [ "$1" = --finish ]; then
     started || { echo "REFUSED No started uninstall to finish on this box."; return 4; }
-    rm -f $failures_file
+    [ -n "$UNINSTALL_NEVER_STARTS" ] || rm -f $failures_file
   fi
   load_request || { show_screen stopped "Uninstall stopped" "$reason"; return 2; }
   rm -f $install_hold
@@ -199,7 +211,7 @@ run_command() {
   [ -f $handover_file ] && { hand_over; return $?; }
   local step result
   for step in $steps; do
-    step_done $step && continue
+    step_holds $step && continue
     show_progress $step
     reason=
     if ! run_step $step; then
@@ -216,12 +228,13 @@ run_command() {
 }
 
 hand_over() {
+  echo "handed over"
   : > $handover_file
   sync
   log "handing over to the Fetch software with Freetvbox files left on the disk"
   local step
   for step in boot-settings hook restart; do
-    step_done $step && continue
+    step_holds $step && continue
     show_screen running "Uninstalling Freetvbox" \
       "Some Freetvbox files couldn't be deleted and stay on the hard disk. The Fetch software starts when this is done. Don't unplug the box."
     [ $step = restart ] && [ -z "$UNINSTALL_NO_RETRY" ] && sleep $retry_wait_seconds
@@ -251,6 +264,15 @@ run_step() {
   esac
 }
 
+back_to_fetch_command() {
+  load_request || { echo "REFUSED $reason"; return 4; }
+  : > $back_to_fetch_file && sync && [ -f $back_to_fetch_file ] || {
+    echo "REFUSED The box's settings storage can't be written to."
+    return 5
+  }
+  echo BACK_TO_FETCH
+}
+
 cancel_command() {
   started && { echo "REFUSED The uninstall has started and can't be cancelled."; return 4; }
   rm -rf $state $screen_copy $staged_settings
@@ -272,12 +294,16 @@ expire_command() {
 
 status_command() {
   [ -f $requested ] || { echo "requested none"; return 0; }
-  echo "requested $(cat $requested)"
+  echo "requested $(requested_now)"
   echo "done $(tr '\n' ' ' < $done_file 2> /dev/null)"
   echo "failures $(number_in $failures_file)"
   echo "started $(started && echo yes || echo no)"
   [ -f $screen_file ] && sed -n '2,3p' $screen_file
   return 0
+}
+
+requested_now() {
+  [ -f $back_to_fetch_file ] && sed 's/^[abc] /a /' $requested || cat $requested
 }
 
 step_check() {
@@ -308,6 +334,7 @@ step_fetch() {
 step_keep() {
   [ "$level" = b ] && return 0
   disk_ready || return 1
+  known_absent $data && return 0
   local destination=$kept/$plan_id
   fetch_files_all_back || return 1
   targets_verified || return 1
@@ -322,7 +349,13 @@ step_keep() {
   move_once $staged_settings $destination/$kept_settings_name || return 1
   move_once $recordings $destination/recordings || return 1
   move_once $games $destination/games || return 1
-  move_once $dvr $destination/dvr
+  move_once $dvr $destination/dvr || return 1
+  if keeps_unread_folders; then
+    take_held_recordings $relink_hold $destination/recordings || return 1
+    fetch_folder_empty $relink_hold || move_once $relink_hold $destination/fetch-relink-hold || return 1
+  fi
+  set_aside_whole || return 1
+  drop_bare_set $destination
 }
 
 step_delete() {
@@ -330,7 +363,9 @@ step_delete() {
   fetch_files_all_back || return 1
   targets_verified || return 1
   nothing_mounted_under $data || return 1
+  [ "$level" = b ] || set_aside_whole || return 1
   mark_changed || return 1
+  fetch_folders_empty || return 1
   remove_tree $data || return 1
   if [ -L $legacy_data ]; then act "delete link $legacy_data" rm -f $legacy_data || return 1; fi
   if [ "$level" = b ]; then remove_tree $kept || return 1; fi
@@ -411,8 +446,7 @@ put_back() {
     return 1
   fi
   [ -e "$1" ] || { reason="A Fetch recording is missing: neither $1 nor $2 exists."; return 1; }
-  act "move $1 to $2" mv "$1" "$2" || { reason="A Fetch recording couldn't be moved back."; return 1; }
-  [ -e "$2" ] || { reason="A Fetch recording didn't arrive in the Fetch folder."; return 1; }
+  move_to_free_name "$1" "$2" || { reason="A Fetch recording couldn't be moved back."; return 1; }
 }
 
 put_aside() {
@@ -421,13 +455,159 @@ put_aside() {
 }
 
 move_once() {
+  [ ! -d "$1" ] || rmdir "$2" 2> /dev/null
   if [ -e "$2" ]; then
     [ -e "$1" ] || return 0
+    rmdir "$1" 2> /dev/null && return 0
     reason="$2 already exists."
     return 1
   fi
   [ -e "$1" ] || return 0
-  act "move $1 to $2" mv "$1" "$2" || { reason="Recordings couldn't be moved aside."; return 1; }
+  [ ! -d "$1" ] || known_absent "$2" || { reason="A folder with recordings has no free name: $2."; return 1; }
+  move_to_free_name "$1" "$2" || { reason="Recordings couldn't be moved aside."; return 1; }
+}
+
+move_to_free_name() {
+  act "move $1 to $2" mv -n "$1" "$2" && [ ! -e "$1" ] && [ -e "$2" ]
+}
+
+set_aside_whole() {
+  local folder
+  for folder in $recordings $games $dvr; do
+    known_absent $folder && continue
+    reason="The recordings and game saves aren't all moved aside: $folder."
+    return 1
+  done
+}
+
+take_held_recordings() {
+  local file name
+  for file in $1/*; do
+    [ -f "$file" ] || continue
+    case $file in *.json|*.edl) continue ;; esac
+    name=$(held_name "$file")
+    make_directory $2/Imported || return 1
+    [ ! -e "$2/Imported/$name.ts" ] || name="$name (${file##*/})"
+    move_to_free_name "$file" "$2/Imported/$name.ts" || {
+      reason="A Fetch recording couldn't be moved aside: $file."
+      return 1
+    }
+  done
+}
+
+held_name() {
+  local path=$(sed -n 's/.*"hostPath":"\([^"\\]*\)".*/\1/p' "$1.json" 2> /dev/null | head -1)
+  path=${path##*/}
+  path=${path%.ts}
+  echo "${path:-Fetch recording ${1##*/}}"
+}
+
+fetch_folders_empty() {
+  local folder
+  for folder in $imported $relink_hold; do
+    fetch_folder_empty $folder && continue
+    reason="Fetch recordings may still be in $folder."
+    return 1
+  done
+}
+
+fetch_folder_empty() {
+  local file
+  while IFS= read -r file; do
+    [ -n "$file" ] && made_by_freetvbox $1 "$file" || continue
+    act "delete $file" rm -f "$file"
+  done << EOF
+$(find $1 -type f 2> /dev/null)
+EOF
+  no_files_in $1
+}
+
+made_by_freetvbox() {
+  case "$2" in *.edl|*.json) return 0 ;; *.ts|*.mpg|*.mda|*.nav) return 1 ;; esac
+  [ $1 = $imported ]
+}
+
+no_files_in() {
+  local folder
+  find "$1" -type d 2> /dev/null | sort -r | while IFS= read -r folder; do rmdir "$folder" 2> /dev/null; done
+  known_absent "$1"
+}
+
+drop_bare_set() {
+  local text=$1/$kept_settings_name folder
+  settings_whole $text && cat $text > /dev/null 2>&1 && settings_bare $text || return 0
+  for folder in recordings games dvr; do known_absent $1/$folder || return 0; done
+  act "delete the empty set $1" rm -f $text || return 0
+  rmdir $1 $kept 2> /dev/null
+  return 0
+}
+
+settings_bare() {
+  awk '/^file / && $2 !~ /^channel(\/|-list\.txt$)/ { found = 1 }
+    /^(marker|unread|wifi-network) / { found = 1 }
+    END { exit found }' $1
+}
+
+known_absent() {
+  local folder=${1%/*}
+  [ "$1" != $disk ] && disk_mounted || return 1
+  [ -d "$folder" ] || { known_absent "$folder"; return; }
+  rmdir "$1" 2> /dev/null
+  mkdir "$1" 2> /dev/null && rmdir "$1" 2> /dev/null
+}
+
+things_readable() {
+  local folder
+  disk_mounted || { reason="The hard disk wasn't found. Check it's connected, then restart the box."; return 1; }
+  [ "$1" = b ] || return 0
+  for folder in $data $recordings $imported $relink_hold $games $kept; do
+    readable_or_absent $folder || break
+    folder=
+  done
+  [ -z "$folder" ] && tree_readable $recordings $relink_hold $games $kept && return 0
+  reason="Some recordings or game saves can't be read, so they can't be counted. Restart the box and try again. To keep them, uninstall from a computer: furey.github.io/freetvbox/uninstall."
+  return 1
+}
+
+unread_folders_now() {
+  local folder
+  for folder in $data $imported $relink_hold $dvr/log $pvr $originals; do
+    readable_or_absent $folder || echo $folder
+  done
+}
+
+unread_folders_told() {
+  unread_folders=$(unread_folders_now)
+  [ -n "$unread_folders" ] || { rm -f $unread_folders_note; return 0; }
+  [ "$unread_folders" != "$(cat $unread_folders_note 2> /dev/null)" ] || return 0
+  printf '%s\n' "$unread_folders" > $unread_folders_note && sync
+  reason="A folder on the hard disk can't be read. Restart the box, then uninstall again. If it still can't be read, the uninstall goes on, and $(unread_result)"
+  return 1
+}
+
+unread_result() {
+  [ "$level" = b ] && echo "the Fetch software may not show all of its recordings." ||
+    echo "all recordings stay on the hard disk, but the Fetch software doesn't show them."
+}
+
+readable_or_absent() {
+  if [ -e "$1" ]; then
+    [ ! -d "$1" ] || lists_whole "$1"
+    return
+  fi
+  [ "$1" != $disk ] && readable_or_absent "${1%/*}" || return 1
+  ! ls -a "${1%/*}" 2> /dev/null | grep -Fxq -- "${1##*/}"
+}
+
+lists_whole() {
+  ls -a "$1" 2> /dev/null | awk '$0 == "." || $0 == ".." { found++ } END { exit found != 2 }'
+}
+
+tree_readable() {
+  local folder
+  for folder in "$@"; do
+    [ ! -d $folder ] || [ -z "$(find $folder -type f 2>&1 > /dev/null)" ] || return 1
+  done
 }
 
 make_directory() {
@@ -442,7 +622,10 @@ remove_tree() {
   [ ! -e "$1" ] || { reason="Some files in $1 couldn't be deleted."; return 1; }
 }
 
+keeps_unread_folders() { [ "$level" != b ] && [ -f $unread_folders_file ]; }
+
 folders_readable() {
+  keeps_unread_folders && return 0
   local folder
   for folder in $data $recordings $imported $relink_hold; do
     [ -e $folder ] || continue
@@ -455,6 +638,7 @@ folders_readable() {
 
 fetch_files_all_back() {
   local file
+  keeps_unread_folders && return 0
   folders_readable || return 1
   for file in $imported/*.ts; do
     [ -e "$file" ] || continue
@@ -699,6 +883,7 @@ clock_is_set() {
 }
 
 boot_files_handle_uninstall() {
+  [ -z "$UNINSTALL_NEVER_STARTS" ] || return 0
   [ -f $home/hook.so ] || return 1
   sh -n $home/uninstall.sh 2> /dev/null || return 1
   local name
@@ -768,6 +953,7 @@ splash_header_valid() {
 restart_box() {
   if [ -n "$UNINSTALL_REBOOT" ]; then $UNINSTALL_REBOOT; return; fi
   setsid sh -c 'sleep 90; sync; reboot -f' < /dev/null > /dev/null 2>&1 &
+  [ -z "$UNINSTALL_FOLLOWED" ] || { setsid sh -c 'sleep 8; reboot' < /dev/null > /dev/null 2>&1 & return 0; }
   reboot
 }
 
@@ -800,6 +986,8 @@ failed_step() {
       "$reason $stopped_advice"
     return 2
   fi
+  if [ $count -ge $failure_limit ] && [ -n "$UNINSTALL_NEVER_STARTS" ] && ! env_step $step &&
+    start_settings_ok; then return 5; fi
   if [ $count -lt $failure_limit ]; then
     show_screen retrying "Uninstall paused" \
       "$reason The box restarts and tries again in a minute. Don't unplug the box."
@@ -814,7 +1002,7 @@ failed_step() {
       if freetvbox_intact; then
         cancel_request "$reason"
         show_screen cancelled "Uninstall didn't finish" \
-          "$reason Freetvbox stays installed and starts after a restart."
+          "$reason $(files_stay_text)"
         [ -n "$UNINSTALL_NO_RETRY" ] && return 3
         sleep $retry_wait_seconds
         restart_box
@@ -826,6 +1014,11 @@ failed_step() {
   show_screen stopped "Uninstall stopped" \
     "$reason $stopped_advice"
   return 2
+}
+
+files_stay_text() {
+  [ -n "$UNINSTALL_NEVER_STARTS" ] && echo "The files of Freetvbox stay on the box." ||
+    echo "Freetvbox stays installed and starts after a restart."
 }
 
 env_step() {
@@ -854,7 +1047,8 @@ cancel_request() {
   rm -f $staged_settings
   echo "$1" > $ram_cancelled 2> /dev/null
   echo "$1" > $state/cancelled.new 2> /dev/null && mv $state/cancelled.new $cancelled_file 2> /dev/null &&
-    rm -f $requested $plan_file $done_file $failures_file $started_file $changed_file
+    rm -f $requested $plan_file $done_file $failures_file $started_file $changed_file \
+      $back_to_fetch_file $unread_folders_file
   sync
 }
 
@@ -866,7 +1060,8 @@ load_request() {
   [ "$(plan_value level)" = "$level" ] || { reason="The uninstall plan is damaged."; return 1; }
   plan_id=$(plan_value id)
   case "$plan_id" in ''|*[!0-9]*) reason="The uninstall plan is damaged."; return 1 ;; esac
-  plan_paths_allowed < $plan_file
+  plan_paths_allowed < $plan_file || return 1
+  [ ! -f $back_to_fetch_file ] || level=a
 }
 
 plan_value() {
@@ -930,6 +1125,7 @@ build_plan() {
   local level=$1 entries claimed= matched= record file host
   printf 'level\t%s\n' "$level"
   printf 'id\t%s\n' "$(date -u +%Y%m%d%H%M%S)"
+  [ "$level" = b ] || [ -z "$unread_folders" ] || return 0
   entries=$(fetch_import_entries) || return 1
   while IFS='	' read -r record file; do
     [ -n "$record" ] || continue
@@ -1007,10 +1203,13 @@ free_kb() {
 
 summary() {
   local plan
-  request_blocker || { echo "blocked=$reason"; return 0; }
+  local level=$1
+  request_blocker "$1" || { echo "blocked=$reason"; return 0; }
+  unread_folders=$(unread_folders_now)
   plan=$(build_plan "$1") || { echo "blocked=$(plan_refusal)"; return 0; }
-  printf '%s\n' "$plan" | summary_of_plan
-  kept_summary "$1"
+  local counts=$(printf '%s\n' "$plan" | summary_of_plan; kept_summary "$1")
+  things_readable "$1" || { echo "blocked=$reason"; return 0; }
+  printf '%s\n' "$counts"
 }
 
 summary_of_plan() {
@@ -1090,6 +1289,7 @@ report_checks() {
   report_check "start-up setting matches the saved Fetch setting" start_settings_ok
   report_check "hard disk mounted, writable, not full" disk_ready
   report_check "folder layout" layout_ok
+  report_check "folders on the hard disk can be read" things_readable "$level"
   report_check "boot files run the uninstall at start-up" boot_files_report
   report_check "no recording now or within 30 minutes" no_recording_soon
   report_check "no update being checked" no_update_trial
@@ -1117,7 +1317,7 @@ boot_files_report() {
   return 1
 }
 no_update_trial() { [ ! -f $home/update/trial ] || { reason="update trial running"; return 1; }; }
-no_pending_install() { [ ! -f $home/pending ] || { reason="pending file present"; return 1; }; }
+no_pending_install() { ! install_pending || { reason="pending file present"; return 1; }; }
 
 report_fetch() {
   echo "Step 1: check (as above, again at the next start)"
@@ -1279,6 +1479,16 @@ keep_on_emmc() {
 
 step_done() {
   grep -Fqx "$1" $done_file 2> /dev/null
+}
+
+step_holds() {
+  step_done "$1" || return 1
+  case $1 in
+    keep) step_done delete || [ "$level" = b ] || set_aside_whole ;;
+    boot-settings)
+      env_everywhere MEMCONFIG "$(cat $home/memconfig.original 2> /dev/null)" &&
+        env_everywhere RUNLEVEL "$(target_runlevel)" ;;
+  esac
 }
 
 started() {
@@ -1470,7 +1680,8 @@ kept_recording_count() {
     grep -c '\.ts	' $1/moves
     return 0
   fi
-  find $1/recordings -type f -name '*.ts' 2> /dev/null | wc -l | tr -d ' '
+  { find $1/recordings -type f -name '*.ts'
+    find $1/fetch-relink-hold -type f | grep -v -e '\.json$' -e '\.edl$'; } 2> /dev/null | wc -l | tr -d ' '
 }
 
 shared_recordings() {
@@ -1525,6 +1736,10 @@ bring_back_command() {
     return 5
   }
   local set=$kept/$1 relative bytes target
+  [ -f $set/moves ] || take_held_recordings $set/fetch-relink-hold $set/recordings || {
+    echo "REFUSED $reason"
+    return 1
+  }
   if [ ! -f $set/moves ]; then
     act "list the kept files in $set" write_moves $set "$1" || {
       echo "REFUSED The list of kept files couldn't be written."
@@ -1663,8 +1878,7 @@ rename_group() {
   members_of $1/moves "$3" | while IFS='	' read -r relative bytes target; do
     new=$(name_for "$relative" "$2" $number)
     if [ ! -e "$1/$relative" ] && [ -e "$(target_of "$target")" ]; then
-      act "rename $(target_of "$target") to $(target_of "$new")" \
-        mv "$(target_of "$target")" "$(target_of "$new")" || exit 1
+      move_to_free_name "$(target_of "$target")" "$(target_of "$new")" || exit 1
     fi
     printf '%s\t%s\t%s\n' "$relative" "$bytes" "$new"
   done > $1/moves.group || return 1
@@ -1707,6 +1921,7 @@ bring_back_game() {
   fi
   case "$2" in
     */games/scores.txt)
+      cat "$1" "$2" > /dev/null 2>&1 || { reason="The high scores can't be read."; return 1; }
       merged_scores "$2" "$1" > "$2.new" && act "add kept high scores to $2" mv "$2.new" "$2" || {
         reason="The kept high scores couldn't be added."
         return 1
@@ -1739,8 +1954,7 @@ bring_back_file() {
   if [ ! -d "$folder" ]; then
     act "make folder $folder" mkdir -p "$folder" || { reason="A folder couldn't be made: $folder."; return 1; }
   fi
-  act "move $1 to $2" mv "$1" "$2" || { reason="A kept file couldn't be moved back: $1."; return 1; }
-  [ -e "$2" ] || { reason="A kept file didn't arrive: $2."; return 1; }
+  move_to_free_name "$1" "$2" || { reason="A kept file couldn't be moved back: $1."; return 1; }
 }
 
 moves_verified() {
@@ -1807,11 +2021,13 @@ forget_command() {
   fi
   if [ "$2" = --brought-back ]; then
     [ ! -f $set/moves ] || moves_verified $set || { echo "REFUSED $reason"; return 1; }
-    [ -z "$(find $set/recordings $set/games -type f 2> /dev/null | head -1)" ] || {
-      echo "REFUSED Some kept files are still in $set."
-      return 1
-    }
+    local folder
+    fetch_folder_empty $set/fetch-relink-hold || { echo "REFUSED Some kept files are still in $set."; return 1; }
+    for folder in $set/recordings $set/games; do
+      no_files_in $folder || { echo "REFUSED Some kept files are still in $set."; return 1; }
+    done
   fi
+  tree_readable $set || { echo "REFUSED Some files in $set can't be read, so nothing was deleted."; return 1; }
   act "delete $set" rm -rf "$set" || { echo "REFUSED $set couldn't be deleted."; return 1; }
   [ ! -e "$set" ] || { echo "REFUSED Some files in $set couldn't be deleted."; return 1; }
   if [ -z "$(ls -A $kept 2> /dev/null)" ]; then

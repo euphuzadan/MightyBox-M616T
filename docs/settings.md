@@ -127,7 +127,7 @@ To keep a recording whatever happens, press Info on it in Recordings and protect
 
 The Resolution page tells you what the picture is now, and Automatic shows what it would give on your TV. Automatic picks the sharpest one your TV lists, so choose it unless the picture looks wrong.
 
-The box starts with the resolution that Fetch left on it, which can be 720p. If your TV lists a sharper one, a question in the menu lets you try it. It never appears while something plays or records, and it stops once you answer it. If you chose Not now, choose Automatic any time.
+The box starts with the resolution that Fetch left on it, which can be 720p. If Fetch left it at 4K, Freetvbox changes it to 1080p, or to 1080i or 720p if your TV doesn't list 1080p. See [Can I use 4K?](/faq#can-i-use-4k) for why there is no 4K setting. If your TV lists a sharper one, a question in the menu lets you try it. It never appears while something plays or records, and it stops once you answer it. If you chose Not now, choose Automatic any time.
 
 After a change from 720p to 1080p, the menus get sharper the next time the box restarts. You can choose Restart now after you choose Keep, unless something is recording.
 

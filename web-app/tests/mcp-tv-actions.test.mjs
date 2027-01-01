@@ -162,14 +162,15 @@ test('control_playback pauses, plays, skips, stops and changes the volume', asyn
   await mcp.call('play_on_tv', {stream_id: 'stream-00000000000000a0'})
   assert.equal(await code('control_playback', {do: 'pause'}), 'cannot_pause')
   const presses = async () => (await mcp.seen())
-    .filter((line) => line.endsWith('/key/volup')).length
+    .filter((line) => /\/key\/volup(\/answer)?$/.test(line)).length
   const before = await presses()
   assert.equal((await mcp.call('control_playback', {do: 'volume_up', steps: 3})).sent, true)
   assert.equal(await presses(), before + 3)
+  assert.equal((await mcp.seen()).at(-1), 'freetvboxd GET /key/volup/answer')
   assert.equal((await mcp.call('control_playback', {do: 'mute'})).sent, true)
-  await mcp.fixBox({path: '/key/voldown', status: 503})
+  await mcp.fixBox({path: '/key/voldown/answer', status: 503})
   assert.equal(await code('control_playback', {do: 'volume_down'}), 'no_volume')
-  await mcp.fixBox({path: '/key/voldown'})
+  await mcp.fixBox({path: '/key/voldown/answer'})
   for (const input of [{}, {do: 'skip'}, {do: 'skip', seconds: 0}, {do: 'skip', seconds: 7201},
     {do: 'play', seconds: 5}, {do: 'mute', steps: 2}, {do: 'rewind'}]) {
     assert.equal(await code('control_playback', input), 'bad_input', JSON.stringify(input))

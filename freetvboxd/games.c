@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -46,6 +47,7 @@
 #define COVER_WRITE_REST_MS 150
 #define IOPRIO_WHO_PROCESS 1
 #define IOPRIO_IDLE (3 << 13)
+#define LOWEST_PRIORITY 19
 #define COVER_BUILDS_LEAST_FREE_BYTES (2ULL * 1024 * 1024 * 1024)
 
 struct saved_score {
@@ -110,8 +112,11 @@ static void play_engine_sound(const struct ui_engine_sound *sound);
 static int pack_detailed(void);
 static void note_stage(const char *game, const char *stage);
 static int may_build_covers(void);
+static int may_check_art(void);
+static int long_after_start(void);
 static int box_is_busy(void);
 static void put_disk_last(int last);
+static void put_check_last(int last);
 static void delete_file(const struct ui_game_file *file);
 static void clear_progress(const struct ui_game_file *file);
 static void scan(void);
@@ -138,7 +143,9 @@ void games_start(void) {
   const struct game_art_source art = {imagery_decode_jpeg, game_art_pack_read_file,
     game_art_pack_ready, game_art_pack_present, ui_game_cover_holds_decode,
     GAME_ART_CUT_DIRECTORY, may_build_covers, ui_game_cover_size, put_disk_last, COVER_WRITE_REST_MS};
-  game_art_pack_start();
+  const struct game_art_pack_checks checks = {may_check_art, put_check_last};
+  long_after_start();
+  game_art_pack_start(&checks);
   game_art_start(&art);
   const struct game_sounds_source sounds = {game_art_pack_present, pack_detailed,
     settings_game_cues, settings_announcer_american, game_art_pack_read_file,
@@ -273,7 +280,7 @@ static int start_board(const char *game, const struct ui_board_place *place, int
   }
   if (reset_now_waiting() || playing_file || board_switch_lvgl_chosen(BOARD_SWITCH_FOLDER, game)) return 1;
   if (!vsync_steady_50hz()) return 1;
-  const char *art = game_art_pack_ready() ? GAME_ART_PACK_DIRECTORY : NULL;
+  const char *art = game_art_pack_ready() ? game_art_pack_folder() : NULL;
   const uint32_t hints = (hints_seen & UI_BOARD_HINT_SHIFT ? GAME_BOARD_HINT_SHIFT : 0) |
     (hints_seen & UI_BOARD_ANNOUNCER ? GAME_BOARD_ANNOUNCER : 0);
   const uint32_t difficulty = (uint32_t)settings_game_difficulty();
@@ -435,12 +442,20 @@ static int pack_detailed(void) {
 }
 
 static int may_build_covers(void) {
+  if (!may_check_art()) return 0;
+  mkdir(GAME_ART_CUT_DIRECTORY, 0755);
+  return game_art_cache_has_room(GAME_ART_CUT_DIRECTORY, COVER_BUILDS_LEAST_FREE_BYTES);
+}
+
+static int may_check_art(void) {
+  return long_after_start() && !box_is_busy();
+}
+
+static int long_after_start(void) {
   static int64_t first_asked_ms;
   const int64_t now = monotonic_ms();
   if (!first_asked_ms) first_asked_ms = now;
-  if (now - first_asked_ms < COVER_BUILDS_AFTER_MS || box_is_busy()) return 0;
-  mkdir(GAME_ART_CUT_DIRECTORY, 0755);
-  return game_art_cache_has_room(GAME_ART_CUT_DIRECTORY, COVER_BUILDS_LEAST_FREE_BYTES);
+  return now - first_asked_ms >= COVER_BUILDS_AFTER_MS;
 }
 
 static int box_is_busy(void) {
@@ -451,6 +466,11 @@ static int box_is_busy(void) {
 
 static void put_disk_last(int last) {
   syscall(SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, last ? IOPRIO_IDLE : 0);
+}
+
+static void put_check_last(int last) {
+  put_disk_last(last);
+  setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), last ? LOWEST_PRIORITY : 0);
 }
 
 static void note_stage(const char *game, const char *stage) {

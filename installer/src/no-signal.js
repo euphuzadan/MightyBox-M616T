@@ -1,7 +1,12 @@
 import {NO_SIGNAL, NO_SIGNAL_ANSWERS} from './no-signal-words.js'
 import {withAdvice} from './ui.js'
 
-export const searchUntilAnswered = async ({ui, search, prepare, resume, page, withoutTv = false}) => {
+export const searchUntilAnswered = async ({ui, search, prepare, resume, page, withoutTv = false,
+  hasChannels = async () => false}) => {
+  if (withoutTv && !await hasChannels()) {
+    await prepare({isSkipped: true})
+    return null
+  }
   for (;;) {
     const found = await search().catch((error) => {
       if (!isNoSignal(error)) throw error

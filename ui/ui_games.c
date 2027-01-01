@@ -505,9 +505,9 @@ static lv_obj_t *runner_bars[RUNNER_BAR_SLOTS];
 static lv_obj_t *runner_pickups[RUNNER_PICKUPS];
 static lv_obj_t *runner_body;
 static lv_obj_t *runner_platforms[RUNNER_PLATFORMS];
-static lv_obj_t *runner_rope;
-static lv_obj_t *runner_rope_knot;
-static lv_point_precise_t runner_rope_points[2];
+static lv_obj_t *runner_ropes[RUNNER_ROPES];
+static lv_obj_t *runner_rope_knots[RUNNER_ROPES];
+static lv_point_precise_t runner_rope_points[RUNNER_ROPES][2];
 static lv_obj_t *runner_burst[RUNNER_BURST_PIECES];
 static int runner_burst_ms;
 static float runner_burst_height;
@@ -604,6 +604,8 @@ enum runner_art_part {
   RUNNER_ART_SHIELD_MARK = RUNNER_ART_SPARK + RUNNER_TURNS,
   RUNNER_ART_LIFE,
   RUNNER_ART_LIFE_LOST,
+  RUNNER_ART_UNLIMITED,
+  RUNNER_ART_HERO_HANG,
   RUNNER_ART_PARTS,
 };
 
@@ -618,9 +620,9 @@ enum runner_skin {
   RUNNER_SKIN_FLAG,
   RUNNER_SKIN_SPRING,
   RUNNER_SKIN_ANCHOR = RUNNER_SKIN_SPRING + RUNNER_SPRING_SLOTS,
-  RUNNER_SKIN_GRIP,
-  RUNNER_SKIN_COLLAR,
-  RUNNER_SKIN_RING = RUNNER_SKIN_COLLAR + RUNNER_ROPE_COLLARS,
+  RUNNER_SKIN_GRIP = RUNNER_SKIN_ANCHOR + RUNNER_ROPES,
+  RUNNER_SKIN_COLLAR = RUNNER_SKIN_GRIP + RUNNER_ROPES,
+  RUNNER_SKIN_RING = RUNNER_SKIN_COLLAR + RUNNER_ROPES * RUNNER_ROPE_COLLARS,
   RUNNER_SKIN_ORB = RUNNER_SKIN_RING + 2,
   RUNNER_SKIN_BUBBLE = RUNNER_SKIN_ORB + 2 + RUNNER_RING_JOINS,
   RUNNER_SKIN_EFFECT,
@@ -638,12 +640,12 @@ enum runner_skin {
 
 struct runner_skin_sprite {
   lv_obj_t *image;
-  int8_t part;
+  int16_t part;
   int16_t opa;
 };
 
 static struct runner_skin_sprite runner_skins[RUNNER_SKINS];
-static lv_obj_t *runner_rope_shade;
+static lv_obj_t *runner_rope_shades[RUNNER_ROPES];
 static lv_obj_t *runner_bar_caps[RUNNER_BAR_SLOTS][2];
 static int8_t runner_crate_looks[RUNNER_STACK_SLOTS];
 static int runner_effect_first;
@@ -680,9 +682,9 @@ static lv_obj_t *runner_hero;
 static lv_obj_t *runner_coins[RUNNER_PICKUPS];
 static lv_obj_t *runner_flyer_art[RUNNER_FLYERS];
 static lv_obj_t *runner_ground_rims[RUNNER_GROUND_SLOTS];
-static int8_t runner_hero_part;
-static int8_t runner_coin_parts[RUNNER_PICKUPS];
-static int8_t runner_flyer_parts[RUNNER_FLYERS];
+static int16_t runner_hero_part;
+static int16_t runner_coin_parts[RUNNER_PICKUPS];
+static int16_t runner_flyer_parts[RUNNER_FLYERS];
 static int runner_hero_tint;
 static lv_obj_t *runner_post_cap;
 static int runner_far_wave_ms;
@@ -1129,7 +1131,9 @@ static void blink_runner_body(void);
 static void flash_runner_body(float share);
 static float runner_feet(void);
 static void draw_runner_platforms(void);
-static void draw_runner_rope(void);
+static void draw_runner_ropes(void);
+static void draw_runner_rope(int slot);
+static void hide_runner_rope(int slot);
 static void start_runner_burst(void);
 static void draw_runner_burst(int elapsed_ms);
 static void place_burst_piece(int index, float seconds, float shrink);
@@ -1215,11 +1219,13 @@ static void show_runner_skin(int skin, int part);
 static void stand_runner_skin(int skin, int part, float x, float height);
 static void centre_runner_skin(int skin, int part, float x, float middle, int seat);
 static void fade_runner_skin(int skin, int opa);
-static void dress_runner_rope(void);
+static void dress_runner_rope(int slot);
 static void dress_runner_bar(int slot);
 static void dress_runner_crate(int slot, int look);
 static void draw_runner_flag_art(int shown, float x, float fade, int wave);
-static void draw_runner_rope_art(float end_x, float end_y);
+static void draw_runner_rope_art(int slot);
+static void turn_runner_image(lv_obj_t *image, float angle);
+static void hang_runner_hero(const struct runner_rope *rope);
 static void draw_runner_portal_art(int on_field, float passed, int up);
 static float runner_orb_middle(float bottom, int up);
 static void draw_runner_effect(void);
@@ -1228,7 +1234,7 @@ static void draw_runner_sparkle(int elapsed_ms);
 static void draw_runner_coins(void);
 static void draw_runner_flyer_art(void);
 static void draw_runner_ground_rims(void);
-static void show_runner_part(lv_obj_t *image, int8_t *shown, int part);
+static void show_runner_part(lv_obj_t *image, int16_t *shown, int part);
 static void place_runner_art(lv_obj_t *image, int x, int y);
 static void forget_runner_art(void);
 static void strip_runner_art(void);
@@ -4127,8 +4133,8 @@ static void clear_board(void) {
   memset(runner_pickups, 0, sizeof runner_pickups);
   runner_body = NULL;
   memset(runner_platforms, 0, sizeof runner_platforms);
-  runner_rope = NULL;
-  runner_rope_knot = NULL;
+  memset(runner_ropes, 0, sizeof runner_ropes);
+  memset(runner_rope_knots, 0, sizeof runner_rope_knots);
   memset(runner_burst, 0, sizeof runner_burst);
   runner_burst_ms = 0;
   runner_lives_lost = 0;
@@ -5825,14 +5831,16 @@ static void build_runner(void) {
     runner_platforms[i] = chip(board, COLOUR_SURFACE_3, ui_px(8));
     lv_obj_add_flag(runner_platforms[i], LV_OBJ_FLAG_HIDDEN);
   }
-  runner_rope = lv_line_create(board);
-  lv_obj_remove_style_all(runner_rope);
-  lv_obj_set_style_line_color(runner_rope, lv_color_hex(COLOUR_TEXT_2), 0);
-  lv_obj_set_style_line_width(runner_rope, field_px(RUNNER_ROPE_WIDTH), 0);
-  lv_obj_set_style_line_rounded(runner_rope, true, 0);
-  lv_obj_add_flag(runner_rope, LV_OBJ_FLAG_HIDDEN);
-  runner_rope_knot = chip(board, COLOUR_SURFACE_3, LV_RADIUS_CIRCLE);
-  lv_obj_add_flag(runner_rope_knot, LV_OBJ_FLAG_HIDDEN);
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    runner_ropes[i] = lv_line_create(board);
+    lv_obj_remove_style_all(runner_ropes[i]);
+    lv_obj_set_style_line_color(runner_ropes[i], lv_color_hex(COLOUR_TEXT_2), 0);
+    lv_obj_set_style_line_width(runner_ropes[i], field_px(RUNNER_ROPE_WIDTH), 0);
+    lv_obj_set_style_line_rounded(runner_ropes[i], true, 0);
+    lv_obj_add_flag(runner_ropes[i], LV_OBJ_FLAG_HIDDEN);
+    runner_rope_knots[i] = chip(board, COLOUR_SURFACE_3, LV_RADIUS_CIRCLE);
+    lv_obj_add_flag(runner_rope_knots[i], LV_OBJ_FLAG_HIDDEN);
+  }
   for (int i = 0; i < RUNNER_SPRING_SLOTS; i++) {
     runner_spring_bases[i] = chip(board, COLOUR_SURFACE_3, ui_px(3));
     runner_springs[i] = chip(board, COLOUR_PRIMARY, ui_px(4));
@@ -6018,7 +6026,7 @@ static void draw_runner(int elapsed_ms) {
   draw_runner_ground();
   draw_runner_platforms();
   draw_runner_springs(elapsed_ms);
-  draw_runner_rope();
+  draw_runner_ropes();
   draw_runner_pickups();
   draw_runner_hazards();
   draw_runner_flyers();
@@ -6424,37 +6432,49 @@ static void draw_runner_platforms(void) {
   }
 }
 
-static void draw_runner_rope(void) {
-  if (!runner.rope.shown) {
-    lv_obj_add_flag(runner_rope, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(runner_rope_knot, LV_OBJ_FLAG_HIDDEN);
-    if (runner_hero) draw_runner_rope_art(0, 0);
-    return;
+static void draw_runner_ropes(void) {
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    if (runner.ropes[i].shown) draw_runner_rope(i);
+    else hide_runner_rope(i);
   }
-  const float end_x = runner.rope.x + sinf(runner.rope.angle) * RUNNER_ROPE_LENGTH;
-  const float end_y = RUNNER_ROPE_TOP + cosf(runner.rope.angle) * RUNNER_ROPE_LENGTH;
+}
+
+static void hide_runner_rope(int slot) {
+  lv_obj_add_flag(runner_ropes[slot], LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(runner_rope_knots[slot], LV_OBJ_FLAG_HIDDEN);
+  if (runner_hero) draw_runner_rope_art(slot);
+}
+
+static void draw_runner_rope(int slot) {
+  const struct runner_rope *rope = &runner.ropes[slot];
+  const float hand = runner_hero
+    ? RUNNER_HANG_REACH + RUNNER_GRIP_ABOVE_FIST + RUNNER_GRIP_RADIUS : 0;
+  const float length = runner_rope_length(rope) - hand;
+  const float end_x = rope->x + sinf(rope->angle) * length;
+  const float end_y = RUNNER_ROPE_TOP + cosf(rope->angle) * length;
   const float reach = RUNNER_ROPE_WIDTH / 2;
-  const float left = fminf(runner.rope.x, end_x) - reach;
+  const float left = fminf(rope->x, end_x) - reach;
   const float top = RUNNER_ROPE_TOP - reach;
-  runner_rope_points[0] = (lv_point_precise_t){(float)(field_px(runner.rope.x) - field_px(left)),
+  lv_point_precise_t *points = runner_rope_points[slot];
+  points[0] = (lv_point_precise_t){(float)(field_px(rope->x) - field_px(left)),
     (float)(field_px(RUNNER_ROPE_TOP) - field_px(top))};
-  runner_rope_points[1] = (lv_point_precise_t){(float)(field_px(end_x) - field_px(left)),
+  points[1] = (lv_point_precise_t){(float)(field_px(end_x) - field_px(left)),
     (float)(field_px(end_y) - field_px(top))};
-  const int width = field_px(fabsf(end_x - runner.rope.x) + 2 * reach) + 1;
+  const int width = field_px(fabsf(end_x - rope->x) + 2 * reach) + 1;
   const int height = field_px(end_y - top + reach) + 1;
-  place(runner_rope, field_px(left), field_px(top), width, height);
-  lv_line_set_points(runner_rope, runner_rope_points, 2);
-  lv_obj_remove_flag(runner_rope, LV_OBJ_FLAG_HIDDEN);
+  place(runner_ropes[slot], field_px(left), field_px(top), width, height);
+  lv_line_set_points(runner_ropes[slot], points, 2);
+  lv_obj_remove_flag(runner_ropes[slot], LV_OBJ_FLAG_HIDDEN);
   if (runner_hero) {
-    place(runner_rope_shade, field_px(left), field_px(top), width, height);
-    lv_line_set_points(runner_rope_shade, runner_rope_points, 2);
-    draw_runner_rope_art(end_x, end_y);
+    place(runner_rope_shades[slot], field_px(left), field_px(top), width, height);
+    lv_line_set_points(runner_rope_shades[slot], points, 2);
+    draw_runner_rope_art(slot);
     return;
   }
   const float knot = RUNNER_ROPE_KNOT;
-  place(runner_rope_knot, field_px(runner.rope.x - knot / 2), field_px(RUNNER_ROPE_TOP - knot / 2),
-    field_px(knot), field_px(knot));
-  lv_obj_remove_flag(runner_rope_knot, LV_OBJ_FLAG_HIDDEN);
+  place(runner_rope_knots[slot], field_px(rope->x - knot / 2),
+    field_px(RUNNER_ROPE_TOP - knot / 2), field_px(knot), field_px(knot));
+  lv_obj_remove_flag(runner_rope_knots[slot], LV_OBJ_FLAG_HIDDEN);
 }
 
 static void draw_runner_hazards(void) {
@@ -6787,11 +6807,10 @@ static void draw_runner_pops(int elapsed_ms) {
 static float runner_pop_x(lv_obj_t *pop) {
   const float centre = (float)field_px(RUNNER_X + RUNNER_SIZE / 2);
   const float half = (float)lv_obj_get_width(pop) / 2;
-  if (!runner.rope.shown || fabsf(runner.rope.x - RUNNER_X) > RUNNER_ROPE_LENGTH) {
-    return centre - half;
-  }
+  const struct runner_rope *rope = runner_rope_near(&runner);
+  if (!rope) return centre - half;
   const float side = (float)field_px(RUNNER_SIZE / 2 + RUNNER_POP_SIDE);
-  return runner.rope.angle > 0 ? centre + side : centre - side - 2 * half;
+  return rope->angle > 0 ? centre + side : centre - side - 2 * half;
 }
 
 static void draw_runner_dust(int elapsed_ms) {
@@ -6988,8 +7007,12 @@ static void show_runner_art(void) {
   for (int i = 0; i < RUNNER_SPRING_SLOTS; i++) {
     make_runner_skins(RUNNER_SKIN_SPRING + i, 1, runner_springs[i]);
   }
-  make_runner_skins(RUNNER_SKIN_ANCHOR, 1, runner_rope_knot);
-  make_runner_skins(RUNNER_SKIN_GRIP, 1 + RUNNER_ROPE_COLLARS, runner_rope);
+  for (int i = 0; i < RUNNER_ROPES; i++) {
+    make_runner_skins(RUNNER_SKIN_ANCHOR + i, 1, runner_rope_knots[i]);
+    make_runner_skins(RUNNER_SKIN_GRIP + i, 1, runner_ropes[i]);
+    make_runner_skins(RUNNER_SKIN_COLLAR + i * RUNNER_ROPE_COLLARS, RUNNER_ROPE_COLLARS,
+      runner_ropes[i]);
+  }
   make_runner_skins(RUNNER_SKIN_RING, RUNNER_SKIN_BUBBLE - RUNNER_SKIN_RING, runner_ring_chips[1]);
   make_runner_skins(RUNNER_SKIN_BUBBLE, 1, runner_hero);
   make_runner_skins(RUNNER_SKIN_EFFECT, RUNNER_SKIN_DUST - RUNNER_SKIN_EFFECT,
@@ -6997,7 +7020,7 @@ static void show_runner_art(void) {
   make_runner_skins(RUNNER_SKIN_DUST, RUNNER_SKIN_BEAM - RUNNER_SKIN_DUST, runner_dust[1]);
   make_runner_skins(RUNNER_SKIN_BEAM, RUNNER_SKIN_SHIMMER - RUNNER_SKIN_BEAM, runner_beam_core);
   make_runner_skins(RUNNER_SKIN_SHIMMER, 1, runner_skins[RUNNER_SKIN_BUBBLE].image);
-  dress_runner_rope();
+  for (int i = 0; i < RUNNER_ROPES; i++) dress_runner_rope(i);
   const int halo = (int)runner_art[RUNNER_ART_GROUND_RIM].header.h / RUNNER_HALO_SHARE;
   runner_floor_seat = CHIP_INSET + runner_surface_row(&runner_art[RUNNER_ART_GROUND_RIM]) + halo;
   runner_ledge_seat = CHIP_INSET + runner_surface_row(&runner_art[RUNNER_ART_GIRDER]) + halo;
@@ -7023,7 +7046,7 @@ static void hide_runner_shapes(void) {
   lv_obj_add_flag(runner_post, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(runner_post_cap, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(runner_flag_pole, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(runner_rope_knot, LV_OBJ_FLAG_HIDDEN);
+  hide_from(runner_rope_knots, 0, RUNNER_ROPES);
   hide_from(runner_flag_parts, 0, RUNNER_FLAG_PARTS);
   hide_from(runner_springs, 0, RUNNER_SPRING_SLOTS);
   hide_from(runner_spring_bases, 0, RUNNER_SPRING_SLOTS);
@@ -7042,15 +7065,16 @@ static void make_runner_skins(int first, int count, lv_obj_t *below) {
   }
 }
 
-static void dress_runner_rope(void) {
-  lv_obj_set_style_line_color(runner_rope, lv_color_hex(RUNNER_ROPE_STEEL), 0);
-  runner_rope_shade = lv_line_create(board);
-  lv_obj_remove_style_all(runner_rope_shade);
-  lv_obj_set_style_line_color(runner_rope_shade, lv_color_hex(RUNNER_ROPE_SHADE), 0);
-  lv_obj_set_style_line_width(runner_rope_shade, field_px(RUNNER_ROPE_SHADE_WIDTH), 0);
-  lv_obj_set_style_line_rounded(runner_rope_shade, true, 0);
-  lv_obj_add_flag(runner_rope_shade, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_to_index(runner_rope_shade, lv_obj_get_index(runner_rope));
+static void dress_runner_rope(int slot) {
+  lv_obj_set_style_line_color(runner_ropes[slot], lv_color_hex(RUNNER_ROPE_STEEL), 0);
+  lv_obj_t *shade = lv_line_create(board);
+  lv_obj_remove_style_all(shade);
+  lv_obj_set_style_line_color(shade, lv_color_hex(RUNNER_ROPE_SHADE), 0);
+  lv_obj_set_style_line_width(shade, field_px(RUNNER_ROPE_SHADE_WIDTH), 0);
+  lv_obj_set_style_line_rounded(shade, true, 0);
+  lv_obj_add_flag(shade, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_to_index(shade, lv_obj_get_index(runner_ropes[slot]));
+  runner_rope_shades[slot] = shade;
 }
 
 static void dress_runner_bar(int slot) {
@@ -7185,6 +7209,12 @@ static void draw_runner_hero(int elapsed_ms, float lift, int falling) {
     runner_hero_tint = tint;
     lv_obj_set_style_image_recolor_opa(runner_hero, (lv_opa_t)tint, 0);
   }
+  const struct runner_rope *rope = runner_rope_held(&runner);
+  if (rope && runner_part_ready(RUNNER_ART_HERO_HANG)) {
+    hang_runner_hero(rope);
+    return;
+  }
+  turn_runner_image(runner_hero, 0);
   show_runner_part(runner_hero, &runner_hero_part,
     falling ? runner_falling_pose(lift) : runner_hero_pose());
   const lv_image_dsc_t *pose = &runner_art[runner_hero_part];
@@ -7201,6 +7231,7 @@ static int8_t runner_falling_pose(float lift) {
 }
 
 static int8_t runner_hero_pose(void) {
+  if (runner_rope_held(&runner)) return RUNNER_ART_JUMP;
   if (!runner.grounded) return runner.rise > 0 ? RUNNER_ART_JUMP : RUNNER_ART_LAND;
   if (squash_ms > 0) return RUNNER_ART_LAND;
   const int step = (int)(runner.scenery * 2 / RUNNER_RUN_STRIDE);
@@ -7219,7 +7250,8 @@ static void ring_runner_hero(int elapsed_ms) {
   show_runner_skin(RUNNER_SKIN_BUBBLE, RUNNER_ART_BUBBLE + frame);
   fade_runner_skin(RUNNER_SKIN_BUBBLE,
     RUNNER_BUBBLE_DIMMEST + (LV_OPA_COVER - RUNNER_BUBBLE_DIMMEST) * level / RUNNER_GLOW_LEVELS);
-  const int tall = (int)runner_art[runner_hero_part].header.h;
+  const int part = runner_rope_held(&runner) ? RUNNER_ART_JUMP : runner_hero_part;
+  const int tall = (int)runner_art[part].header.h;
   place_runner_art(runner_skins[RUNNER_SKIN_BUBBLE].image, field_px(RUNNER_X + RUNNER_SIZE / 2),
     field_px(ground_top(runner.height)) - tall / 2 + runner_hero_seat());
 }
@@ -7252,20 +7284,36 @@ static void draw_runner_flag_art(int shown, float x, float fade, int wave) {
     field_px(ground_top(RUNNER_FLAG_HEIGHT)) + runner_floor_seat);
 }
 
-static void draw_runner_rope_art(float end_x, float end_y) {
-  const int shown = runner.rope.shown;
-  if (shown) lv_obj_remove_flag(runner_rope_shade, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(runner_rope_shade, LV_OBJ_FLAG_HIDDEN);
-  hang_runner_skin(RUNNER_SKIN_ANCHOR, shown ? RUNNER_ART_ROPE_ANCHOR : -1, runner.rope.x,
+static void draw_runner_rope_art(int slot) {
+  const struct runner_rope *rope = &runner.ropes[slot];
+  if (rope->shown) lv_obj_remove_flag(runner_rope_shades[slot], LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(runner_rope_shades[slot], LV_OBJ_FLAG_HIDDEN);
+  hang_runner_skin(RUNNER_SKIN_ANCHOR + slot, rope->shown ? RUNNER_ART_ROPE_ANCHOR : -1, rope->x,
     RUNNER_GROUND_Y - RUNNER_ROPE_TOP - RUNNER_ANCHOR_HOOK);
-  centre_runner_skin(RUNNER_SKIN_GRIP, shown ? RUNNER_ART_ROPE_GRIP : -1, end_x,
-    RUNNER_GROUND_Y - end_y, 0);
+  const float grip = runner_rope_length(rope) - RUNNER_HANG_REACH - RUNNER_GRIP_ABOVE_FIST;
+  const float across = sinf(rope->angle);
+  const float down = cosf(rope->angle);
+  const float top = RUNNER_GROUND_Y - RUNNER_ROPE_TOP;
+  centre_runner_skin(RUNNER_SKIN_GRIP + slot, rope->shown ? RUNNER_ART_ROPE_GRIP : -1,
+    rope->x + across * grip, top - down * grip, 0);
+  turn_runner_image(runner_skins[RUNNER_SKIN_GRIP + slot].image, rope->angle);
   for (int i = 0; i < RUNNER_ROPE_COLLARS; i++) {
-    const float share = (float)(i + 1) / (RUNNER_ROPE_COLLARS + 1);
-    centre_runner_skin(RUNNER_SKIN_COLLAR + i, shown ? RUNNER_ART_ROPE_COLLAR : -1,
-      runner.rope.x + (end_x - runner.rope.x) * share,
-      RUNNER_GROUND_Y - RUNNER_ROPE_TOP - (end_y - RUNNER_ROPE_TOP) * share, 0);
+    const float along = grip * (float)(i + 1) / (RUNNER_ROPE_COLLARS + 1);
+    centre_runner_skin(RUNNER_SKIN_COLLAR + slot * RUNNER_ROPE_COLLARS + i,
+      rope->shown ? RUNNER_ART_ROPE_COLLAR : -1, rope->x + across * along, top - down * along, 0);
   }
+}
+
+static void turn_runner_image(lv_obj_t *image, float angle) {
+  lv_image_set_rotation(image, (int32_t)lroundf(-angle * RUNNER_DEGREES * 10));
+}
+
+static void hang_runner_hero(const struct runner_rope *rope) {
+  const float along = runner_rope_length(rope) - RUNNER_HANG_REACH + RUNNER_HANG_MIDDLE;
+  show_runner_part(runner_hero, &runner_hero_part, RUNNER_ART_HERO_HANG);
+  turn_runner_image(runner_hero, rope->angle);
+  place_runner_art(runner_hero, field_px(rope->x + sinf(rope->angle) * along),
+    field_px(RUNNER_ROPE_TOP + cosf(rope->angle) * along));
 }
 
 static void draw_runner_portal_art(int on_field, float passed, int up) {
@@ -7436,7 +7484,7 @@ static void draw_runner_ground_rims(void) {
   }
 }
 
-static void show_runner_part(lv_obj_t *image, int8_t *shown, int part) {
+static void show_runner_part(lv_obj_t *image, int16_t *shown, int part) {
   if (part < 0) {
     if (*shown >= 0) lv_obj_add_flag(image, LV_OBJ_FLAG_HIDDEN);
     *shown = -1;
@@ -7444,7 +7492,7 @@ static void show_runner_part(lv_obj_t *image, int8_t *shown, int part) {
   }
   if (*shown == part) return;
   if (*shown < 0) lv_obj_remove_flag(image, LV_OBJ_FLAG_HIDDEN);
-  *shown = (int8_t)part;
+  *shown = (int16_t)part;
   lv_image_set_src(image, &runner_art[part]);
 }
 
@@ -7493,7 +7541,7 @@ static void strip_runner_art(void) {
     lv_obj_delete(runner_ground_rims[i]);
   }
   for (int i = 0; i < RUNNER_SKINS; i++) lv_obj_delete(runner_skins[i].image);
-  lv_obj_delete(runner_rope_shade);
+  for (int i = 0; i < RUNNER_ROPES; i++) lv_obj_delete(runner_rope_shades[i]);
   for (int i = 0; i < RUNNER_STACK_SLOTS; i++) {
     lv_obj_set_style_bg_image_src(runner_stacks[i], NULL, 0);
   }

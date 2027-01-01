@@ -15,6 +15,8 @@ static void test_json(void);
 static void test_sixty_hertz(void);
 static void test_rate_choice(void);
 static void test_rate_without_a_resolution(void);
+static void test_order_below_4k(void);
+static void test_joined_lists(void);
 static void test_revert_retries(void);
 static void test_formats_none_listed(void);
 static void test_listing_of_a_format(void);
@@ -38,6 +40,8 @@ int main(void) {
   test_sixty_hertz();
   test_rate_choice();
   test_rate_without_a_resolution();
+  test_order_below_4k();
+  test_joined_lists();
   test_revert_retries();
   test_formats_none_listed();
   test_listing_of_a_format();
@@ -105,6 +109,17 @@ static void test_settings_values(void) {
   expect(!output_rate_chosen(output_format_rate_of(TV_SYSTEM_2160P_24)), test,
     "2160p is not one of our choices");
   expect(!strcmp(output_format_name(2), "other"), test, "an unknown format");
+  for (int system = TV_SYSTEM_2160P_24; system <= TV_SYSTEM_2160P_60; system++) {
+    expect(!strcmp(output_format_short_name(system), "4K"), test, "each 2160p format shows as 4K");
+  }
+  const struct output_choice nothing = {UI_RESOLUTION_COUNT, UI_PICTURE_RATE_COUNT};
+  static const int hertz[] = {24, 25, 30, 50, 60};
+  for (int i = 0; i < 5; i++) {
+    expect(output_shown_hertz(nothing, TV_SYSTEM_2160P_24 + i) == hertz[i], test,
+      "each 2160p rate shows as it is");
+  }
+  expect(output_shown_hertz(nothing, TV_SYSTEM_720P_60) == 60 &&
+    output_shown_hertz(nothing, TV_SYSTEM_1080I_50) == 50, test, "the other rates too");
 }
 
 static void test_trial_countdown(void) {
@@ -213,8 +228,63 @@ static void test_rate_without_a_resolution(void) {
     "nothing chosen shows the rate in use");
   expect(output_format_choose(sixty, &unknown, TV_SYSTEM_1080I_50) == TV_SYSTEM_1080I_60, test,
     "60 Hz keeps the lines");
-  expect(output_format_choose(sixty, &unknown, 14) == TV_SYSTEM_720P_60, test,
+  expect(output_format_choose(sixty, &unknown, 2) == TV_SYSTEM_720P_60, test,
     "60 Hz replaces an unknown format with 720p60");
+  expect(output_format_wanted(sixty, &unknown, TV_SYSTEM_2160P_50) == TV_SYSTEM_1080P_60, test,
+    "a person who tries 60 Hz at 4K sees 1080p60");
+  expect(output_format_choose(sixty, &unknown, TV_SYSTEM_2160P_50) == TV_SYSTEM_2160P_50, test,
+    "a start does not");
+  expect(output_format_choose(nothing, &unknown, 2) == 2, test, "an unknown format stays");
+  const struct output_choice automatic = {UI_RESOLUTION_AUTOMATIC, UI_PICTURE_RATE_COUNT};
+  expect(output_format_choose(automatic, &unknown, TV_SYSTEM_2160P_50) == TV_SYSTEM_1080P_50, test,
+    "Automatic without a list turns 4K into 1080p50");
+}
+
+static void test_order_below_4k(void) {
+  const char *test = "below 4K";
+  const struct output_choice nothing = {UI_RESOLUTION_COUNT, UI_PICTURE_RATE_COUNT};
+  const struct output_choice sixty = {UI_RESOLUTION_COUNT, UI_PICTURE_RATE_60};
+  struct tv_formats tv = {0};
+  tv.lists[UI_RESOLUTION_720P] = TV_LISTING_YES;
+  tv.lists[UI_RESOLUTION_1080P] = TV_LISTING_NO;
+  tv.sixty_lists[UI_RESOLUTION_1080P] = TV_LISTING_YES;
+  static const int fifty_order[] = {TV_SYSTEM_720P_50, TV_SYSTEM_1080P_60, TV_SYSTEM_1080I_50,
+    TV_SYSTEM_1080I_60, TV_SYSTEM_720P_60, TV_SYSTEM_1080P_50, 0};
+  static const int sixty_order[] = {TV_SYSTEM_1080P_60, TV_SYSTEM_720P_50, TV_SYSTEM_1080I_60,
+    TV_SYSTEM_720P_60, TV_SYSTEM_1080I_50, TV_SYSTEM_1080P_50, 0};
+  for (int i = 0; i < 7; i++) {
+    expect(output_format_below_4k(nothing, &tv, i) == fifty_order[i], test,
+      "listed at 50 Hz, listed at 60 Hz, unknown, unlisted");
+    expect(output_format_below_4k(sixty, &tv, i) == sixty_order[i], test, "60 Hz first if chosen");
+  }
+}
+
+static void test_joined_lists(void) {
+  const char *test = "joined lists";
+  struct tv_reading full = {.connected = 1, .maker = "ABC", .model = "AMPLIFIER"};
+  full.formats.lists[UI_RESOLUTION_1080P] = TV_LISTING_YES;
+  struct tv_reading brief = full;
+  brief.formats.lists[UI_RESOLUTION_1080P] = TV_LISTING_NO;
+  brief.formats.lists[UI_RESOLUTION_720P] = TV_LISTING_YES;
+  struct tv_reading joined = tv_reading_joined(full, &brief);
+  expect(joined.formats.lists[UI_RESOLUTION_1080P] == TV_LISTING_YES &&
+    joined.formats.lists[UI_RESOLUTION_720P] == TV_LISTING_YES, test,
+    "a format that this TV listed once stays listed");
+  const struct tv_reading gone = {0};
+  joined = tv_reading_joined(full, &gone);
+  expect(joined.formats.lists[UI_RESOLUTION_1080P] == TV_LISTING_YES, test, "a gap changes nothing");
+  struct tv_reading nameless = brief;
+  nameless.maker[0] = nameless.model[0] = 0;
+  joined = tv_reading_joined(full, &nameless);
+  expect(joined.formats.lists[UI_RESOLUTION_1080P] == TV_LISTING_YES && joined.model[0], test,
+    "a list without a name is of the same TV");
+  joined = tv_reading_joined(nameless, &full);
+  expect(joined.formats.lists[UI_RESOLUTION_720P] == TV_LISTING_YES &&
+    !strcmp(joined.model, "AMPLIFIER"), test, "also when the name comes later");
+  snprintf(brief.model, sizeof brief.model, "OTHER");
+  joined = tv_reading_joined(full, &brief);
+  expect(joined.formats.lists[UI_RESOLUTION_1080P] == TV_LISTING_NO, test,
+    "another TV starts a new list");
 }
 
 static void test_revert_retries(void) {

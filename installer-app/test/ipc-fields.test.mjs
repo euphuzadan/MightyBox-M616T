@@ -83,7 +83,7 @@ const callsIn = (text) => [...text.matchAll(/\bbridge\.(?!onRunEvent)(\w+)\(/g)]
 
 const VALUES = {host: '192.0.2.7', address: '192.0.2.8', mac: '02:00:00:00:00:07',
   macs: ['02:00:00:00:00:08'], isReachable: true, mayAsk: true, action: 'erase-drive', keep: false,
-  answers: {source: 'fresh'}, level: 'b', typed: 'erase anyway', isCarryingOn: true, checkAgain: true,
+  answers: {source: 'fresh'}, level: 'b', typed: 'erase anyway', isCarryingOn: true, withoutTv: true, checkAgain: true,
   id: 7, answer: 'again', hasResult: true, name: 'drive', screen: 'progress', choice: 'keep'}
 
 after(() => {

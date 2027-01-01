@@ -7,6 +7,9 @@
 #define PIP_DISPLAYED_ENOUGH 6
 #define PIP_DOUBT_MS 1000
 #define PIP_DOUBT_MOVES 3
+#define PIP_CALM_MS 1000
+#define PIP_CALM_STAND_MS 100
+#define PIP_CALM_LIMIT_MS 5000
 #define PIP_NEW_DECODER UINT32_MAX
 #define PIP_DESIGN_WIDTH 1280
 #define PIP_DESIGN_HEIGHT 720
@@ -71,6 +74,10 @@ struct pip_arrival {
   int64_t unreadable_since_ms;
   int fresh;
   int moves;
+  int64_t calm_limit_ms;
+  int64_t calm_since_ms;
+  int64_t counted_ms;
+  uint32_t counted;
   enum pip_proof proof;
 };
 
@@ -86,6 +93,8 @@ struct pip_tuner_plan pip_plan_tuner(const struct pip_tuners *tuners, int pictur
 int pip_tag_held_alone(const struct pip_tuners *tuners, int picture);
 int pip_window_zorder(int picture, int big);
 void pip_arrival_begin(struct pip_arrival *arrival, uint32_t displayed_before);
+void pip_arrival_wait_for_calm(struct pip_arrival *arrival, int64_t limit_ms);
+void pip_arrival_hold_calm(struct pip_arrival *arrival, int64_t now_ms);
 int pip_arrival_look(struct pip_arrival *arrival, const struct pip_look *look, int64_t now_ms);
 
 #endif

@@ -88,12 +88,22 @@ const gameArtFixture = async () => {
     name: gameArtName(artPath),
     data: await fs.readFile(path.join(HERE, '..', '..', 'ui', 'art', artPath)),
   })))
-  const descriptor = kitDescriptorFor({kind: 'game-art', tag: gameArtTag(files), files})
+  const tag = gameArtTag(files)
+  const descriptor = kitDescriptorFor({kind: 'game-art', tag, files})
+  const [first, ...others] = JSON.parse(descriptor).files
+  const odd = Buffer.from('odd\n')
+  const oddFirst = {...first, sha256: crypto.createHash('sha256').update(odd).digest('hex'),
+    bytes: odd.length}
+  const oddDescriptor = `${JSON.stringify({...JSON.parse(descriptor),
+    files: [oddFirst, ...others]}, null, 2)}\n`
   return [
     `static const char *const fixture_public_key = "${publicKeyHex(privateKeyPem)}";`,
     `static const char *const fixture_game_art_kit = ${JSON.stringify(descriptor)};`,
     `static const char *const fixture_game_art_kit_signature = ` +
       `"${signManifest({manifest: descriptor, privateKeyPem})}";`,
+    `static const char *const fixture_game_art_odd_kit = ${JSON.stringify(oddDescriptor)};`,
+    `static const char *const fixture_game_art_odd_kit_signature = ` +
+      `"${signManifest({manifest: oddDescriptor, privateKeyPem})}";`,
   ]
 }
 

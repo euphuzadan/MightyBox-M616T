@@ -126,6 +126,7 @@ set -- \
   /scroll-memory.js web-app/web/scroll-memory.js \
   /gamepad.js web-app/web/gamepad.js \
   /gamepad-layouts.js web-app/web/gamepad-layouts.js \
+  /volume-answer.js web-app/web/volume-answer.js \
   /style.css web-app/web/style.css \
   /api web-app/web/api.html \
   /api-page.js web-app/web/api-page.js \

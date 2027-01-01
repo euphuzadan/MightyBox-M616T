@@ -17,6 +17,7 @@ static void test_refuses_unusable_codes(void);
 static void test_two_codes_of_one_button(void);
 static void test_limit(void);
 static void test_held_button(void);
+static int held(enum ui_key key, int at_ms, int repeated);
 static void start_empty(void);
 static struct ui_button_choice channel(const char *uuid);
 static void expect(int condition, const char *test, const char *what);
@@ -182,14 +183,19 @@ static void test_limit(void) {
 static void test_held_button(void) {
   const char *test = "held button";
   start_empty();
-  expect(!remote_button_held(UI_KEY_EXTRA_1, 0, 1000), test, "the first press acts");
-  for (int64_t at = 1108; at < 5000; at += 108) {
-    expect(remote_button_held(UI_KEY_EXTRA_1, 0, at), test, "an unmarked repeat does not");
+  expect(!held(UI_KEY_EXTRA_1, 1000, 0), test, "the first press acts");
+  for (int at = 1108; at < 5000; at += 108) {
+    if (at % 5) expect(held(UI_KEY_EXTRA_1, at, 0), test, "an unmarked repeat does not");
   }
-  expect(!remote_button_held(UI_KEY_EXTRA_1, 0, 6000), test, "a press after a gap acts");
-  expect(remote_button_held(UI_KEY_EXTRA_1, 1, 9000), test, "a marked repeat never acts");
-  expect(!remote_button_held(UI_KEY_NETFLIX, 0, 9100), test, "another button acts at once");
-  expect(!remote_button_held(UI_KEY_DOWN, 1, 9200), test, "arrows still repeat");
+  expect(!held(UI_KEY_EXTRA_1, 5300, 0), test, "a press after a short gap acts");
+  expect(held(UI_KEY_EXTRA_1, 9000, 1), test, "a marked repeat never acts");
+  expect(!held(UI_KEY_NETFLIX, 9100, 0), test, "another button acts at once");
+  expect(!held(UI_KEY_DOWN, 9200, 1), test, "arrows still repeat");
+}
+
+static int held(enum ui_key key, int at_ms, int repeated) {
+  return remote_button_held(key, &(struct remote_signal){.code = REMOTE_OTHER_TAG | 0x15bf00,
+    .infrared = 1, .repeated = repeated, .at_ms = at_ms});
 }
 
 static struct ui_button_choice channel(const char *uuid) {

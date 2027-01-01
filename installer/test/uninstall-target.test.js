@@ -2,6 +2,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {chooseUninstallTarget, uninstallTargetAt, labelBoxes, isNewerVersion}
   from '../src/uninstall-target.js'
+import {boxLine, boxRow} from '../src/find-words.js'
+import {TelnetError} from '../src/telnet.js'
 
 const MAC = '0c:56:5c:8b:21:d4'
 const INSTALLED = {host: '192.168.1.40', kind: 'installed', mac: MAC, version: '0.133.0'}
@@ -45,6 +47,16 @@ test('a stopped uninstall is found with the saved login and told apart from Serv
     ['unfinished', 'stopped', 'b', MAC])
   assert.match(ui.lines[0], /unfinished uninstall at 192\.168\.1\.41/)
   assert.equal(access.tried.at(-1), 'closed')
+})
+
+const waitingState = (start) => `mac ${MAC}\nrunning start ${start}\ninstalled yes\nrequested a 1765000000\n` +
+  'started no\nstate complete'
+
+test('an uninstall that waits for a start that never comes can be finished from the list', async () => {
+  const shown = async (start) => (await labelBoxes({boxes: [STOPPED],
+    ...network({password: 'right', state: waitingState(start)})}))[0].uninstall
+  assert.equal(await shown('rw runlevel=4 HYBROAD_SECURE_BOOT'), 'stopped')
+  assert.equal(await shown('rw runlevel=4 vmalloc=380m bmem=768m@1279m'), 'waiting')
 })
 
 test('a saved password goes only to the box that it belongs to', async () => {
@@ -107,6 +119,16 @@ test('a Service Mode box without Freetvbox is named and not offered', async () =
     line === 'The box at 192.168.1.60 is in Service Mode and has no Freetvbox.'))
 })
 
+test('a box that hangs is never said to have no Freetvbox', async () => {
+  const ui = uiWith('192.168.1.40')
+  await chooseUninstallTarget({ui, probe: async () => INSTALLED, readBoxes: async () => [], readMac: async () => null,
+    find: async () => [{host: '192.168.1.60', kind: 'service-mode', banner: 'M616T login:'}],
+    open: async ({host}) => { if (host === '192.168.1.60') throw new TelnetError('Timed out', 'timeout') }})
+  assert.ok(ui.lines.includes('The box at 192.168.1.60 didn’t answer in time. Press Enter to look again. If it still ' +
+    'doesn’t answer, switch the box off and on at the wall, wait 2 minutes, then press Enter.'))
+  assert.doesNotMatch(ui.lines.join(' '), /has no Freetvbox/)
+})
+
 test('no box and no terminal stop with a failure', async () => {
   await assert.rejects(chooseUninstallTarget({ui: {...uiWith(), interactive: () => false},
     find: async () => [], ...network()}), /No Freetvbox box found/)
@@ -157,4 +179,26 @@ test('a device that is probably not a Fetch box gets no second login', async () 
   const [found] = await labelBoxes({boxes: [other], readBoxes: async () => [],
     open: async () => assert.fail('a login was sent')})
   assert.equal(found.unread, true)
+})
+
+test('a box that takes the login and then hangs does not hold the search for a minute', async () => {
+  const limits = []
+  const open = async () => ({close: () => {}, run: async (_command, {timeoutMs} = {}) => {
+    limits.push(timeoutMs)
+    throw new TelnetError('Timed out', 'timeout')
+  }})
+  const [found] = await labelBoxes({boxes: [STOPPED], readBoxes: async () => [], open, readMac: async () => null})
+  assert.equal(found.kind, 'service-mode')
+  assert.deepEqual(limits, [15000])
+  assert.equal(found.isHung, true)
+  assert.match(boxRow(found)[1], /^Service Mode \(no reply from the box\)/)
+  assert.equal(boxLine(found), 'The box at 192.168.1.41 didn’t answer in time. Run this command again. If it still ' +
+    'doesn’t answer, switch the box off and on at the wall, wait 2 minutes, then run it again.')
+  const atLogin = await labelBoxes({boxes: [STOPPED], readBoxes: async () => [], readMac: async () => null,
+    open: async ({timeoutMs}) => {
+      limits.push(timeoutMs)
+      throw new TelnetError('Timed out', 'timeout')
+    }})
+  assert.equal(limits.at(-1), 15000)
+  assert.equal(atLogin[0].isHung, true)
 })

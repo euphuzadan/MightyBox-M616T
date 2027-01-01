@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "channel_scan_rules.h"
 
 #define MHZ 1000000.0
@@ -49,9 +50,10 @@ void channel_scan_offsets(const struct channel_scan_tuning *centre,
 }
 
 int channel_scan_worst_case_seconds(enum ui_channel_scan_stage stage, int frequencies_left) {
-  const int map = CHANNEL_SCAN_MOVE_SECONDS + CHANNEL_SCAN_MAP_SECONDS;
+  const int map = CHANNEL_SCAN_MOVE_SECONDS + CHANNEL_SCAN_MAP_SECONDS + CHANNEL_SCAN_TIDY_SECONDS;
   const int scans = 2 * CHANNEL_SCAN_SCAN_SECONDS + 2 * CHANNEL_SCAN_NUMBER_SECONDS +
-    CHANNEL_SCAN_COMPARE_SECONDS;
+    CHANNEL_SCAN_COMPARE_SECONDS + CHANNEL_SCAN_HOME_SECONDS + CHANNEL_SCAN_ARRIVAL_SECONDS +
+    CHANNEL_SCAN_TUNER_WAIT_SECONDS;
   if (stage == UI_CHANNEL_SCAN_ADDING_CHANNELS) return map;
   if (stage == UI_CHANNEL_SCAN_SCANNING) return scans + map;
   const int offsets = CHANNEL_SCAN_OFFSET_LIMIT * CHANNEL_SCAN_OFFSETS;
@@ -110,6 +112,24 @@ int channel_scan_on_air(int64_t last_seen, int64_t now) {
   return last_seen <= 0 || now - last_seen < CHANNEL_SCAN_OFF_AIR_SECONDS;
 }
 
+int channel_scan_left_the_air(int64_t last_seen, const struct channel_scan_mux *mux) {
+  return mux->scanned_ok && last_seen > 0 &&
+    last_seen < mux->scanned_at - CHANNEL_SCAN_LEFT_THE_AIR_SECONDS;
+}
+
+int channel_scan_leftover(const struct channel_scan_service *service, int64_t last_seen,
+  int others_have_numbers, int64_t scan_began, const struct channel_scan_mux *mux) {
+  const int numbered = service->number > 0;
+  if (mux->scan_failed || channel_scan_left_the_air(last_seen, mux)) return 1;
+  if (!numbered && !service->name[0]) return 1;
+  const int64_t since = scan_began ? scan_began : mux->scanned_at - CHANNEL_SCAN_WHOLE_SCAN_SECONDS;
+  return !numbered && others_have_numbers && last_seen > 0 && last_seen < since;
+}
+
+int channel_scan_seen_together(int64_t last_seen, int64_t other_created) {
+  return last_seen >= other_created - CHANNEL_SCAN_SEEN_TOGETHER_SECONDS;
+}
+
 int channel_scan_unsettled(const struct channel_scan_mux *mux) {
   return mux->added_now || mux->channels == 0;
 }
@@ -121,6 +141,12 @@ enum channel_scan_pairing channel_scan_pair(const struct channel_scan_service *o
   if (one->number > 0 && one->number == other->number) return CHANNEL_SCAN_SAME_SERVICE;
   return (one->number > 0) != (other->number > 0) ? CHANNEL_SCAN_UNSURE_SERVICE
     : CHANNEL_SCAN_DIFFERENT_SERVICE;
+}
+
+int channel_scan_same_station(const struct channel_scan_service *one,
+  const struct channel_scan_service *other) {
+  if (one->number > 0 && one->number == other->number) return 1;
+  return one->name[0] && !strcasecmp(one->name, other->name);
 }
 
 enum ui_channel_scan_refusal channel_scan_refusal(const struct channel_scan_booking *bookings,
@@ -316,8 +342,34 @@ static int has_frequency(const struct channel_scan_mux *muxes, int count, uint32
 }
 
 int channel_scan_same_stream(const struct channel_scan_mux *a, const struct channel_scan_mux *b) {
-  const int has_ids = (a->onid || a->tsid) && a->tsid != UNKNOWN_ID;
-  return has_ids && a->onid == b->onid && a->tsid == b->tsid;
+  return channel_scan_has_ids(a) && a->onid == b->onid && a->tsid == b->tsid;
+}
+
+int channel_scan_has_ids(const struct channel_scan_mux *mux) {
+  return (mux->onid || mux->tsid) && mux->tsid != UNKNOWN_ID;
+}
+
+int channel_scan_strong(const struct channel_scan_reading *reading) {
+  return reading->tuner_found && reading->locked && !channel_scan_weak(reading) &&
+    !channel_scan_faint(reading);
+}
+
+int channel_scan_moved_house(const struct channel_scan_mux *muxes,
+  const struct channel_scan_reading *readings, int count) {
+  int homes = 0;
+  int arrivals = 0;
+  for (int i = 0; i < count; i++) {
+    const struct channel_scan_mux *mux = &muxes[i];
+    const struct channel_scan_reading *reading = &readings[i];
+    if (mux->moved_away) continue;
+    if (!mux->channels) {
+      arrivals += mux->scanned_ok && mux->services && !mux->weak && channel_scan_strong(reading);
+      continue;
+    }
+    if (mux->scanned_ok || !reading->tuner_found || reading->locked || reading->half_locked) return 0;
+    homes++;
+  }
+  return homes && arrivals;
 }
 
 static int doomed(const struct channel_scan_mux *muxes, int count,

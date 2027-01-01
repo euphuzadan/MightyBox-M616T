@@ -26,6 +26,14 @@
 #define TV_MODEL_TEXT 16
 #define OUTPUT_NAME_TEXT 24
 
+enum output_shown {
+  OUTPUT_SHOWN_OTHER,
+  OUTPUT_SHOWN_1080P,
+  OUTPUT_SHOWN_1080I,
+  OUTPUT_SHOWN_720P,
+  OUTPUT_SHOWN_4K,
+};
+
 enum tv_listing { TV_LISTING_UNKNOWN, TV_LISTING_NO, TV_LISTING_YES };
 
 struct tv_formats {
@@ -105,8 +113,14 @@ const char *output_format_name(int tv_system);
 int output_format_4k_of_rate(int hertz);
 int output_format_sixty_hertz_of(int tv_system);
 const char *output_format_short_name(int tv_system);
+enum output_shown output_format_shown(int tv_system);
 int output_format_offer(struct output_choice choice, const struct tv_formats *tv,
   int current_tv_system);
+int output_format_below_4k(struct output_choice choice, const struct tv_formats *tv, int attempt);
+int output_shown_hertz(struct output_choice choice, int tv_system);
+struct tv_reading tv_reading_joined(struct tv_reading known, const struct tv_reading *read);
+int tv_formats_same(const struct tv_formats *one, const struct tv_formats *other);
+int tv_lists_less(const struct tv_reading *read, const struct tv_reading *known);
 struct output_names output_question_names(int tried_tv_system, int previous_tv_system);
 const char *output_setting_key(enum ui_resolution setting);
 int output_setting_chosen(enum ui_resolution setting);

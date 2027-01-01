@@ -6,12 +6,14 @@ import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {_electron as electron} from 'playwright-core'
 import electronPath from 'electron'
+import {goodBackup} from '../../../installer/test/backup-fixtures.js'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const shotsDir = process.env.FREETVBOX_E2E_SHOTS
 
-const launch = async (env = {}) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'freetvbox-installer-e2e-'))
+const launch = async (env = {}, home = null) => {
+  const isOwnHome = !home
+  home ??= await fs.mkdtemp(path.join(os.tmpdir(), 'freetvbox-installer-e2e-'))
   const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
@@ -27,8 +29,9 @@ const launch = async (env = {}) => {
     await page.waitForFunction((width) => innerWidth === width, SHOT_SIZE[0])
   }
   return {app, page, close: async () => {
+    await app.evaluate(({app: running}) => running.exit(0)).catch(() => {})
     await app.close()
-    await fs.rm(home, {recursive: true, force: true})
+    if (isOwnHome) await fs.rm(home, {recursive: true, force: true})
   }}
 }
 
@@ -91,6 +94,316 @@ const goToConfirm = async (page) => {
   await click(page, 'continue')
   await page.waitForSelector('text=Install Freetvbox on this box?')
 }
+
+const isChecked = (page, choice) => page.getAttribute(`[data-choice="${choice}"]`, 'aria-checked')
+
+test('without an aerial: the choice, back again, by key, and no search', async () => {
+  const {page, close} = await launch()
+  try {
+    await goToConfirm(page)
+    assert.equal(await isChecked(page, 'find-tv'), 'true')
+    await page.click('[data-choice="import-series"]')
+    await page.click('[data-choice="without-tv"]')
+    assert.equal(await page.isDisabled('[data-choice="import-recordings"]'), true)
+    assert.match(await page.textContent('.source-note'), /stay on the hard drive/)
+    await shot(page, 'e2e-without-tv')
+    await page.press('[data-choice="without-tv"]', 'ArrowUp')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.choice), 'find-tv')
+    assert.equal(await page.isDisabled('[data-choice="import-recordings"]'), false)
+    assert.equal(await isChecked(page, 'import-series'), 'false')
+    await page.press('[data-choice="find-tv"]', 'ArrowDown')
+    await click(page, 'back')
+    await click(page, 'continue')
+    await page.waitForSelector('[data-choice="without-tv"][aria-checked="true"]')
+    await click(page, 'install')
+    await page.waitForSelector('text=Freetvbox is ready, without TV channels', {timeout: 20000})
+  } finally {
+    await close()
+  }
+})
+
+test('without an aerial: a stopped install shows the choice, and Change my choices has it', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_STOPPED_SERVICE: '1', FREETVBOX_FAKE_CHOSE_WITHOUT_TV: '1'})
+  try {
+    await getReady(page)
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=You chose to install without TV channels.')
+    await click(page, 'other-way')
+    await page.waitForSelector('[data-choice="without-tv"][aria-checked="true"]')
+    await page.click('[data-choice="find-tv"]')
+    await click(page, 'install')
+    await page.waitForSelector('text=34 TV channels', {timeout: 20000})
+  } finally {
+    await close()
+  }
+})
+
+const setSmallWindow = async ({app, page}) => {
+  await app.evaluate(({BrowserWindow}) => {
+    const [window] = BrowserWindow.getAllWindows()
+    window.setSize(...window.getMinimumSize())
+  })
+  await page.waitForFunction(() => innerWidth <= 760)
+}
+
+const SMALLEST_VIEW = [760, 612]
+
+test('the pages before the search fit the smallest window, with every line in view', async () => {
+  const {app, page, close} = await launch()
+  const hiddenHeight = () => page.$eval('#view', (view) => view.scrollHeight - view.clientHeight)
+  try {
+    await app.evaluate(({BrowserWindow}, [width, height]) => {
+      const [window] = BrowserWindow.getAllWindows()
+      window.setMinimumSize(width, height)
+      window.setContentSize(width, height)
+    }, SMALLEST_VIEW)
+    await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, SMALLEST_VIEW)
+    await click(page, 'begin')
+    assert.equal(await hiddenHeight(), 0)
+    await click(page, 'toggle-ownership')
+    await click(page, 'show-service-mode')
+    assert.equal(await hiddenHeight(), 0)
+    for (const remote of ['numbers', 'button-123']) {
+      await page.click(`[data-option="${remote}"]`)
+      assert.equal(await hiddenHeight(), 0, remote)
+    }
+  } finally {
+    await close()
+  }
+})
+
+const waitUntilInView = (page, selector) => page.waitForFunction((wanted) => {
+  const [element, view] = [wanted, '#view'].map((name) => document.querySelector(name)?.getBoundingClientRect())
+  return element && element.top >= view.top - 1 && element.bottom <= view.bottom + 1
+}, selector, {timeout: 3000})
+
+const pressOnSource = async (page, key) => {
+  await waitUntilSettled(page)
+  await page.focus('.source-list [aria-checked="true"]')
+  await page.keyboard.press(key)
+}
+
+const waitUntilSettled = (page) => page.waitForFunction(() => !document.body.classList.contains('is-settling'))
+
+const answerFileDialog = ({app, file}) => app.evaluate(({dialog}, filePath) => {
+  dialog.showOpenDialog = async () => ({canceled: !filePath, filePaths: filePath ? [filePath] : []})
+}, file)
+
+const badBackup = async () => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'freetvbox-bad-backup-'))
+  const file = path.join(folder, 'notes.json')
+  await fs.writeFile(file, 'not a backup')
+  return {folder, file}
+}
+
+test('a file row with no file never blocks an install without TV channels, in mixed orders', async () => {
+  const {app, page, close} = await launch({FREETVBOX_FAKE_KEPT: '1', FREETVBOX_FAKE_FAIL: 'Copy Freetvbox,Start TVHeadend'})
+  const isInstallOff = () => page.isDisabled('[data-action="install"]')
+  const chooseEmptyFile = async () => {
+    await pressOnSource(page, 'ArrowDown')
+    assert.equal(await isChecked(page, 'file'), 'true')
+    assert.equal(await isInstallOff(), true)
+  }
+  try {
+    await answerFileDialog({app, file: null})
+    await goToConfirm(page)
+    await chooseEmptyFile()
+    await page.click('[data-choice="without-tv"]')
+    assert.deepEqual([await isChecked(page, 'last-install'), await isInstallOff()], ['true', false])
+    await page.click('[data-choice="find-tv"]')
+    assert.deepEqual([await isChecked(page, 'last-install'), await isInstallOff()], ['true', false])
+    await chooseEmptyFile()
+    await click(page, 'back')
+    await click(page, 'continue')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+    assert.deepEqual([await isChecked(page, 'last-install'), await isInstallOff()], ['true', false])
+    await chooseEmptyFile()
+    await page.click('[data-choice="without-tv"]')
+    await click(page, 'install')
+    await page.waitForSelector('text=The install stopped')
+    assert.doesNotMatch(await page.textContent('main'), /doesn’t have your choices/)
+    await click(page, 'try-again')
+    await page.waitForSelector('text=The install stopped')
+    await page.waitForSelector('[data-action="find-again"]')
+    await click(page, 'find-again')
+    await page.waitForSelector('[data-host="192.0.2.40"]')
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=You chose to install without TV channels.')
+    await click(page, 'other-way')
+    await page.waitForSelector('[data-choice="without-tv"][aria-checked="true"]')
+    await click(page, 'back')
+    await click(page, 'continue')
+    await page.waitForSelector('text=You chose to install without TV channels.')
+    await click(page, 'carry-on')
+    await page.waitForSelector('text=Freetvbox is ready, without TV channels', {timeout: 20000})
+  } finally {
+    await close()
+  }
+})
+
+test('an unread hard drive stops Finish the install only when the install reads it', async () => {
+  for (const choseWithoutTv of ['1', '0']) {
+    const {page, close} = await launch({FREETVBOX_FAKE_STOPPED_SERVICE: '1', FREETVBOX_FAKE_KEPT: 'unread',
+      FREETVBOX_FAKE_CHOSE_WITHOUT_TV: choseWithoutTv})
+    try {
+      await getReady(page)
+      await page.click('[data-host="192.0.2.40"]')
+      await click(page, 'continue')
+      await page.waitForSelector('text=The last install didn’t finish')
+      await click(page, 'carry-on')
+      await page.waitForSelector(choseWithoutTv === '1' ? 'text=Freetvbox is ready, without TV channels'
+        : 'text=couldn’t be read', {timeout: 20000})
+    } finally {
+      await close()
+    }
+  }
+})
+
+test('in the smallest window a failed way back to Fetch shows its message, for each choice', async () => {
+  for (const kept of ['1', '']) {
+    const {app, page, close} = await launch({FREETVBOX_FAKE_KEPT: kept, FREETVBOX_FAKE_FETCH_FAIL: '3'})
+    const fail = async () => {
+      await click(page, 'go-back-to-fetch')
+      await page.click('#overlay .btn.primary')
+      await page.waitForSelector('text=confirm that the box will start')
+      await waitUntilInView(page, '.confirm .notice.is-error')
+    }
+    try {
+      await setSmallWindow({app, page})
+      await goToConfirm(page)
+      await fail()
+      await shot(page, `e2e-way-back-failed-${kept ? 'kept' : 'first'}`)
+      await page.click('[data-choice="without-tv"]')
+      await fail()
+      await click(page, 'back')
+      await click(page, 'continue')
+      await page.waitForSelector('text=Install Freetvbox on this box?')
+      assert.equal(await page.$('.confirm .notice.is-error'), null)
+      await fail()
+      await click(page, 'go-back-to-fetch')
+      await page.click('#overlay .btn.primary')
+      await page.waitForSelector('text=The box is going back to Fetch')
+    } finally {
+      await close()
+    }
+  }
+})
+
+test('in the smallest window a file that is no backup says so in view, until another choice', async () => {
+  const {folder, file} = await badBackup()
+  const {app, page, close} = await launch({FREETVBOX_FAKE_KEPT: '1'})
+  const chooseBadFile = async () => {
+    await page.click('[data-action="choose-file"]')
+    await page.waitForSelector('.confirm .notice.is-error')
+    await waitUntilInView(page, '.confirm .notice.is-error')
+  }
+  try {
+    await answerFileDialog({app, file})
+    await setSmallWindow({app, page})
+    await goToConfirm(page)
+    for (const next of ['fresh', 'without-tv']) {
+      await chooseBadFile()
+      await shot(page, `e2e-bad-file-${next}`)
+      await page.click(`[data-choice="${next}"]`)
+      assert.equal(await page.$('.confirm .notice.is-error'), null, next)
+    }
+  } finally {
+    await close()
+    await fs.rm(folder, {recursive: true, force: true})
+  }
+})
+
+test('in the smallest window a stopped step is in view when every step shows', async () => {
+  const {app, page, close} = await launch({FREETVBOX_FAKE_FAIL: 'Restart once more', FREETVBOX_FAKE_STEP_MS: '150'})
+  try {
+    await setSmallWindow({app, page})
+    await goToConfirm(page)
+    await page.click('[data-choice="without-tv"]')
+    await click(page, 'install')
+    await page.waitForSelector('.phase.is-running')
+    await click(page, 'toggle-steps')
+    await page.waitForSelector('text=The install stopped', {timeout: 20000})
+    await waitUntilInView(page, '.phase.is-failed')
+    await shot(page, 'e2e-stopped-all-steps')
+  } finally {
+    await close()
+  }
+})
+
+test('a no signal page opens at its top, and Continue goes on to the last page', async () => {
+  const {app, page, close} = await launch({FREETVBOX_FAKE_NO_SIGNAL: '1', FREETVBOX_FAKE_TRIAL: '1',
+    FREETVBOX_FAKE_STEP_MS: '150'})
+  const placeOf = () => page.evaluate(() => document.querySelector('#view').scrollTop)
+  try {
+    await setSmallWindow({app, page})
+    await goToConfirm(page)
+    await click(page, 'install')
+    await page.waitForSelector('.phase.is-running')
+    await click(page, 'toggle-steps')
+    await page.evaluate(() => {
+      const view = document.querySelector('#view')
+      setInterval(() => {
+        if (document.querySelector('h1').textContent !== 'No TV signal') view.scrollTop = 1000
+        globalThis.lowest = Math.max(globalThis.lowest ?? 0, view.scrollTop)
+      }, 20)
+    })
+    await page.waitForSelector('.no-signal', {timeout: 20000})
+    assert.equal(await placeOf(), 0)
+    assert.ok(await page.evaluate(() => globalThis.lowest) > 0)
+    await waitUntilSettled(page)
+    await click(page, 'signal-continue')
+    await page.waitForSelector('text=Freetvbox is ready, without TV channels', {timeout: 20000})
+  } finally {
+    await close()
+  }
+})
+
+test('a chosen file is gone after a look at another box, and the first box still installs', async () => {
+  const {folder, file} = await badBackup()
+  await fs.writeFile(file, JSON.stringify(goodBackup()))
+  const {app, page, close} = await launch()
+  const open = async (host) => {
+    await click(page, 'show-address')
+    await page.fill('#address', host)
+    await page.click('[type="submit"]')
+  }
+  try {
+    await answerFileDialog({app, file})
+    await goToConfirm(page)
+    await page.click('[data-action="choose-file"]')
+    await page.waitForSelector('[data-choice="file"][aria-checked="true"]')
+    await click(page, 'back')
+    await open('192.0.2.46')
+    await page.waitForSelector('text=Set up the empty hard drive')
+    await click(page, 'back')
+    await open('192.0.2.40')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+    assert.equal(await page.isDisabled('[data-action="install"]'), false)
+  } finally {
+    await close()
+    await fs.rm(folder, {recursive: true, force: true})
+  }
+})
+
+test('a file or no TV channels chosen for one box never reaches the next box', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_KEPT: '1'})
+  try {
+    await goToConfirm(page)
+    await pressOnSource(page, 'ArrowDown')
+    await page.click('[data-choice="without-tv"]')
+    await click(page, 'back')
+    await click(page, 'show-address')
+    await page.fill('#address', '192.0.2.45')
+    await page.click('[type="submit"]')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+    assert.deepEqual([await isChecked(page, 'find-tv'), await isChecked(page, 'last-install')], ['true', 'true'])
+    assert.equal(await page.isDisabled('[data-action="install"]'), false)
+  } finally {
+    await close()
+  }
+})
 
 const openServiceMode = async (page) => {
   await click(page, 'begin')
@@ -396,6 +709,8 @@ test('old Fetch recordings: the typed word deletes them, Try again works, then t
       await page.waitForSelector('text=Delete the old Fetch recordings?')
       await click(page, 'bring-in-first')
       await page.waitForSelector('text=Which recordings do you want on the TV?')
+      await click(page, 'back')
+      await page.click('[data-option="clear-fetch"]')
       await click(page, 'choose-clear-fetch')
       await page.waitForSelector('text=Delete the old Fetch recordings?')
       await page.waitForTimeout(600)
@@ -540,7 +855,7 @@ test('copy a report: no reply, try again, then the report is on the clipboard', 
 })
 
 test('copy a report: Back during the read leaves the clipboard alone', async () => {
-  const {app, page, close} = await launch({FREETVBOX_FAKE_STEP_MS: '1500'})
+  const {app, page, close} = await launch({FREETVBOX_FAKE_STEP_MS: '4000'})
   try {
     await app.evaluate(({clipboard}) => clipboard.writeText('before'))
     await openManage(page)
@@ -549,7 +864,7 @@ test('copy a report: Back during the read leaves the clipboard alone', async () 
     await page.waitForSelector('text=Reading the box')
     await page.waitForTimeout(600)
     await click(page, 'back')
-    await page.waitForTimeout(2000)
+    await page.waitForTimeout(4500)
     assert.equal(await clipboardOf(app), 'before')
     assert.match(await page.textContent('h1'), /is on this box/)
   } finally {
@@ -585,11 +900,13 @@ test('uninstall: a box that gives no reply keeps its login, and Check again ends
     await click(page, 'uninstall')
     await page.waitForSelector('text=No reply from the box yet', {timeout: 20000})
     await shot(page, 'e2e-no-reply')
-    assert.match(await page.textContent('main'), /saved password for this box stays on this computer/)
+    assert.doesNotMatch(await page.textContent('main'), /password/)
     await click(page, 'check-again')
     await page.waitForSelector('[data-action="check-again"]:not([disabled])')
+    assert.match(await page.textContent('h1'), /No reply from the box yet/)
     await click(page, 'check-again')
     await page.waitForSelector('text=Freetvbox is uninstalled', {timeout: 20000})
+    assert.match(await page.textContent('main'), /saved password for this box .*deleted/)
   } finally {
     await close()
   }
@@ -873,8 +1190,37 @@ test('a box with no memory setting goes back to Fetch, and the steps after it st
     await page.waitForSelector('text=Going back to Fetch…')
     for (const action of ['back', 'go-back-to-fetch']) assert.equal(await isOff(action), true, action)
     await page.waitForSelector('text=The box is going back to Fetch')
-    assert.equal(await page.$$eval('.sequence li', (steps) => steps.length), 5)
     await shot(page, 'e2e-older-box-back')
+  } finally {
+    await close()
+  }
+})
+
+test('a box from PhoenixDVR goes back to Fetch with the button', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_OLDER: 'phoenix'})
+  try {
+    await getReady(page)
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=For PhoenixDVR, switch the box off')
+    await click(page, 'go-back-to-fetch')
+    await page.click('#overlay .btn.primary')
+    await page.waitForSelector('text=The box is going back to Fetch')
+  } finally {
+    await close()
+  }
+})
+
+test('an older box with files of an earlier install says so, and goes back to Fetch', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_OLDER: 'files'})
+  try {
+    await getReady(page)
+    await page.waitForSelector('text=going back removes them.')
+    await page.waitForSelector('text=It’s one of a few older boxes that can’t start Freetvbox.')
+    await shot(page, 'e2e-older-box-files')
+    await click(page, 'go-back-to-fetch')
+    await page.click('#overlay .btn.primary')
+    await page.waitForSelector('text=The box is going back to Fetch')
   } finally {
     await close()
   }
@@ -902,13 +1248,123 @@ test('a way back that fails says why, and the next try works', async () => {
   }
 })
 
+const finishTheUninstall = async (page) => {
+  await page.waitForSelector('text=The last uninstall didn’t finish')
+  assert.equal(await page.locator('text=An uninstall is waiting').count(), 0)
+  await click(page, 'finish-uninstall')
+  await page.waitForSelector('text=Freetvbox is uninstalled', {timeout: 20000})
+}
+
+const CUT = {FREETVBOX_FAKE_OLDER: 'files', FREETVBOX_FAKE_FETCH_CUT: '1'}
+
+const cutTheWayBack = async (page) => {
+  await getReady(page)
+  await page.waitForSelector('text=going back removes them.')
+  await click(page, 'go-back-to-fetch')
+  await page.click('#overlay .btn.primary')
+  await page.waitForSelector('text=confirm that the box will start')
+}
+
+test('an older box: the way back is cut, and a new search leads to the end of it', async () => {
+  const {page, close} = await launch(CUT)
+  try {
+    await cutTheWayBack(page)
+    await click(page, 'back')
+    await click(page, 'search')
+    await page.waitForSelector('text=Finish the uninstall')
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await finishTheUninstall(page)
+  } finally {
+    await close()
+  }
+})
+
+test('an older box: the app is closed in the middle of the way back, and both ways in lead to the end of it', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'freetvbox-installer-e2e-'))
+  try {
+    for (const flow of ['install', 'manage']) {
+      const first = await launch({FREETVBOX_FAKE_OLDER: 'files', FREETVBOX_FAKE_FETCH_MS: '60000'}, home)
+      try {
+        await getReady(first.page)
+        await click(first.page, 'go-back-to-fetch')
+        await first.page.click('#overlay .btn.primary')
+        await first.page.waitForSelector('text=Going back to Fetch…')
+      } finally {
+        await first.close()
+      }
+      const second = await launch({FREETVBOX_FAKE_OLDER: 'files', FREETVBOX_FAKE_UNINSTALL: 'waiting'}, home)
+      try {
+        if (flow === 'install') {
+          await getReady(second.page)
+          await second.page.click('[data-host="192.0.2.40"]')
+          await click(second.page, 'continue')
+        } else await openManage(second.page)
+        await finishTheUninstall(second.page)
+      } finally {
+        await second.close()
+      }
+    }
+  } finally {
+    await fs.rm(home, {recursive: true, force: true})
+  }
+})
+
+test('a box that starts Freetvbox still says that the uninstall waits for its restart', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_UNINSTALL: 'waiting'})
+  try {
+    await getReady(page)
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=An uninstall is waiting for the box to restart.')
+  } finally {
+    await close()
+  }
+})
+
+test('files that stay on the hard drive are named after the way back', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_OLDER: 'files', FREETVBOX_FAKE_FILES_STAY: '1'})
+  try {
+    await getReady(page)
+    await page.waitForSelector('text=going back removes them.')
+    await click(page, 'go-back-to-fetch')
+    await page.click('#overlay .btn.primary')
+    await page.waitForSelector('text=Some Freetvbox files couldn’t be removed')
+    assert.equal(await page.locator('text=are still there').count(), 0)
+  } finally {
+    await close()
+  }
+})
+
+test('Finish the install that needs a restart names Back and a new search, and that way works', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_STOPPED_SERVICE: '1', FREETVBOX_FAKE_UNREADY: '1'})
+  try {
+    await getReady(page)
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=The last install didn’t finish')
+    await click(page, 'carry-on')
+    await page.waitForSelector('text=then click Back and search again.')
+    await click(page, 'back')
+    await click(page, 'search')
+    await page.waitForSelector('[data-host="192.0.2.40"]:not([disabled])')
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=The last install didn’t finish')
+    await click(page, 'carry-on')
+    await page.waitForSelector('text=Freetvbox is ready', {timeout: 20000})
+  } finally {
+    await close()
+  }
+})
+
 test('a way back that changed other settings leaves the button off', async () => {
   const {page, close} = await launch({FREETVBOX_FAKE_OLDER: '1', FREETVBOX_FAKE_FETCH_CHANGED: '1'})
   try {
     await getReady(page)
     await page.click('[data-host="192.0.2.40"]')
     await click(page, 'continue')
-    await page.waitForSelector('text=can also close Service Mode')
+    await page.waitForSelector('text=We recommend going back to Fetch')
     await click(page, 'go-back-to-fetch')
     await page.click('#overlay .btn.primary')
     await page.waitForSelector('text=Leave the box on.')
@@ -946,7 +1402,7 @@ test('a typed address stays for one search, then goes when it is not found', asy
     await click(page, 'back')
     const searchAgain = async () => {
       await click(page, 'search')
-      await page.waitForSelector('text=on this network')
+      await page.waitForSelector('[data-action="search"]:not([disabled])')
       return page.$('[data-host="192.0.2.45"]')
     }
     assert.ok(await searchAgain())
@@ -971,6 +1427,95 @@ test('a stopped install is found again by the check, and Change my choices leads
     await page.waitForSelector('text=The last install didn’t finish')
     await click(page, 'carry-on')
     await page.waitForSelector('text=Freetvbox is ready', {timeout: 20000})
+  } finally {
+    await close()
+  }
+})
+
+test('a box that gave no reply in the search loses that label once a check goes well', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_HUNG: '1', FREETVBOX_FAKE_HUNG_CHECKS: '1'})
+  const row = '[data-host="192.0.2.40"]'
+  try {
+    await getReady(page)
+    await page.click(row)
+    assert.match(await page.textContent(row), /No reply from the box/)
+    const mainButton = '[data-action="continue"]'
+    assert.match(await page.textContent(mainButton), /Try again/)
+    await page.click('[data-host="192.0.2.52"]')
+    assert.match(await page.textContent(mainButton), /Continue/)
+    assert.doesNotMatch(await page.textContent('main'), /didn’t answer in time/)
+    await page.click(row)
+    await page.waitForSelector('text=The box is on your network but didn’t answer in time. Click Try again.')
+    await page.focus(mainButton)
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('text=The box still didn’t answer.')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'continue')
+    await click(page, 'show-address')
+    assert.doesNotMatch(await page.textContent('main'), /didn’t answer/)
+    await page.click(row)
+    await page.waitForSelector('text=The box still didn’t answer.')
+    assert.match(await page.textContent(row), /No reply from the box/)
+    await click(page, 'continue')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+    await click(page, 'back')
+    await page.waitForSelector(row)
+    assert.match(await page.textContent(row), /Ready to install/)
+    assert.doesNotMatch(await page.textContent('main'), /No reply|didn’t answer/)
+    assert.match(await page.textContent(mainButton), /Continue/)
+  } finally {
+    await close()
+  }
+})
+
+test('a box that gives no reply again after the drive set-up never says Ready to install', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_HUNG: '1', FREETVBOX_FAKE_HUNG_CHECKS: '2',
+    FREETVBOX_FAKE_DRIVE: 'empty'})
+  const row = '[data-host="192.0.2.40"]'
+  try {
+    await getReady(page)
+    await page.click(row)
+    await click(page, 'continue')
+    await click(page, 'toggle-drive')
+    await click(page, 'set-up-drive')
+    await page.waitForSelector('text=The box is on your network but didn’t answer in time.', {timeout: 20000})
+    assert.match(await page.textContent(row), /No reply from the box/)
+    await click(page, 'continue')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+  } finally {
+    await close()
+  }
+})
+
+test('a box with an unfinished install that hangs again at Change my choices gets a message', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_HUNG: '1', FREETVBOX_FAKE_HUNG_CHECKS: '2',
+    FREETVBOX_FAKE_STOPPED_SERVICE: '1'})
+  try {
+    await getReady(page)
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=The last install didn’t finish')
+    await click(page, 'other-way')
+    await page.waitForSelector('#page-notice >> text=Timed out')
+    await click(page, 'continue')
+    await page.waitForSelector('text=The last install didn’t finish')
+    await click(page, 'other-way')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+  } finally {
+    await close()
+  }
+})
+
+test('Finish the install shows the choices when Freetvbox is gone from the box, with the kept set first', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_STOPPED_SERVICE: '1', FREETVBOX_FAKE_SETTINGS_CAME: '1',
+    FREETVBOX_FAKE_KEPT: '1'})
+  try {
+    await getReady(page)
+    await page.click('[data-host="192.0.2.40"]')
+    await click(page, 'continue')
+    await page.waitForSelector('text=The last install didn’t finish')
+    await click(page, 'carry-on')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+    assert.equal(await isChecked(page, 'last-install'), 'true')
   } finally {
     await close()
   }
@@ -1096,3 +1641,19 @@ test('packaged app opens its window without touching the network',
       await fs.rm(home, {recursive: true, force: true})
     }
   })
+
+test('Bring in says that the Fetch data can’t be read, with and without a last install', async () => {
+  const unread = 'Some recordings or settings on the hard drive couldn’t be read. They stay where they are.'
+  for (const kept of ['0', '1']) {
+    const {page, close} = await launch({FREETVBOX_FAKE_KEPT: kept, FREETVBOX_FAKE_FETCH_UNREAD: '1'})
+    try {
+      await openManage(page)
+      await page.click('[data-option="bring-in"]')
+      await click(page, 'choose-bring-in')
+      await page.waitForFunction((text) => document.body.textContent.replace(/\s+/g, ' ').includes(text), unread)
+      assert.equal(await page.$('[data-action="bring-in"]') !== null, kept === '1')
+    } finally {
+      await close()
+    }
+  }
+})

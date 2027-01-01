@@ -1,9 +1,28 @@
 import {ENV_PARTITIONS} from './box.js'
+import {readStartFacts} from './start-facts.js'
+import {isMemoryWord, isStartWord} from './start-words.js'
 
 const READ_MS = 30000
 
-export const readBootFacts = (shell) => shell.run(bootFactsCommand(), {timeoutMs: READ_MS})
-  .then(({output}) => bootFactLines(output), (error) => [`Not read: ${error.message}`])
+export const readBootFacts = async (shell) => {
+  const {output, error} = await shell.run(bootFactsCommand(), {timeoutMs: READ_MS})
+    .catch((reason) => ({error: reason}))
+  if (error) return [`Not read: ${error.message}`]
+  return [...bootFactLines(output), ...await readStartFacts(shell)]
+}
+
+export const NAMED = 'NAMED'
+export const NOT_NAMED = 'NOT_NAMED'
+export const NOT_READ = 'NOT_READ'
+
+export const bootProgramNamesSetting = async (shell) => {
+  const {output} = await shell.run(namesSettingCommand(), {timeoutMs: READ_MS}).catch(() => ({output: ''}))
+  return [NAMED, NOT_NAMED].find((word) => output.split('\n').some((line) => line.trim() === word)) ?? NOT_READ
+}
+
+export const namesSettingCommand = () => `if strings ${BOOT_PROGRAM} 2>/dev/null | grep -qi memconfig; ` +
+  `then echo ${NAMED}; elif [ "$(strings ${BOOT_PROGRAM} 2>/dev/null | wc -l)" -gt 0 ]; ` +
+  `then echo ${NOT_NAMED}; fi`
 
 export const bootFactsCommand = () => [
   ...ENV_PARTITIONS.map((partition, index) => `echo "@@copy${index + 1}"; strings ${partition} | ` +
@@ -77,10 +96,6 @@ const LOOSE_MEMORY = new RegExp(MEMORY_TEXT, 'i')
 
 const wordsOf = ({parts, isWanted}) => (parts.cmdline ?? []).join(' ').split(/\s+/)
   .filter(isWanted).join(' ')
-
-const isMemoryWord = (word) => /^(vmalloc|bmem|mem|cma|bhpa|brcm_cma)=/.test(word)
-
-const isStartWord = (word) => /^(HYBROAD_\w+|(runlevel|root|LD_PRELOAD)=.*)$/.test(word)
 
 const hexOf = (lines = []) => {
   const bytes = (lines[0] ?? '').split(/\s+/).slice(1)

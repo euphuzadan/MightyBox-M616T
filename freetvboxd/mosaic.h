@@ -43,6 +43,7 @@ struct pip_size mosaic_tile_size(int tile);
 uint32_t mosaic_tile_pts(int tile);
 struct pip_look mosaic_tile_look(int tile);
 enum picture_source mosaic_tile_source(int tile);
+struct picture_facts mosaic_tile_picture(int tile);
 const char *mosaic_failed_at(void);
 
 #endif

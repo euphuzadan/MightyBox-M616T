@@ -36,7 +36,7 @@ static int add_own_stream(struct mcp_call *call, cJSON *order);
 static int is_locked(const struct mcp_call *call, const char *kind, const char *uuid);
 static int refuse_play(struct mcp_call *call, const struct api_answer *answer);
 static int change_volume(struct mcp_call *call, const char *key, int steps);
-static int press_volume(struct mcp_call *call, const char *key);
+static int press_volume(struct mcp_call *call, const char *key, int waits);
 static int stand_by(struct mcp_call *call, int tv);
 static int wake(struct mcp_call *call, int tv);
 static int change_timer(struct mcp_call *call, int minutes);
@@ -311,16 +311,16 @@ static int change_volume(struct mcp_call *call, const char *key, int steps) {
   for (int i = 0; i < steps; i++) {
     if (i) usleep(VOLUME_STEP_MS * 1000);
     if (i && mcp_key_refused(call)) return 1;
-    if (press_volume(call, key)) return 1;
+    if (press_volume(call, key, i == steps - 1)) return 1;
   }
   cJSON_AddTrueToObject(call->output, "sent");
   return 0;
 }
 
-static int press_volume(struct mcp_call *call, const char *key) {
+static int press_volume(struct mcp_call *call, const char *key, int waits) {
   char path[32];
   struct upstream_response pressed = {0, NULL, 0};
-  snprintf(path, sizeof path, "/key/%s", key);
+  snprintf(path, sizeof path, "/key/%s%s", key, waits ? "/answer" : "");
   const int status = mcp_fetch_box(call, path, SCREEN_SECONDS, &pressed);
   upstream_response_free(&pressed);
   if (status == 200) return 0;

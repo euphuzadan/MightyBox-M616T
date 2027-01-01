@@ -1,0 +1,77 @@
+From 60aabed4a8805a0221305f1a4825b6bf7e044994 Mon Sep 17 00:00:00 2001
+From: James Furey <1914481+furey@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:13:31 +1100
+Subject: [PATCH 21/21] iptv: open a stream again for a guide read that lost it
+
+---
+ src/input/mpegts/iptv/iptv_http.c | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/src/input/mpegts/iptv/iptv_http.c b/src/input/mpegts/iptv/iptv_http.c
+index e86bd9f..e386c4e 100644
+--- a/src/input/mpegts/iptv/iptv_http.c
++++ b/src/input/mpegts/iptv/iptv_http.c
+@@ -30,6 +30,8 @@
+ 
+ #define HLS_SI_TBL_ANALYZE (4*188)
+ 
++#define IPTV_HTTP_GUIDE_REOPEN 30
++
+ typedef struct http_priv {
+   iptv_input_t  *mi;
+   iptv_mux_t    *im;
+@@ -39,6 +41,7 @@ typedef struct http_priv {
+   char          *raw_url;
+   uint8_t        playlist;
+   uint8_t        ended;
++  int64_t        ended_time;
+   uint8_t        shutdown;
+   uint8_t        started;
+   uint8_t        unpause;
+@@ -527,14 +530,16 @@ fin:
+  * subscribers. Open it again as soon as a service needs it.
+  */
+ static int
+-iptv_http_needed ( iptv_mux_t *im )
++iptv_http_needed ( http_priv_t *hp )
+ {
++  iptv_mux_t *im = hp->im;
+   mpegts_service_t *s;
+ 
+   LIST_FOREACH(s, &im->mm_services, s_dvb_mux_link)
+     if (s->s_status == SERVICE_RUNNING)
+       return 1;
+-  return 0;
++  return mclk() - hp->ended_time >= sec2mono(IPTV_HTTP_GUIDE_REOPEN) &&
++         mpegts_mux_find_subscription_by_name((mpegts_mux_t *)im, "epggrab") != NULL;
+ }
+ 
+ static void
+@@ -542,8 +547,10 @@ iptv_http_ended ( http_client_t *hc )
+ {
+   http_priv_t *hp = hc->hc_aux;
+ 
+-  if (hp && !hp->shutdown && !hp->playlist)
++  if (hp && !hp->shutdown && !hp->playlist) {
++    hp->ended_time = mclk();
+     gtimer_arm_rel(&hp->reopen_timer, iptv_http_reopen_cb, hp, 1);
++  }
+ }
+ 
+ static void
+@@ -565,10 +572,11 @@ iptv_http_reopen_cb ( void *aux )
+ 
+   if (hp->shutdown || !im->mm_active)
+     return;
+-  if (iptv_http_needed(im)) {
++  if (iptv_http_needed(hp)) {
+     if (!hp->ended)
+       tvhinfo(LS_IPTV, "%s - the stream ended, opening it again", im->mm_nicename);
+     hp->ended = 1;
++    hp->ended_time = mclk();
+     hc = hp->hc;
+     hp->shutdown = 1;
+     if (hc)
+-- 
+2.39.3 (Apple Git-146)
+
