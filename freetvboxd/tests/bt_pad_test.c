@@ -338,10 +338,20 @@ static void test_xbox_series(void) {
     0x08, 0};
   expect(bt_pad_decode_hid(&layout, menu, sizeof menu, &state) == 0, test, "Menu report");
   expect(bt_pad_held(&state) == 1u << BT_PAD_START, test, "Menu is Start");
+  uint8_t logo[sizeof rest];
+  memcpy(logo, rest, sizeof logo);
+  logo[15] = 0x10;
+  expect(bt_pad_decode_hid(&layout, logo, sizeof logo, &state) == 0, test, "logo report");
+  expect(bt_pad_keys(&state) == (1u << BT_PAD_KEY_MENU), test, "logo opens pause menu");
+  expect(!xbox_options_pressed(xbox_shortcuts(0x045e, 0x0b13, bt_pad_held(&state))),
+    test, "logo alone does not trigger Options");
+  expect(bt_pad_decode_hid(&layout, rest, sizeof rest, &state) == 0 &&
+    bt_pad_keys(&state) == 0, test, "logo releases cleanly");
   uint8_t chord[sizeof menu];
   memcpy(chord, menu, sizeof chord);
   chord[15] |= 0x40; // R3 + Menu
   expect(bt_pad_decode_hid(&layout, chord, sizeof chord, &state) == 0, test, "options report");
+  expect(!(bt_pad_keys(&state) & (1u << BT_PAD_KEY_MENU)), test, "options does not also pause");
   expect(xbox_options_pressed(xbox_shortcuts(0x045e, 0x0b13, bt_pad_held(&state))),
     test, "R3 + Menu opens options");
   chord[15] = 0x40;

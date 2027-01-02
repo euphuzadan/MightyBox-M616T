@@ -224,7 +224,7 @@ uint32_t bt_pad_keys(const struct bt_pad_state *state) {
   if (pressed(buttons, BT_PAD_RIGHT)) keys |= key_bit(BT_PAD_KEY_RIGHT);
   if (pressed(buttons, ok)) keys |= key_bit(BT_PAD_KEY_OK);
   if (pressed(buttons, back)) keys |= key_bit(BT_PAD_KEY_BACK);
-  if (nintendo && pressed(buttons, BT_PAD_HOME)) keys |= key_bit(BT_PAD_KEY_MENU);
+  if (pressed(buttons, BT_PAD_HOME)) keys |= key_bit(BT_PAD_KEY_MENU);
   if (pressed(buttons, BT_PAD_SELECT)) keys |= key_bit(BT_PAD_KEY_OPTIONS);
   return keys;
 }
