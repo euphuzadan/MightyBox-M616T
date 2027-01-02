@@ -15,6 +15,22 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 ## What changed in RC5
 
+### Network mode
+
+Open **Settings → Network → Network mode** with the TV remote. If you use a network tuner or library, wait until recordings and playback have finished before changing connections.
+
+| Mode | What happens |
+| --- | --- |
+| **Automatic** (default) | Prefers Ethernet and keeps configured Wi-Fi available as a fallback. |
+| **Ethernet only** | Turns off the Wi-Fi radio and keeps the saved Wi-Fi details. |
+| **Wi-Fi only** | Brings the Ethernet interface down. Set up Wi-Fi in Automatic first. |
+
+Press **OK** on a single-interface mode to start a 45-second trial. Once the connection has an address, check that the services you need work and press **OK** again to save. **Back** cancels. If you leave the trial unconfirmed, the previous mode returns when the timer expires.
+
+A saved choice survives restarts. If the selected connection later becomes unavailable, use the TV remote to choose **Automatic**. The setting takes effect when the network manager starts, so an interface may still come up briefly during boot.
+
+### Other RC5 changes
+
 - **Two controllers** — Both players can navigate menus. Yellow swaps players. A single connected pad takes Player 1. Mini golf supports two players, and disconnecting an active pad pauses the game.
 - **Game performance** — Fill mode uses hardware scaling for eligible frames up to 640 × 576 and falls back to software scaling on failure. Games request a supported 50 or 60 Hz mode once the core reports its rate. Status follows the temporary mode and the previous mode returns on exit.
 - **TV controls** — RC5 brings in upstream voice search, named game launching, box volume and mute feedback, picture-in-picture indicators and last-channel recovery after standby.

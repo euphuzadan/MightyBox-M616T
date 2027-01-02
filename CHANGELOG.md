@@ -1,5 +1,12 @@
 # MightyBox changelog
 
+## 1.0.17-mighty RC5 · Network modes
+
+- Add Automatic, Ethernet only and Wi-Fi only under Settings → Network. Existing installations default to Automatic and retain their saved Wi-Fi details.
+- Require a second OK after the selected interface gets an address. Back or a 45-second timeout cancels an unconfirmed switch.
+- Add a simulated [network mode regression test](freetvboxd/tests/network_mode_test.sh) covering missing leases, timeout, cancellation, saved choices, invalid settings, late Wi-Fi detection and DHCP process checks.
+- Verified Automatic after reboot on an M616T. Tests simulated interface shutdown and recovery. Live switching between the two exclusive modes still needs a TV remote test.
+
 ## 1.0.17-mighty RC5 · Controller and audio update
 
 - Map decoded Home presses to the pause menu on both pads. Preserve Start and Select. Give the Player 1 R3 + Menu shortcut immediate navigation even with reversed controller assignments.

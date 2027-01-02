@@ -347,14 +347,140 @@ pause_between_checks() {
   fi
 }
 
+# The TV writes a volatile request first. Only a second OK saves network.mode.
+network_mode() {
+  local mode=
+  if [ -f "$base/network.mode" ]; then
+    { read -r mode && ! read -r extra; } < "$base/network.mode" || mode=
+  fi
+  case "$mode" in
+    1) echo 1 ;;
+    2) echo 2 ;;
+    *) echo 0 ;;
+  esac
+}
+
+stop_link_client() {
+  local pid
+  pid=$(cat "$1" 2>/dev/null) || return 0
+  case "$pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
+  [ -d "$proc/$pid" ] || return 0
+  [ "$(cat "$proc/$pid/comm")" = udhcpc ] || return 1
+  tr '\000' ' ' < "$proc/$pid/cmdline" | grep -q " -i $2 " || return 1
+  kill "$pid" || return 1
+  rm -f "$1"
+}
+
+disable_wifi() {
+  [ -e "$wlan0" ] || return 0
+  driver_loaded || return 1
+  stop_link_client "$dhcp_pid" wlan0 || return 1
+  stop_link_client "$vendor_dhcp_pid" wlan0 || return 1
+  "$wl" -i wlan0 disassoc >/dev/null 2>&1
+  "$wl" -i wlan0 down || return 1
+  "$wl" -i wlan0 radio off || return 1
+  ip addr flush dev wlan0 || return 1
+  ip link set wlan0 down || return 1
+  rm -f "$wifi_state/address" "$wifi_state/router" "$wifi_state/resolv.conf"
+  wifi_step=missing
+  power_save_applied=0
+  missed=0
+}
+
+disable_ethernet() {
+  stop_link_client "$ethernet_pid" eth0 || return 1
+  release_ethernet
+  ip link set eth0 down || return 1
+  last_carrier=0
+  ethernet_alone_since=
+}
+
+switch_links() {
+  local wanted=$1
+  if [ "$active_mode" = 1 ] && [ "$wanted" != 1 ] && [ -e "$wlan0" ]; then
+    wifi_step=missing
+    "$wl" -i wlan0 radio on || return 1
+    ip link set wlan0 up || return 1
+  fi
+  if [ "$active_mode" = 2 ] && [ "$wanted" != 2 ]; then
+    ip link set eth0 up || return 1
+    last_carrier=
+    ethernet_client_runs || start_ethernet_client
+  fi
+  active_mode=$wanted
+  case "$wanted" in
+    1) disable_wifi || return 1 ;;
+    2) disable_ethernet || return 1 ;;
+  esac
+  log "NETWORK mode=$wanted"
+}
+
+link_ready() {
+  case "$1" in
+    1) ethernet_up && [ -s "$ethernet_state/address" ] ;;
+    2) [ -s "$wifi_state/address" ] && associated ;;
+    *) return 1 ;;
+  esac
+}
+
+update_links() {
+  local saved wanted request now
+  saved=0
+  if [ -f "$base/network.mode" ]; then saved=$(network_mode); fi
+  if [ "$failed_mode" = "$saved" ]; then saved=0; else failed_mode=; fi
+  wanted=$saved
+  request=
+  if [ -f "$dhcp_root/mode.try" ]; then read -r request < "$dhcp_root/mode.try" || request=; fi
+  case "$request" in
+    1|2)
+      now=$(seconds_up)
+      if [ "$trial" != "$request" ]; then
+        trial=$request
+        deadline=$((now + 45))
+      fi
+      if [ "$now" -ge "$deadline" ]; then
+        rm -f "$dhcp_root/mode.try"
+        trial=
+      elif link_ready "$request"; then
+        wanted=$request
+      else
+        # Allow the target interface to acquire a lease before cutting the other.
+        wanted=0
+      fi ;;
+    *) trial= ;;
+  esac
+  if [ "$wanted" = 1 ] && [ -e "$wlan0" ] && ! driver_loaded; then return 1; fi
+  if [ "$wanted" != "$active_mode" ] ||
+     { [ "$wanted" = 1 ] && [ "$wifi_absent" = 1 ] && [ -e "$wlan0" ]; }; then
+    wifi_absent=0
+    [ -e "$wlan0" ] || wifi_absent=1
+    if ! switch_links "$wanted"; then
+      failed_mode=$wanted
+      log "NETWORK switch failed, recovering Automatic"
+      rm -f "$dhcp_root/mode.try" "$dhcp_root/mode.ready"
+      trial=
+      switch_links 0 || return 1
+    fi
+  fi
+  if [ -n "$trial" ] && [ "$trial" = "$active_mode" ] && link_ready "$trial"; then
+    echo "$trial" > "$dhcp_root/mode.ready"
+  else
+    if [ -e "$dhcp_root/mode.ready" ]; then rm -f "$dhcp_root/mode.ready"; fi
+  fi
+}
+
+
 watch_links() {
+  local failed_mode= active_mode=0 trial= deadline=0 wifi_absent=0
+  rm -f "$dhcp_root/mode.try" "$dhcp_root/mode.ready"
   local last_carrier= ethernet_alone_since= ethernet_wait=$ethernet_first_wait
   local wifi_step=missing interface_since= interface_missing=0 settings_missing=0 missed=0
   local started_at=$(seconds_up)
   while true; do
-    start_wifi
-    watch_ethernet
-    watch_wifi
+    update_links || { sleep 3; continue; }
+    [ "$active_mode" = 1 ] || start_wifi
+    [ "$active_mode" = 2 ] || watch_ethernet
+    [ "$active_mode" = 1 ] || watch_wifi
     keep_wifi_dns_without_ethernet
     publish_address
     pause_between_checks

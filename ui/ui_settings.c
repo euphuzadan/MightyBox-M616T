@@ -150,7 +150,7 @@ enum level {
   LEVEL_PLAYBACK, LEVEL_SKIP_LENGTH, LEVEL_LIVE_PAUSE, LEVEL_ADD_CHANNELS, LEVEL_OWN_STREAMS,
   LEVEL_DEVELOPER, LEVEL_MCP_SERVER, LEVEL_MCP_KEYS, LEVEL_MCP_REMOVE, LEVEL_MCP_DELETE,
   LEVEL_HTTP_API, LEVEL_IP_ADDRESS, LEVEL_IP_ADDRESS_EDIT,
-  LEVEL_ADJUST, LEVEL_COUNT
+  LEVEL_ADJUST, LEVEL_LINK_MODE, LEVEL_COUNT
 };
 enum pad_view {
   PAD_VIEW_UNAVAILABLE, PAD_VIEW_SEARCHING, PAD_VIEW_FOUND, PAD_VIEW_PAIRING, PAD_VIEW_PAIRED,
@@ -507,6 +507,60 @@ static lv_obj_t *sharing_rows[2];
 static lv_obj_t *games_rows[2];
 static lv_obj_t *menu_sounds_rows[2];
 static lv_obj_t *network_symbol_rows[2];
+static lv_obj_t *link_rows[3];
+static const char *const link_titles[] = {"Automatic", "Ethernet only", "Wi-Fi only"};
+static int saved_link;
+#define LINK_FILE "/tmp/sda1/freetvbox/network.mode"
+#define TRY_LINK "/tmp/freetvbox-dhcp/mode.try"
+#define READY_LINK "/tmp/freetvbox-dhcp/mode.ready"
+
+static int link_value(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f) return -1;
+  int v = fgetc(f) - '0';
+  int valid = v >= 0 && v <= 2 && fgetc(f) == '\n' && fgetc(f) == EOF && !ferror(f);
+  fclose(f);
+  return valid ? v : -1;
+}
+
+static int write_link(const char *path, int mode) {
+  char tmp[128];
+  snprintf(tmp, sizeof tmp, "%s.new", path);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return 0;
+  int ok = fprintf(f, "%d\n", mode) == 2;
+  if (fclose(f) || !ok || rename(tmp, path)) {
+    remove(tmp);
+    return 0;
+  }
+  return 1;
+}
+
+static const char *link_summary(void) { return link_titles[saved_link]; }
+
+static int choose_link(int row) {
+  if (row < 0 || row > 2) return 0;
+  if (row && row != saved_link) {
+    if (link_value(TRY_LINK) != row) {
+      remove(READY_LINK);
+      ui_show_message(write_link(TRY_LINK, row)
+        ? "Testing for 45 seconds. Check the connection, then press OK again."
+        : "Could not start network test");
+      return 0;
+    }
+    if (link_value(READY_LINK) != row) {
+      ui_show_message("Waiting for a network address. Back cancels.");
+      return 0;
+    }
+  }
+  if (!write_link(LINK_FILE, row)) {
+    ui_show_message("Could not save network mode");
+    return 0;
+  }
+  saved_link = row;
+  remove(TRY_LINK);
+  return 1;
+}
 static lv_obj_t *play_next_rows[2];
 static lv_obj_t *radio_move_rows[UI_RADIO_MOVE_COUNT];
 static lv_obj_t *radio_dim_rows[UI_RADIO_DIM_COUNT];
@@ -855,6 +909,7 @@ static const struct setting_group groups[GROUP_COUNT] = {
     {"Away from home", LEVEL_AWAY, away_summary},
     {"Paired computers", LEVEL_COMPUTERS, computers_summary},
     {"Always show network symbol", LEVEL_NETWORK_SYMBOL, network_symbol_summary},
+    {"Network mode", LEVEL_LINK_MODE, link_summary},
   }},
   {"Games", LEVEL_GAMES_SETTINGS, games_group_summary, NULL, {
     {"Show games in the menu", LEVEL_GAMES, games_summary},
@@ -1402,7 +1457,12 @@ lv_obj_t *ui_settings_create(lv_obj_t *screen) {
   build_sharing_page(panel);
   build_games_page(panel);
   build_menu_sounds_page(panel);
+  saved_link = link_value(LINK_FILE);
+  if (saved_link < 0) saved_link = 0;
   build_network_symbol_page(panel);
+  build_choice_page(panel, LEVEL_LINK_MODE, "Network mode", link_titles, 3, link_rows);
+  ui_set_wrapped_text(build_message(pages[LEVEL_LINK_MODE], ui_fonts.body, COLOUR_TEXT_2,
+    TV_NOTE_Y + ui_px(64)), "Automatic prefers Ethernet. Changing mode may interrupt streams and remote access. Back cancels a test.");
   build_play_next_page(panel);
   build_radio_pages(panel);
   build_scroll_bars_page(panel);
@@ -1499,6 +1559,7 @@ int ui_settings_handle_key(enum ui_key key) {
   else if (level == LEVEL_SHARING) handled = handle_list_key(key, 2);
   else if (level == LEVEL_GAMES) handled = handle_list_key(key, 2);
   else if (level == LEVEL_MENU_SOUNDS) handled = handle_list_key(key, 2);
+  else if (level == LEVEL_LINK_MODE) handled = handle_list_key(key, 3);
   else if (level == LEVEL_NETWORK_SYMBOL) handled = handle_list_key(key, 2);
   else if (level == LEVEL_PLAY_NEXT) handled = handle_list_key(key, 2);
   else if (level == LEVEL_RADIO_MOVE) handled = handle_list_key(key, UI_RADIO_MOVE_COUNT);
@@ -5472,10 +5533,16 @@ static void enter(enum level next) {
   if (next == LEVEL_SCROLL_BARS) rows[LEVEL_SCROLL_BARS] = hide_scroll_bars;
   if (next == LEVEL_TUNER_SHARING) rows[LEVEL_TUNER_SHARING] = tuner_sharing;
   open_level(next);
-  if (next == LEVEL_WIFI) start_scan();
+  if (next == LEVEL_WIFI && level == LEVEL_WIFI) start_scan();
 }
 
 static void open_level(enum level next) {
+  if (level == LEVEL_LINK_MODE && next != level) remove(TRY_LINK);
+  if (next == LEVEL_LINK_MODE) rows[next] = saved_link;
+  if (next == LEVEL_WIFI && saved_link == 1) {
+    ui_show_message("Choose Automatic in Network mode to set up Wi-Fi");
+    return;
+  }
   if(level==LEVEL_ADJUST && adjusting) adjust_action(ADJ_UNDO,0);
   if(next==LEVEL_ADJUST) adjust_action(ADJ_OPEN,0);
   stop_game_pad_search_on_leave(next);
@@ -5971,6 +6038,8 @@ static void activate(void) {
     if (handlers.set_menu_sounds) handlers.set_menu_sounds(menu_sounds);
     ui_set_menu_sounds(menu_sounds);
     close_page();
+  } else if (level == LEVEL_LINK_MODE) {
+    if (choose_link(row)) close_page();
   } else if (level == LEVEL_NETWORK_SYMBOL) {
     ui_set_network_symbol_always(tv_row(row));
     if (handlers.set_network_symbol_always) {
@@ -6242,6 +6311,7 @@ static void refresh(void) {
     level == LEVEL_SURROUND_SOUND ? rows[LEVEL_SURROUND_SOUND] : -1);
   refresh_choice_dots(menu_sounds_rows, 2, tv_row(menu_sounds));
   style_rows(menu_sounds_rows, 2, level == LEVEL_MENU_SOUNDS ? rows[LEVEL_MENU_SOUNDS] : -1);
+  refresh_choice_page(link_rows, 3, saved_link, LEVEL_LINK_MODE);
   refresh_choice_page(network_symbol_rows, 2, tv_row(network_symbol_always),
     LEVEL_NETWORK_SYMBOL);
   refresh_choice_dots(play_next_rows, 2, tv_row(play_next_episode));
