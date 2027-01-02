@@ -1,5 +1,11 @@
 # MightyBox changelog
 
+## 1.0.17-mighty RC5 · Controller and audio update
+
+- Map decoded Home presses to the pause menu on both pads. Preserve Start and Select. Give the Player 1 R3 + Menu shortcut immediate navigation even with reversed controller assignments.
+- Start game audio at a 30 ms buffer target. After starvation, increase the target by 10 ms up to 50 ms until the next attachment. This can increase audio latency.
+- Limit catch-up after large frame overruns. Report deadline counters at game exit and buffer statistics at audio detach. These counters measure software timing only.
+
 ## 1.0.17-mighty RC5 · Source preview
 
 - Merge Freetvbox v1.0.17 with MightyBox controller shortcuts, rewind, saves, network libraries, tuner recovery and firmware-specific playback handling.

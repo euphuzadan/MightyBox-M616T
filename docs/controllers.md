@@ -9,6 +9,10 @@ Player 2 uses the second joypad port in compatible multiplayer games.
 The game and emulator must both support local two-player input. MightyBox
 does not configure a second port for mGBA or emulate a link cable.
 
+During gameplay, tap the Xbox logo on either controller to open the pause menu.
+The controller that opened it can navigate immediately. This requires a pad
+that reports Home in its normal button report.
+
 ## Player 1 Xbox shortcuts
 
 Shortcuts require the Bluetooth HID device ID `045e:0b13`. Other Xbox models

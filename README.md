@@ -68,7 +68,7 @@ The ARM daemon handles large directory offsets and rejects symbolic links in the
 
 ## MightyBox features
 
-- [Two Bluetooth gamepads](docs/controllers.md) for compatible local multiplayer games. Both players control the menus. On Xbox controllers, Menu maps to Start and View to Select.
+- [Two Bluetooth gamepads](docs/controllers.md) for compatible local multiplayer games. Both players control the menus. On supported Xbox controllers, tap the Xbox logo to pause, Menu for Start and View for Select. The pad that opens Options can navigate immediately.
 - Player 1 shortcuts for compatible user-added games with the Xbox BLE controller (`045e:0b13`) include options (R3 + Menu), rewind (L3), and two save/load pairs (R3 + A/B and R3 + X/Y).
 - Game speed, sound adjustments and manual cheat entry. Double speed mutes game audio. The catalogue starts empty. Developers can [import their own authorised data locally](scripts/import-catalog.py).
 - Experimental picture controls on M616T firmware `1.0.2622`, timed 4K trials, picture-in-picture changes and additional checks for whole-disk XFS.

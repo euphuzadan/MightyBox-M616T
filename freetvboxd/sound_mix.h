@@ -60,6 +60,7 @@ struct sound_stream {
   int16_t last[2];
   uint32_t underruns;
   uint32_t drops;
+  uint32_t recovery_ms;
   uint32_t refused_rate;
 };
 

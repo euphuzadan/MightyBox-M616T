@@ -32,12 +32,68 @@ static void connect(int pad, int connected);
 static int press(int pad, enum ui_key key);
 static void expect(int condition, const char *test, const char *what);
 
+static void test_logo_opener(void) {
+  const char *test = "Xbox logo pause";
+  for (int reverse = 0; reverse < 2; reverse++) {
+    for (int pad = 0; pad < 2; pad++) {
+      start(PLACE_MENU);
+      links.saved_number[0] = 1 + reverse;
+      links.saved_number[1] = 2 - reverse;
+      loop();
+      place = PLACE_FILE_GAME;
+      loop();
+      now += PAD_SETTLE_MS;
+      loop();
+      expect(press(pad, UI_KEY_MENU) && paused, test, "logo pauses");
+      expect(pads_take_release(pad, UI_KEY_MENU), test, "logo releases");
+      expect(press(pad, UI_KEY_DOWN), test, "opener navigates immediately");
+      expect(pads_take_release(pad, UI_KEY_DOWN), test, "direction releases");
+      expect(!press(!pad, UI_KEY_OK), test, "other pad cannot accidentally resume");
+      now += PAD_QUIET_MS;
+      loop();
+      expect(press(!pad, UI_KEY_UP), test, "other pad joins after settling");
+      expect(pads_take_release(!pad, UI_KEY_UP), test, "second direction releases");
+      expect(press(pad, UI_KEY_OK) && !paused, test, "opener resumes");
+      pads_take_release(pad, UI_KEY_OK);
+    }
+  }
+}
+
+static void test_options_opener(void) {
+  const char *test = "Options opener";
+  for (int pad = 0; pad < 2; pad++) {
+    start(PLACE_FILE_GAME);
+    if (pad) {
+      place = PLACE_MENU;
+      links.saved_number[0] = 2;
+      links.saved_number[1] = 1;
+      loop();
+      place = PLACE_FILE_GAME;
+      loop();
+    }
+    now += PAD_SETTLE_MS;
+    links.held[pad] = L;
+    loop();
+    paused = 1;
+    pads_file_options_opened(1);
+    loop();
+    expect(press(pad, UI_KEY_DOWN), test, "opener navigates immediately");
+    expect(!press(!pad, UI_KEY_OK), test, "other pad cannot accidentally confirm");
+    links.held[pad] = 0;
+    now += PAD_QUIET_MS;
+    loop();
+    expect(press(!pad, UI_KEY_UP), test, "other pad can join after settling");
+  }
+}
+
 int main(void) {
   test_use();
   test_lone_pad_in_snake();
   test_disconnect_while_the_other_plays();
   test_buttons_of_both();
   test_turns();
+  test_logo_opener();
+  test_options_opener();
   if (failures) {
     printf("pads_test: %d failure%s\n", failures, failures == 1 ? "" : "s");
     return 1;

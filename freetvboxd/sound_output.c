@@ -172,8 +172,8 @@ void sound_output_attach_game(struct sound_ring *ring) {
 
 void sound_output_detach_game(void) {
   pthread_mutex_lock(&lock);
-  printf("FREETVBOXD SOUND GAME_DETACH UNDERRUNS=%u DROPS=%u\n", mixer.stream.underruns,
-    mixer.stream.drops);
+  printf("FREETVBOXD SOUND GAME_DETACH UNDERRUNS=%u DROPS=%u TARGET_MS=%u\n",
+    mixer.stream.underruns, mixer.stream.drops, SOUND_STREAM_TARGET_MS + mixer.stream.recovery_ms);
   sound_mixer_detach(&mixer);
   mixer.stream.underruns = 0;
   mixer.stream.drops = 0;

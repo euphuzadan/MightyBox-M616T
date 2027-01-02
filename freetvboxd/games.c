@@ -297,6 +297,7 @@ static void hold_pad_buttons(void) {
   if (ui_game_file_showing() && xbox_options_pressed(pad_buttons)) {
     game_session_hold(0,0);
     ui_open_file_options();
+    pads_file_options_opened(1);
     return;
   }
   const unsigned controls = pad_buttons & 0x03f00000u;

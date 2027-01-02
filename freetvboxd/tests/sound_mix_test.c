@@ -95,6 +95,21 @@ static void test_upsampling(void) {
   expect(used >= 995 && used <= 1006, "24 kHz stream uses half a frame per output frame");
 }
 
+static void test_recovery_limit(void) {
+  struct sound_mixer m = {0};
+  fresh_ring(48000);
+  sound_mixer_attach(&m, &ring);
+  for (int i = 0; i < 4; i++) {
+    write_constant(&ring, 8000, sound_frames_for_ms(48000, SOUND_STREAM_TARGET_MS) + 100);
+    sound_mixer_render(&m, out, 2000);
+    expect(m.stream.underruns == (unsigned)i + 1, "reprime without waiting for extra buffer");
+    expect(m.stream.recovery_ms == (i ? 20u : 10u), "adaptive latency is bounded");
+  }
+  sound_mixer_detach(&m);
+  sound_mixer_attach(&m, &ring);
+  expect(!m.stream.recovery_ms, "fresh game starts at base latency");
+}
+
 static void test_underrun_fades(void) {
   struct sound_mixer mixer = {0};
   fresh_ring(48000);
@@ -102,6 +117,7 @@ static void test_underrun_fades(void) {
   write_constant(&ring, 8000, sound_frames_for_ms(48000, SOUND_STREAM_TARGET_MS) + 200);
   sound_mixer_render(&mixer, out, 2000);
   expect(mixer.stream.underruns == 1, "underrun counted");
+  expect(mixer.stream.recovery_ms == 10, "first underrun adds ten milliseconds");
   int falling = 1;
   int first_quiet = -1;
   for (int i = 1; i < 2000; i++) {
@@ -352,6 +368,7 @@ int main(void) {
   test_step();
   test_constant_stream();
   test_upsampling();
+  test_recovery_limit();
   test_underrun_fades();
   test_pause_and_detach();
   test_ceiling_drop();

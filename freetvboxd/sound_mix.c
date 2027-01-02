@@ -33,6 +33,7 @@ void sound_mixer_attach(struct sound_mixer *mixer, struct sound_ring *ring) {
   stream->ring = ring;
   stream->paused = 0;
   stream->refused_rate = 0;
+  stream->recovery_ms = 0;
   if (ring) sound_ring_flush(ring);
 }
 
@@ -143,14 +144,18 @@ void sound_mixer_render(struct sound_mixer *mixer, int16_t *out, uint32_t frames
   }
 }
 
-uint32_t sound_stream_step(uint32_t rate, uint32_t fill) {
+static uint32_t stream_step(uint32_t rate, uint32_t fill, uint32_t target_ms) {
   const int64_t base = ((int64_t)rate * SOUND_PHASE_ONE) / SOUND_OUTPUT_RATE;
-  const int64_t target = sound_frames_for_ms(rate, SOUND_STREAM_TARGET_MS);
+  const int64_t target = sound_frames_for_ms(rate, target_ms);
   if (target <= 0) return (uint32_t)base;
   int64_t error = ((int64_t)fill - target) * 1000 / target;
   if (error > 1000) error = 1000;
   if (error < -1000) error = -1000;
   return (uint32_t)(base + base * error * SOUND_RATE_NUDGE_PER_MILLE / 1000000);
+}
+
+uint32_t sound_stream_step(uint32_t rate, uint32_t fill) {
+  return stream_step(rate, fill, SOUND_STREAM_TARGET_MS);
 }
 
 uint32_t sound_frames_for_ms(uint32_t rate, uint32_t ms) {
@@ -176,8 +181,9 @@ static void mix_stream(struct sound_stream *stream, int32_t *sum, uint32_t frame
     return;
   }
   const uint32_t fill = sound_ring_fill(ring);
-  const uint32_t target = sound_frames_for_ms(rate, SOUND_STREAM_TARGET_MS);
-  if (!stream->primed && fill < target) {
+  const uint32_t target = sound_frames_for_ms(rate, SOUND_STREAM_TARGET_MS + stream->recovery_ms);
+  /* Re-prime promptly, then build the extra cushion through rate correction. */
+  if (!stream->primed && fill < sound_frames_for_ms(rate, SOUND_STREAM_TARGET_MS)) {
     mix_fade_tail(stream, sum, 0, frames);
     return;
   }
@@ -194,6 +200,8 @@ static void mix_stream(struct sound_stream *stream, int32_t *sum, uint32_t frame
   const uint32_t mixed = mix_resampled(stream, sum, frames);
   if (mixed == frames) return;
   stream->underruns++;
+  /* Only increase latency after starvation. Reset on the next attachment. */
+  if (stream->recovery_ms < 20) stream->recovery_ms += 10;
   start_fade(stream);
   mix_fade_tail(stream, sum, mixed, frames);
 }
@@ -209,7 +217,7 @@ static void note_refused_rate(struct sound_stream *stream) {
 static uint32_t mix_resampled(struct sound_stream *stream, int32_t *sum, uint32_t frames) {
   struct sound_ring *ring = stream->ring;
   uint32_t fill = sound_ring_fill(ring);
-  const uint32_t step = sound_stream_step(sound_ring_rate(ring), fill);
+  const uint32_t step = stream_step(sound_ring_rate(ring), fill, SOUND_STREAM_TARGET_MS + stream->recovery_ms);
   for (uint32_t i = 0; i < frames; i++) {
     if (fill < 2) return i;
     int16_t now[2];

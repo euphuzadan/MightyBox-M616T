@@ -22,7 +22,14 @@ static int scrubbing, quiet_game, half_volume;
 #include "board_play.h"
 
 #define PAUSED_SLEEP_MS 20
-#define LATE_FRAMES_DROPPED 4
+static struct {
+  unsigned frames, late, rebased, max_late_us;
+} pacing;
+
+static void report_pacing(void) {
+  printf("GAME PACING FRAMES=%u LATE=%u REBASED=%u MAX_LATE_US=%u\n",
+    pacing.frames, pacing.late, pacing.rebased, pacing.max_late_us);
+}
 #define NANOSECONDS 1000000000LL
 #define SOUND_BLOCK_FRAMES 1024u
 
@@ -134,6 +141,7 @@ int main(int argc, char **argv) {
   publish_shape(core, shared);
   shared->state = GAME_STATE_RUNNING;
   run_loop(core, shared, &options);
+  report_pacing();
   save_battery(core, &options);
   save_place(core, shared, &options);
   shared->state = GAME_STATE_ENDED;
@@ -555,8 +563,21 @@ static void sleep_until(struct timespec *deadline, long long step_ns) {
   clock_gettime(CLOCK_MONOTONIC, &now);
   const long long late = ((long long)now.tv_sec - deadline->tv_sec) * NANOSECONDS +
     (now.tv_nsec - deadline->tv_nsec);
-  if (late > step_ns * LATE_FRAMES_DROPPED) {
-    *deadline = now;
+  pacing.frames++;
+  if (late > 0) {
+    pacing.late++;
+    if (late / 1000 > pacing.max_late_us) pacing.max_late_us = (unsigned)(late / 1000);
+    /* Keep normal jitter on the original clock. Bound catch-up after a long
+       stall to half a frame of debt, without skipping emulation steps. */
+    if (late >= step_ns) {
+      pacing.rebased++;
+      *deadline = now;
+      deadline->tv_nsec -= (long)(step_ns / 2);
+      if (deadline->tv_nsec < 0) {
+        deadline->tv_sec--;
+        deadline->tv_nsec += NANOSECONDS;
+      }
+    }
     return;
   }
   wait_for(deadline);

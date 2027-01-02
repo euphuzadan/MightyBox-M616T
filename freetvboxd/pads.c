@@ -16,6 +16,20 @@ void pads_poll(void) {
   ui_games_note_pads(pad_players_both(&players));
 }
 
+/* The held-button shortcut bypasses UI_KEY_MENU. Attribute the transition
+   before polling again so only the other pad gets the quiet-time guard. */
+void pads_file_options_opened(int player) {
+  if (!ui_game_paused() || !players.scene.file_showing) return;
+  for (int pad = 0; pad < PAD_PLAYERS; pad++) {
+    const struct pad_seat *seat = &players.seats[pad];
+    if (seat->connected && seat->player == player) {
+      players.opener = pad + 1;
+      pads_poll();
+      return;
+    }
+  }
+}
+
 int pads_take_press(int pad, enum ui_key key) {
   const struct pad_scene scene = scene_now();
   return pad_players_take_press(&players, pad, key, &scene, monotonic_ms());
