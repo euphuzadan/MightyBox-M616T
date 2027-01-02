@@ -25,6 +25,7 @@
 #include "monotonic.h"
 #include "nexus_sizes.h"
 #include "voice.h"
+#include "voice_actions.h"
 #include "welcome_video.h"
 #include "boot_cause.h"
 #include "boot_files.h"
@@ -84,6 +85,7 @@
 #include "record_by_time_api.h"
 #include "schedule.h"
 #include "stopped_episodes.h"
+#include "stream_identity.h"
 #include "stream_silence.h"
 #include "sensors.h"
 #include "box_control.h"
@@ -199,6 +201,17 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define MAX_PIDS 96
 #define MAX_PROGRAMS 32
 #define DISCOVERY_MS 6000
+#define FOREIGN_STREAM 35
+#define OPEN_ATTEMPTS 3
+#define OPENING_CHECK_MS 3000
+#define CATCH_UP_MS 500
+#define LIVE_TABLE_MS 1000
+#define FOREIGN_LINE_BYTES 200
+#define KEPT_FOREIGN_LOG_BYTES 65536
+#ifndef KEPT_FOREIGN_LOG
+#define KEPT_FOREIGN_LOG "/tmp/sda1/freetvbox/foreign-stream.log"
+#define OLDER_FOREIGN_LOG "/tmp/sda1/freetvbox/foreign-stream.older.log"
+#endif
 #define REQUEST_LIMIT 2048
 #define RANGE_TEXT 32
 #define REQUEST_HEADER_DEADLINE_MS 5000
@@ -211,7 +224,7 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define LIVE_TV_KEEP_MS 15000
 #define SIGNAL_SETTLE_MS 500
 #define SIGNAL_THOUSANDTHS_PER_PERCENT 10
-#define FREETVBOXD_VERSION "1.0.16"
+#define FREETVBOXD_VERSION "1.0.17"
 #define AGENTS_DIRECTORY "/tmp/sda1/freetvbox/agents"
 #define DEVELOPER_DIRECTORY "/tmp/sda1/freetvbox/ssh"
 #define DATA_DIRECTORY "/tmp/sda1/freetvbox"
@@ -284,8 +297,14 @@ struct slot {
   int has_lock;
   int half_locked;
   struct ts_errors errors;
+  struct stream_identity identity;
   struct present_programmes_reader present_programmes;
   struct mux mux;
+};
+
+struct opening {
+  int64_t deadline;
+  int64_t check_until;
 };
 
 struct request {
@@ -298,6 +317,7 @@ struct request {
 static struct slot slots[TUNERS];
 static freetvboxd_given_up_fn live_given_up;
 static pthread_mutex_t slots_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t kept_foreign_log_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t frontend_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t connections_lock = PTHREAD_MUTEX_INITIALIZER;
 static int connections;
@@ -378,11 +398,20 @@ static int enter_connection(int local);
 static void leave_connection(void);
 static void *stream_worker(void *argument);
 static int stream_mux(struct slot *slot);
-static int open_stream(struct slot *slot, int *started);
+static int open_stream(struct slot *slot, int *started, const struct opening *opening);
+static int open_right_stream(struct slot *slot, int *started);
+static int opening_stopped(const struct slot *slot);
+static int compare_with_live(struct slot *slot, int64_t check_until);
+static int catch_up_with_live(struct slot *slot, int64_t deadline);
+static int64_t earlier(int64_t a, int64_t b);
+static void report_streaming(struct slot *slot);
 static int tune_and_lock(struct slot *slot);
 static int lock_beside_other_tuners(struct slot *slot);
 static int search_lock(struct slot *slot, int (*stopped)(void *));
 static int viewer_gone(void *argument);
+static int refuse_foreign_stream(const struct slot *slot, word waiting);
+static void report_foreign_data(const struct slot *slot, word waiting, const char *what);
+static void keep_foreign_line(const char *line);
 static int stream_ends(struct slot *slot, struct stream_silence *silence);
 static void tune_silent_stream_again(struct slot *slot, struct stream_silence *silence);
 static int recording_uses(uint32_t frequency_hz);
@@ -1118,10 +1147,10 @@ static void reply_wifi_scan(int client) {
   free(json);
 }
 
-static int tv_volume_code_of(const char *name) {
-  if (!strcmp(name, "volup")) return TV_CEC_VOLUME_UP;
-  if (!strcmp(name, "voldown")) return TV_CEC_VOLUME_DOWN;
-  return strcmp(name, "mute") ? -1 : TV_CEC_MUTE;
+static enum volume_order volume_order_of(const char *name) {
+  if (!strcmp(name, "volup")) return VOLUME_ORDER_UP;
+  if (!strcmp(name, "voldown")) return VOLUME_ORDER_DOWN;
+  return strcmp(name, "mute") ? VOLUME_ORDER_NONE : VOLUME_ORDER_MUTE;
 }
 
 static void reply_volume_answer(int client) {
@@ -1129,6 +1158,7 @@ static void reply_volume_answer(int client) {
   const char *word = answer == TV_VOLUME_WAITING ? "waiting"
     : answer == TV_VOLUME_REFUSED ? "refused"
     : answer == TV_VOLUME_NOT_REACHED ? "unavailable"
+    : answer == TV_VOLUME_ON_BOX ? "box"
     : "sent";
   char json[40];
   snprintf(json, sizeof json, "{\"answer\":\"%s\"}\n", word);
@@ -1146,10 +1176,11 @@ static void reply_key(int client, const char *path) {
   }
   char name[16] = {0};
   sscanf(path, "/key/%15[a-z0-9]", name);
-  const int tv_volume_code = tv_volume_code_of(name);
-  if (tv_volume_code >= 0) {
+  const enum volume_order volume_order = volume_order_of(name);
+  if (volume_order != VOLUME_ORDER_NONE) {
     display_note_use();
-    const unsigned press = tv_cec_press_tv_key((uint8_t)tv_volume_code);
+    voice_actions_volume_pressed();
+    const unsigned press = tv_cec_change_volume(volume_order);
     const char *suffix = strchr(path + strlen("/key/"), '/');
     const int waits = suffix && !strncmp(suffix, "/answer ", 8);
     const enum tv_volume_answer answer = waits
@@ -3073,7 +3104,7 @@ static int strength_percent_of(struct slot *slot) {
 static int count_errors(struct slot *slot) {
   struct mux *mux = &slot->mux;
   int started = 0;
-  if (open_stream(slot, &started)) {
+  if (open_right_stream(slot, &started)) {
     close_mux(mux, started);
     return FREETVBOXD_SIGNAL_UNREADABLE;
   }
@@ -3547,9 +3578,10 @@ static void *stream_worker(void *argument) {
   struct slot *slot = argument;
   say("ALLOCATE", "TUNER=%d FREQUENCY=%u BANDWIDTH=%u", slot->tag, slot->frequency_hz,
     slot->bandwidth_mhz);
+  stream_identity_start(&slot->identity);
   const int rc = stream_mux(slot);
-  say("RELEASE", "TUNER=%d FREQUENCY=%u RC=%d BYTES=%llu", slot->tag, slot->frequency_hz, rc,
-    slot->bytes);
+  say("RELEASE", "TUNER=%d FREQUENCY=%u RC=%d BYTES=%llu FOREIGN_TABLES=%u", slot->tag,
+    slot->frequency_hz, rc, slot->bytes, slot->identity.foreign_tables);
   close(slot->client);
   pthread_mutex_lock(&slots_lock);
   slot->last_error = rc;
@@ -3874,18 +3906,28 @@ static void read_packets(struct mux *mux, const unsigned char *data, word size) 
   }
 }
 
-static int discover_programs(struct slot *slot) {
+static int discover_programs(struct slot *slot, const struct opening *opening) {
   struct mux *mux = &slot->mux;
-  const int64_t deadline = monotonic_ms() + DISCOVERY_MS;
   int pmts_requested = 0;
-  while (monotonic_ms() < deadline) {
-    if (signal_check_stopped(slot)) return 34;
+  stream_identity_start(&slot->identity);
+  slot->identity.is_off = monotonic_ms() >= opening->check_until;
+  const int64_t catch_up_until = earlier(monotonic_ms() + CATCH_UP_MS, opening->deadline);
+  if (slot->identity.is_off && catch_up_with_live(slot, catch_up_until)) return 25;
+  while (monotonic_ms() < opening->deadline) {
+    if (opening_stopped(slot)) return 34;
     const void *buffer = NULL;
     word size = 0;
     if (NEXUS_Recpump_GetDataBuffer(mux->pump, &buffer, &size)) return 25;
     if (size && buffer) {
       read_packets(mux, buffer, size);
+      stream_identity_feed(&slot->identity, buffer, size);
       NEXUS_Recpump_DataReadComplete(mux->pump, size);
+      if (slot->identity.foreign_tables && !slot->identity.is_off) {
+        if (monotonic_ms() < opening->check_until) {
+          return refuse_foreign_stream(slot, size);
+        }
+        slot->identity.is_off = 1;
+      }
     }
     if (mux->pat_seen && !pmts_requested) {
       for (unsigned p = 0; p < mux->programs; p++) want_pid(mux, mux->pmt_pids[p]);
@@ -3966,6 +4008,7 @@ static int relay(struct slot *slot) {
   unsigned parser_seen[3] = {0};
   ts_errors_reset(&slot->errors);
   present_programmes_start(&slot->present_programmes);
+  stream_identity_buffer_emptied(&slot->identity);
   int64_t previous_pass = monotonic_ms();
   for (;;) {
     const int64_t pass_started = monotonic_ms();
@@ -3987,6 +4030,10 @@ static int relay(struct slot *slot) {
     }
     stream_silence_data(&silence, monotonic_ms());
     const word chunk = size > SEND_CHUNK ? SEND_CHUNK : size;
+    stream_identity_feed(&slot->identity, buffer, chunk);
+    if (stream_identity_report_due(&slot->identity, monotonic_ms())) {
+      report_foreign_data(slot, size, "SEEN");
+    }
     const int64_t send_started = monotonic_ms();
     const int send_failed = send_all(slot->client, buffer, chunk);
     report_stall(slot, "send", monotonic_ms() - send_started);
@@ -4001,6 +4048,42 @@ static int relay(struct slot *slot) {
     slot->bytes += chunk;
     pthread_mutex_unlock(&slots_lock);
   }
+}
+
+static int refuse_foreign_stream(const struct slot *slot, word waiting) {
+  report_foreign_data(slot, waiting, "OPEN_AGAIN");
+  return FOREIGN_STREAM;
+}
+
+static void report_foreign_data(const struct slot *slot, word waiting, const char *what) {
+  char when[32];
+  wall_clock(when, sizeof when);
+  char line[FOREIGN_LINE_BYTES];
+  snprintf(line, sizeof line,
+    "TUNER=%d FREQUENCY=%u ID=%u FOREIGN=%u WAITING=%u SENT=%llu %s AT=%s", slot->tag,
+    slot->frequency_hz, slot->identity.id, slot->identity.foreign_id, waiting, slot->bytes, what,
+    when);
+  say("FOREIGN_STREAM", "%s", line);
+  keep_foreign_line(line);
+}
+
+static void keep_foreign_line(const char *line) {
+  const time_t now = time(NULL);
+  struct tm local;
+  char date[16];
+  localtime_r(&now, &local);
+  strftime(date, sizeof date, "%Y-%m-%d", &local);
+  pthread_mutex_lock(&kept_foreign_log_lock);
+  FILE *file = fopen(KEPT_FOREIGN_LOG, "ae");
+  if (file) {
+    fprintf(file, "%s FOREIGN_STREAM %s\n", date, line);
+    fflush(file);
+    fseek(file, 0, SEEK_END);
+    const long size = ftell(file);
+    fclose(file);
+    if (size > KEPT_FOREIGN_LOG_BYTES) rename(KEPT_FOREIGN_LOG, OLDER_FOREIGN_LOG);
+  }
+  pthread_mutex_unlock(&kept_foreign_log_lock);
 }
 
 static int stream_ends(struct slot *slot, struct stream_silence *silence) {
@@ -4235,16 +4318,89 @@ static int reply_lock(struct slot *slot) {
   return locked ? 0 : 9;
 }
 
-static int open_stream(struct slot *slot, int *started) {
+static int open_stream(struct slot *slot, int *started, const struct opening *opening) {
   struct mux *mux = &slot->mux;
   int rc = open_mux(mux, slot->module);
   for (unsigned i = 0; i < PSI_PID_COUNT && !rc; i++) want_pid(mux, psi_pids[i]);
   if (!rc) rc = open_new_channels(mux);
   *started = !rc && !NEXUS_Recpump_Start(mux->pump);
   if (!rc && !*started) rc = 23;
-  if (!rc) rc = discover_programs(slot);
+  if (!rc) rc = discover_programs(slot, opening);
   if (!rc) rc = add_new_channels(mux);
   return rc;
+}
+
+static int open_right_stream(struct slot *slot, int *started) {
+  const int64_t opened_at = monotonic_ms();
+  struct opening opening = {opened_at + DISCOVERY_MS, opened_at + OPENING_CHECK_MS};
+  for (int attempt = 1;; attempt++) {
+    if (attempt == OPEN_ATTEMPTS) opening.check_until = opened_at;
+    int rc = open_stream(slot, started, &opening);
+    if (!rc) rc = compare_with_live(slot, opening.check_until);
+    if (rc != FOREIGN_STREAM) return rc;
+    close_mux(&slot->mux, *started);
+    if (opening_stopped(slot)) return 34;
+  }
+}
+
+static int opening_stopped(const struct slot *slot) {
+  const int serves_client = !slot->lock_only && slot->client >= 0;
+  return signal_check_stopped(slot) || (serves_client && client_gone(slot->client));
+}
+
+static int compare_with_live(struct slot *slot, int64_t check_until) {
+  struct stream_identity *identity = &slot->identity;
+  const int64_t started = monotonic_ms();
+  if (identity->is_off) say("STREAM_CHECK", "TUNER=%d OFF", slot->tag);
+  if (!identity->is_known) say("STREAM_CHECK", "TUNER=%d NO_FIRST_TABLE", slot->tag);
+  if (!identity->is_known || identity->is_off) return 0;
+  if (catch_up_with_live(slot, earlier(started + CATCH_UP_MS, check_until))) return 25;
+  const int64_t deadline = earlier(monotonic_ms() + LIVE_TABLE_MS, check_until);
+  while (monotonic_ms() < deadline && !opening_stopped(slot)) {
+    const void *buffer = NULL;
+    word size = 0;
+    if (NEXUS_Recpump_GetDataBuffer(slot->mux.pump, &buffer, &size)) return 25;
+    struct stream_identity live = {.is_known = 1, .id = identity->id};
+    if (size && buffer) stream_identity_feed(&live, buffer, size);
+    if (live.foreign_tables) {
+      identity->foreign_id = live.foreign_id;
+      return refuse_foreign_stream(slot, size);
+    }
+    if (live.right_tables) {
+      say("STREAM_CHECK", "TUNER=%d RIGHT MS=%ld", slot->tag, (long)(monotonic_ms() - started));
+      return 0;
+    }
+    pause_ms(10);
+  }
+  say("STREAM_CHECK", "TUNER=%d NO_TABLE MS=%ld", slot->tag, (long)(monotonic_ms() - started));
+  return 0;
+}
+
+static int catch_up_with_live(struct slot *slot, int64_t deadline) {
+  const int64_t started = monotonic_ms();
+  unsigned long long bytes = 0;
+  int64_t first_data = 0;
+  while (monotonic_ms() < deadline && !opening_stopped(slot)) {
+    const void *buffer = NULL;
+    word size = 0;
+    if (NEXUS_Recpump_GetDataBuffer(slot->mux.pump, &buffer, &size)) return 1;
+    const int has_data = size && buffer;
+    if (!has_data && bytes) break;
+    if (!has_data) {
+      pause_ms(10);
+      continue;
+    }
+    if (!bytes) first_data = monotonic_ms();
+    bytes += size;
+    NEXUS_Recpump_DataReadComplete(slot->mux.pump, size);
+  }
+  say("STREAM_CHECK", "TUNER=%d CAUGHT_UP FIRST_DATA_MS=%ld BYTES=%llu", slot->tag,
+    bytes ? (long)(first_data - started) : -1L, bytes);
+  return 0;
+}
+
+static int64_t earlier(int64_t a, int64_t b) {
+  return a < b ? a : b;
 }
 
 static int stream_mux(struct slot *slot) {
@@ -4255,22 +4411,26 @@ static int stream_mux(struct slot *slot) {
     return 9;
   }
   int started = 0;
-  int rc = open_stream(slot, &started);
+  int rc = open_right_stream(slot, &started);
   if (rc) {
     reply(slot->client, 503, "text/plain", "Tuner setup failed\n");
     close_mux(mux, started);
     return rc;
   }
-  pthread_mutex_lock(&slots_lock);
-  slot->pids = mux->count;
-  pthread_mutex_unlock(&slots_lock);
-  say("STREAMING", "TUNER=%d FREQUENCY=%u PROGRAMS=%u PIDS=%u", slot->tag, slot->frequency_hz,
-    mux->programs, mux->count);
+  report_streaming(slot);
   set_state(slot, STREAMING);
   rc = send_stream_header(slot->client) ? 0 : relay(slot);
   set_state(slot, CLOSING);
-  close_mux(mux, 1);
+  close_mux(mux, started);
   return rc;
+}
+
+static void report_streaming(struct slot *slot) {
+  pthread_mutex_lock(&slots_lock);
+  slot->pids = slot->mux.count;
+  pthread_mutex_unlock(&slots_lock);
+  say("STREAMING", "TUNER=%d FREQUENCY=%u PROGRAMS=%u PIDS=%u", slot->tag, slot->frequency_hz,
+    slot->mux.programs, slot->mux.count);
 }
 
 static void say(const char *stage, const char *format, ...) {

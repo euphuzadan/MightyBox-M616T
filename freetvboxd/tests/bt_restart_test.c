@@ -87,6 +87,7 @@ static struct {
   int data_waiting;
   int events_free;
   int events_waiting;
+  int data_held_after_load;
   int unloads;
   int loads;
   int resets;
@@ -120,6 +121,7 @@ static void test_old_server_is_stopped_first(void);
 static void test_driver_that_finds_no_chip(void);
 static void test_device_file_that_changes_late(void);
 static void test_lost_events_come_back(void);
+static void test_result_of_a_load(void);
 static void test_other_boxes_are_left_alone(void);
 static void test_failures_change_nothing_more(void);
 static void test_failed_reset_costs_no_buffers(void);
@@ -146,6 +148,7 @@ int main(void) {
   test_driver_that_finds_no_chip();
   test_device_file_that_changes_late();
   test_lost_events_come_back();
+  test_result_of_a_load();
   test_other_boxes_are_left_alone();
   test_failures_change_nothing_more();
   test_failed_reset_costs_no_buffers();
@@ -287,6 +290,28 @@ static void test_lost_events_come_back(void) {
   box.events_free = 4;
   start_bluetooth();
   expect(box.events_free == EVENT_TOTAL, "events", "their buffers come back");
+}
+
+static void test_result_of_a_load(void) {
+  static const struct {
+    int held;
+    int counters_gone;
+    const char *result;
+  } loads[] = {
+    {0, 0, "renewed"}, {2, 0, "renewed_enough"}, {5, 0, "renewed_enough"}, {6, 0, "still_short"},
+    {0, 1, "still_short"},
+  };
+  const struct bt_driver_paths paths = {BT_SHARE "/btusb.ko", DEVICE_PATH, AWAY_MARK};
+  for (size_t i = 0; i < sizeof loads / sizeof loads[0]; i++) {
+    begin();
+    box.data_free = 0;
+    box.data_held_after_load = loads[i].held;
+    if (loads[i].counters_gone) box.fault = NO_CHIP;
+    struct bt_driver_buffers before;
+    const char *result = bt_driver_result_name(bt_driver_renew(&paths, &before));
+    expect(!strcmp(result, loads[i].result) && !before.data, "the word after a load",
+      loads[i].result);
+  }
 }
 
 static void test_other_boxes_are_left_alone(void) {
@@ -600,6 +625,7 @@ int bt_command_run(const char *const arguments[], int limit_ms) {
   box.data_free = DATA_TOTAL;
   box.events_free = EVENT_TOTAL;
   if (box.links_send) traffic(400, 0);
+  traffic(box.data_held_after_load, 0);
   return box.fault == LOADED_BY_ANOTHER;
 }
 

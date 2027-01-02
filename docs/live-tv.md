@@ -51,9 +51,9 @@ You can keep an eye on the surfing in the corner while you watch something else.
 
 ![A surfer in the small picture at the top right, over a dog on the full screen. The keys for the small picture are below it, and the banner shows its channel.](/screens/pip-hints.png)
 
-The big picture can go black for a second or two when the small one opens or closes. The buttons for the small picture show under it. OK moves the sound and the remote from one picture to the other, and Green ● swaps their sizes. You'll need to close the small picture with Exit before you can pause.
+On some boxes, the big picture goes black for a second or two when the small one opens or closes. The buttons for it show under the small picture. OK (Swap focus) moves the sound and the remote from one picture to the other, and Green ● (Swap sizes) swaps their sizes. You'll need to close the small picture with Exit before you can pause.
 
-The picture with the sound has a teal border and a sound icon. If you'd rather not have the teal border, turn off [Show picture in picture focus border](/settings#picture-settings) in Settings › Picture and sound › Picture.
+While the channel info shows, the picture with the sound has a teal border and a sound icon. Both go when the info goes. Info, OK and Green ● bring them back.
 
 ## Sleep timer
 

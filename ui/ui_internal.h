@@ -8,6 +8,7 @@
 #include "ui_pip_rules.h"
 #include "ui_wrap_rules.h"
 #include "ui_radio_rules.h"
+#include "ui_sound_sign_rules.h"
 #include "ui_start_over_rules.h"
 
 #define SCREEN_WIDTH ui_px(UI_DESIGN_WIDTH)
@@ -316,6 +317,7 @@ struct ui_colour_key_text {
 lv_obj_t *ui_colour_key_line(const struct ui_colour_key_text *line);
 lv_obj_t *ui_key_hint(lv_obj_t *bar, const char *key, const char *text);
 lv_obj_t *ui_inline_chip(lv_obj_t *parent, const char *text);
+lv_obj_t *ui_glyph_chip(lv_obj_t *parent, enum ui_glyph kind);
 lv_obj_t *ui_marked_text(lv_obj_t *parent, uint32_t colour, const char *text, int width);
 const lv_font_t *ui_body_bold_font(void);
 lv_obj_t *ui_glyph_hint(lv_obj_t *bar, enum ui_glyph first, enum ui_glyph second,
@@ -350,6 +352,7 @@ lv_obj_t *ui_breadcrumb_create(lv_obj_t *parent, int width);
 void ui_breadcrumb_set(lv_obj_t *crumb, const char *section, const char *item);
 
 void ui_game_modal_dress(lv_obj_t *card);
+lv_obj_t *ui_game_modal_words(lv_obj_t *parent, const char *words, int scale_percent);
 lv_obj_t *ui_game_modal_title(lv_obj_t *parent, enum ui_end_title title, int scale_percent);
 int ui_game_modal_title_is_art(const lv_obj_t *title);
 void ui_game_modal_set_titles(int game, const struct ui_game_cover *titles);
@@ -369,6 +372,8 @@ struct ui_game_over {
   const char *level;
   int free_play;
   int lowest_wins;
+  const char *title_words;
+  const char *result;
 };
 lv_obj_t *ui_game_over_show(lv_obj_t *parent, const struct ui_game_over *over);
 void ui_game_over_advance(int elapsed);
@@ -385,6 +390,8 @@ void ui_game_options_show(const char *title, const struct ui_game_choices *choic
   const struct ui_game_thumbs *game_thumbs, int free_play_offered);
 void ui_game_options_show_in_game(const char *title, const struct ui_game_choices *choices,
   const struct ui_game_thumbs *game_thumbs, int free_play_offered);
+void ui_game_options_leave_out_difficulty(void);
+const char *ui_game_difficulty_name(enum game_difficulty level);
 int ui_game_options_needs_restart(void);
 void ui_game_options_hide(void);
 int ui_game_options_showing(void);
@@ -392,6 +399,27 @@ int ui_game_options_handle_key(enum ui_key key);
 struct ui_game_choices ui_game_options_chosen(void);
 int ui_game_options_row(void);
 const char *ui_game_options_graphics(void);
+enum ui_players_answer { UI_PLAYERS_WAIT, UI_PLAYERS_START, UI_PLAYERS_CANCEL };
+struct ui_game_players_card {
+  const char *title;
+  struct game_players chosen;
+  uint32_t colours[GAME_PLAYERS_MOST];
+  int free_play_offered;
+};
+void ui_game_players_build(lv_obj_t *screen);
+void ui_game_players_show(const struct ui_game_players_card *card);
+void ui_game_players_hide(void);
+int ui_game_players_showing(void);
+int ui_game_players_difficulty_showing(void);
+void ui_game_players_note_pads(int two_pads);
+enum ui_players_answer ui_game_players_handle_key(enum ui_key key, int player);
+struct game_players ui_game_players_chosen(void);
+lv_obj_t *ui_game_pill(lv_obj_t *parent);
+void ui_game_player_pills_build(lv_obj_t *stage);
+void ui_game_player_pills_show(const struct game_players *players, const uint32_t *colours,
+  int left, int middle);
+void ui_game_player_pills_show_turn(int player, uint32_t colour, int centre, int middle);
+void ui_game_player_pills_hide(void);
 void ui_game_tip_build(lv_obj_t *screen);
 void ui_game_tip_show(const struct ui_game_thumbs *thumbs, int simple_in_use);
 void ui_game_tip_hide(void);
@@ -453,7 +481,6 @@ void ui_settings_show_radio_menu(int shown);
 void ui_settings_refresh_kids(void);
 void ui_settings_set_menu_sounds(int enabled);
 void ui_settings_set_network_symbol_always(int always);
-void ui_settings_set_pip_focus_border(int shown);
 void ui_settings_set_play_next_episode(int enabled);
 void ui_settings_set_hide_scroll_bars(int hide);
 void ui_settings_set_scroll_bar_inset(int design_px);
@@ -620,6 +647,12 @@ struct ui_banner_parts {
 int ui_banner_parts(struct ui_banner_parts *out);
 int ui_toast_area(lv_area_t *area);
 int ui_volume_area(lv_area_t *area);
+void ui_sound_sign_create_live(lv_obj_t *screen);
+void ui_sound_sign_create_menu(lv_obj_t *menu);
+void ui_sound_sign_show(const struct ui_box_sound *sound, enum ui_sound_sign_place place,
+  int ad_pill_bottom);
+int ui_sound_sign_bottom(void);
+int ui_sound_sign_live_area(lv_area_t *area);
 int ui_subtitles_area(lv_area_t *area);
 int ui_voice_pill_area(lv_area_t *area);
 int ui_live_record_flash_area(lv_area_t *area);
@@ -843,9 +876,6 @@ struct ui_voice_list {
 };
 void ui_voice_fill_list(const struct ui_voice_list *list, int *focus_top, int *focus_bottom);
 int ui_voice_page_list(const struct ui_voice_list *list, int step);
-void ui_voice_keep_results(struct ui_voice_result *kept, const struct ui_voice_result *found,
-  int count);
-void ui_voice_open_result(const struct ui_voice_result *result, void (*reopen)(void));
 int ui_voice_result_opens_page(const struct ui_voice_result *result);
 const char *ui_voice_open_verb(const struct ui_voice_result *result);
 int ui_search_handle_key(enum ui_key key);
@@ -853,6 +883,14 @@ void ui_search_hide(void);
 int ui_search_typing(void);
 void ui_search_submit(void);
 int ui_voice_busy(void);
+int ui_voice_take_key(enum ui_key key);
+int ui_voice_list_take_key(enum ui_key key);
+void ui_voice_list_close(void);
+int ui_voice_list_covered(void);
+int ui_voice_undo_covered(void);
+void ui_voice_list_undo(void);
+lv_obj_t *ui_voice_heading(lv_obj_t *page);
+void ui_voice_quote(lv_obj_t *title, const char *heard);
 lv_obj_t *ui_mic_badge(lv_obj_t *parent);
 int ui_guide_away_from_now(void);
 void ui_guide_end_visit(void);
@@ -865,18 +903,13 @@ void ui_set_pip_list_offer(const char *text);
 #define UI_PIP_HEIGHT 216
 #define UI_PIP_SPAN_WIDTH 750
 
-enum ui_pip_corner { UI_PIP_TOP_LEFT, UI_PIP_TOP_RIGHT, UI_PIP_BOTTOM_RIGHT, UI_PIP_BOTTOM_LEFT };
 enum ui_pip_frame { UI_PIP_FRAME_BARE, UI_PIP_FRAME_SHADOW, UI_PIP_FRAME_LIGHT, UI_PIP_FRAME_DARK };
-enum ui_pip_mark {
-  UI_PIP_MARK_OUTLINE_SPEAKER, UI_PIP_MARK_OUTLINE, UI_PIP_MARK_SPEAKER, UI_PIP_MARK_SPEAKER_ALWAYS
-};
 
 struct ui_pip_view {
   int open;
   enum ui_pip_corner corner;
   int focused;
   enum ui_pip_frame frame;
-  enum ui_pip_mark mark;
   int channel_number;
 };
 
@@ -895,6 +928,8 @@ void ui_pip_set_hint_words(const char *swap, const char *focus);
 void ui_pip_changed(void);
 int ui_pip_video_area(lv_area_t *area);
 int ui_pip_label_area(lv_area_t *area);
+int ui_pip_sound_mark_area(lv_area_t *area);
+int ui_pip_mark_room(void);
 int ui_pip_side(int bottom);
 int ui_pip_span_shift(int bottom);
 int ui_pip_span_width(void);
@@ -918,7 +953,6 @@ int ui_favourites_render(int on_page, int radio);
 int ui_favourites_only_for(int radio);
 void ui_favourites_set_only(int radio, int only);
 int ui_favourite_number(int number);
-void ui_choose_favourites_only(int radio, int only);
 int ui_favourites_kind(void);
 int ui_return_from_favourites(void);
 void ui_toggle_favourite(int number);
@@ -930,7 +964,6 @@ void ui_favourite_place(void);
 void ui_favourite_cancel(void);
 int ui_channel_total(void);
 int ui_radio_station_count(void);
-int ui_games_menu_shown(void);
 void ui_close_overlays(void);
 int ui_modal_showing(void);
 void ui_close_questions(void);
@@ -1005,7 +1038,6 @@ int ui_channels_hidden_count(void);
 int ui_visible_favourites_count(void);
 int ui_kind_favourites_count(int radio);
 int ui_channel_radio_at(int index);
-int ui_channel_number_blocked(int number);
 void ui_pin_cancel(void);
 int ui_settings_lock_on(void);
 int ui_settings_lock_turn_off(void);
@@ -1022,6 +1054,8 @@ void ui_settings_focus(int focused);
 int ui_settings_page_needs_pin(void);
 int ui_settings_place_needs_pin(enum ui_place place);
 enum ui_place ui_settings_place(void);
+const char *ui_settings_place_value(enum ui_place place);
+int ui_settings_pin_waits(enum ui_place place);
 void ui_settings_update_network(const struct ui_network *network);
 int ui_settings_typing(void);
 const char *ui_settings_typing_label(void);
@@ -1122,6 +1156,7 @@ void ui_recordings_focus(int focused);
 void ui_recordings_show_tab(int scheduled);
 void ui_recordings_open_recording(int index);
 void ui_recordings_open_folder(const char *title);
+void ui_recordings_show_recording(const struct ui_recording *recording);
 void ui_watch_recording(int index, enum ui_recording_action action);
 void ui_request_recording(int index, enum ui_recording_action action);
 void ui_request_deleted(int index, enum ui_recording_action action);
@@ -1220,6 +1255,7 @@ int ui_subtitles_open_sheet(enum ui_media media);
 void ui_subtitles_close_sheet(void);
 int ui_subtitles_sheet_open(void);
 void ui_subtitles_place(int bottom, int allowed);
+void ui_subtitles_refresh(void);
 int ui_subtitles_on(void);
 int ui_subtitles_prefer_description(void);
 void ui_subtitles_set_on(int enabled);

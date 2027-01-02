@@ -47,6 +47,16 @@ void bt_bond_add_key(struct bt_bond *bond, uint8_t type, const uint8_t value[BT_
   if (type == BT_KEY_PID) bond->address_type = value[PID_ADDRESS_TYPE];
 }
 
+void bt_bond_take_keys(struct bt_bond *bond, const struct bt_bond *fresh) {
+  for (size_t i = 0; i < KEY_SLOT_COUNT; i++) {
+    const struct key_slot *slot = &key_slots[i];
+    if (!(fresh->key_mask & slot->type)) continue;
+    memcpy((uint8_t *)bond + slot->offset, (const uint8_t *)fresh + slot->offset, slot->size);
+  }
+  if (fresh->key_mask & BT_KEY_PID) bond->address_type = fresh->address_type;
+  bond->key_mask |= fresh->key_mask;
+}
+
 int bt_bond_usable(const struct bt_bond *bond) {
   static const uint8_t empty[BT_ADDRESS_BYTES];
   return memcmp(bond->address, empty, sizeof empty) && (bond->key_mask & BT_KEY_PENC) &&

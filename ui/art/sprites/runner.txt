@@ -150,8 +150,8 @@ debris-spark-5 416 2272 45 45
 debris-spark-6 464 2272 45 45
 debris-spark-7 0 2320 45 45
 debris-spark-8 48 2320 45 45
+hero-hang 240 2320 90 117
 shield-mark 96 2320 24 27
 runner-life 128 2320 30 27
 runner-life-used 160 2320 30 27
 runner-unlimited 192 2320 45 27
-hero-hang 240 2320 90 117

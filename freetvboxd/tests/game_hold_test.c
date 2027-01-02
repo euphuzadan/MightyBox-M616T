@@ -126,7 +126,7 @@ static void play(enum ui_key key, const struct frame *frames, int count, int cov
     }
     game_session_release_due();
     while (game_hold_ended(&hold, now_ms) != UI_KEY_NONE) continue;
-    down_at[at] = (shared->buttons & BUTTON) != 0;
+    down_at[at] = (shared->buttons[0] & BUTTON) != 0;
   }
 }
 

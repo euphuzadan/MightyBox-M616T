@@ -4,10 +4,14 @@
 #define WINDOW_WIDTH ui_px(UI_PIP_WIDTH)
 #define WINDOW_HEIGHT ui_px(UI_PIP_HEIGHT)
 #define OUTLINE_WIDTH ui_px(2)
+#define FOCUS_OUTLINE_WIDTH ui_px(4)
+#define BIG_OUTLINE_INSET_X ui_px(32)
+#define BIG_OUTLINE_INSET_Y ui_px(18)
 #define SPAN_GAP ui_px(24)
 #define MARK_SIZE ui_px(40)
 #define MARK_GLYPH ui_px(28)
 #define MARK_INSET ui_px(10)
+#define MARK_PANEL_GAP ui_px(10)
 #define LABEL_GAP ui_px(10)
 #define LABEL_PAD ui_px(16)
 #define LABEL_ROW_GAP ui_px(10)
@@ -27,36 +31,36 @@ static int narrow_picture;
 static lv_obj_t *shadow;
 static lv_obj_t *frame;
 static lv_obj_t *mark;
-static lv_obj_t *mark_glyph;
 static lv_obj_t *big_outline;
 static lv_obj_t *big_mark;
 static lv_obj_t *label;
 static lv_obj_t *label_hints;
 static struct ui_pip_view shown;
 static const char *swap_word = "Swap sizes";
-static const char *focus_word = "Focus other";
+static const char *focus_word = "Swap focus";
 static int label_wanted;
-static enum { NOT_COVERED, COVERED_FOR_WAIT, COVERED_FOR_SWAP } covered;
+static int covered;
+static int info_up;
+static lv_area_t info_panel;
 
 static void build(lv_obj_t *screen);
 static void build_side_bars(lv_obj_t *screen);
 static void place_side_bars(void);
 static int side_bar_width(void);
-static void build_mark(lv_obj_t *screen);
 static void build_label(lv_obj_t *screen);
 static void build_big_focus(lv_obj_t *screen);
-static lv_obj_t *speaker_disc(lv_obj_t *screen, lv_obj_t **glyph);
-static void place_big_mark(void);
-static int big_focus_drawn(void);
+static lv_obj_t *speaker_disc(lv_obj_t *screen);
+static void follow_info(void);
+static void place_marks(void);
+static void place_mark(lv_obj_t *disc, const lv_area_t *picture, int inset);
+static int panel_reaches(int x);
+static int big_marked(void);
 static void place(void);
 static void style_frame(void);
 static void set_covered(int cover);
 static void fill_label(void);
 static int frame_drawn(void);
-static int outline_drawn(void);
-static int outline_marks_focus(void);
-static int speaker_follows_focus(void);
-static int mark_drawn(void);
+static int window_marked(void);
 static int window_x(void);
 static int window_y(void);
 static int on_left(void);
@@ -83,14 +87,15 @@ void ui_pip_show(const struct ui_pip_view *view) {
 void ui_pip_refresh(int labelled) {
   label_wanted = labelled;
   if (!frame) return;
+  follow_info();
   const int visible = shown.open && ui_watching();
   for (int i = 0; i < SIDE_BARS; i++) show_object(side_bars[i], visible && narrow_picture);
   show_object(shadow, visible && shown.frame == UI_PIP_FRAME_SHADOW);
   show_object(frame, visible && frame_drawn());
-  show_object(mark, visible && mark_drawn());
+  show_object(mark, visible && window_marked());
   show_object(label, visible && labelled);
-  show_object(big_outline, visible && big_focus_drawn());
-  show_object(big_mark, visible && !shown.focused && speaker_follows_focus());
+  show_object(big_outline, visible && big_marked());
+  show_object(big_mark, visible && big_marked());
 }
 
 void ui_pip_set_window_bars(int narrow) {
@@ -101,19 +106,19 @@ void ui_pip_set_window_bars(int narrow) {
 }
 
 void ui_pip_cover_window(void) {
-  set_covered(COVERED_FOR_WAIT);
+  set_covered(1);
 }
 
 void ui_pip_cover_for_swap(void) {
-  if (!covered) set_covered(COVERED_FOR_SWAP);
+  set_covered(1);
 }
 
 void ui_pip_keep_covered(void) {
-  if (!covered) set_covered(COVERED_FOR_WAIT);
+  set_covered(1);
 }
 
 void ui_pip_show_window_picture(void) {
-  set_covered(NOT_COVERED);
+  set_covered(0);
 }
 
 int ui_pip_video_area(lv_area_t *area) {
@@ -136,6 +141,15 @@ int ui_pip_label_area(lv_area_t *area) {
   lv_obj_update_layout(label);
   lv_obj_get_coords(label, area);
   return 1;
+}
+
+int ui_pip_sound_mark_area(lv_area_t *area) {
+  return ui_object_area(shown.focused ? mark : big_mark, area);
+}
+
+int ui_pip_mark_room(void) {
+  if (!shown.open || !big_marked() || !panel_reaches(lv_obj_get_x_aligned(big_mark))) return 0;
+  return MARK_SIZE + MARK_PANEL_GAP;
 }
 
 int ui_pip_side(int bottom) {
@@ -198,10 +212,9 @@ static void build(lv_obj_t *screen) {
   frame = lv_obj_create(screen);
   lv_obj_remove_style_all(frame);
   lv_obj_set_size(frame, WINDOW_WIDTH + 2 * OUTLINE_WIDTH, WINDOW_HEIGHT + 2 * OUTLINE_WIDTH);
-  lv_obj_set_style_border_width(frame, OUTLINE_WIDTH, 0);
   lv_obj_remove_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_bg_color(frame, lv_color_hex(COLOUR_BG), 0);
-  build_mark(screen);
+  lv_obj_set_style_bg_color(frame, lv_color_black(), 0);
+  mark = speaker_disc(screen);
   build_label(screen);
 }
 
@@ -230,16 +243,15 @@ static void build_big_focus(lv_obj_t *screen) {
   lv_obj_remove_style_all(big_outline);
   lv_obj_set_style_border_color(big_outline, lv_color_hex(COLOUR_PRIMARY), 0);
   lv_obj_set_style_border_opa(big_outline, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(big_outline, OUTLINE_WIDTH, 0);
-  lv_obj_set_pos(big_outline, 0, 0);
-  lv_obj_set_size(big_outline, SCREEN_WIDTH, SCREEN_HEIGHT);
+  lv_obj_set_style_border_width(big_outline, FOCUS_OUTLINE_WIDTH, 0);
+  lv_obj_set_pos(big_outline, BIG_OUTLINE_INSET_X, BIG_OUTLINE_INSET_Y);
+  lv_obj_set_size(big_outline, SCREEN_WIDTH - 2 * BIG_OUTLINE_INSET_X,
+    SCREEN_HEIGHT - 2 * BIG_OUTLINE_INSET_Y);
   lv_obj_remove_flag(big_outline, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *glyph = NULL;
-  big_mark = speaker_disc(screen, &glyph);
-  ui_glyph_set(glyph, UI_GLYPH_SOUND, 0);
+  big_mark = speaker_disc(screen);
 }
 
-static lv_obj_t *speaker_disc(lv_obj_t *screen, lv_obj_t **glyph) {
+static lv_obj_t *speaker_disc(lv_obj_t *screen) {
   lv_obj_t *disc = lv_obj_create(screen);
   lv_obj_remove_style_all(disc);
   lv_obj_set_size(disc, MARK_SIZE, MARK_SIZE);
@@ -247,30 +259,42 @@ static lv_obj_t *speaker_disc(lv_obj_t *screen, lv_obj_t **glyph) {
   lv_obj_set_style_bg_color(disc, lv_color_hex(COLOUR_BG), 0);
   lv_obj_set_style_bg_opa(disc, MARK_OPACITY, 0);
   lv_obj_remove_flag(disc, LV_OBJ_FLAG_SCROLLABLE);
-  *glyph = ui_glyph_create(disc, MARK_GLYPH);
-  lv_obj_center(*glyph);
+  lv_obj_t *glyph = ui_glyph_create(disc, MARK_GLYPH);
+  lv_obj_center(glyph);
+  ui_glyph_set(glyph, UI_GLYPH_SOUND, 0);
   return disc;
 }
 
-static void place_big_mark(void) {
-  const int mark_y = on_bottom() ? SCREEN_PAD : SCREEN_HEIGHT - SCREEN_PAD - MARK_SIZE;
-  lv_obj_set_pos(big_mark, SCREEN_PAD, mark_y);
+static void follow_info(void) {
+  const int was_up = info_up;
+  info_up = shown.open && ui_watching() && ui_banner_area(&info_panel);
+  if (info_up != was_up) style_frame();
+  if (info_up) place_marks();
 }
 
-static int big_focus_drawn(void) {
-  return !shown.focused && outline_marks_focus();
+static void place_marks(void) {
+  const lv_area_t screen = {0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1};
+  lv_area_t window;
+  ui_pip_video_area(&window);
+  place_mark(big_mark, &screen, SCREEN_PAD);
+  place_mark(mark, &window, MARK_INSET);
 }
 
-static void build_mark(lv_obj_t *screen) {
-  mark = lv_obj_create(screen);
-  lv_obj_remove_style_all(mark);
-  lv_obj_set_size(mark, MARK_SIZE, MARK_SIZE);
-  lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(mark, lv_color_hex(COLOUR_BG), 0);
-  lv_obj_set_style_bg_opa(mark, MARK_OPACITY, 0);
-  lv_obj_remove_flag(mark, LV_OBJ_FLAG_SCROLLABLE);
-  mark_glyph = ui_glyph_create(mark, MARK_GLYPH);
-  lv_obj_center(mark_glyph);
+static void place_mark(lv_obj_t *disc, const lv_area_t *picture, int inset) {
+  const int x = ui_pip_marks_on_right(shown.corner)
+    ? picture->x2 + 1 - inset - MARK_SIZE
+    : picture->x1 + inset;
+  const int resting = picture->y2 + 1 - inset - MARK_SIZE;
+  const int above_panel = info_panel.y1 - MARK_PANEL_GAP - MARK_SIZE;
+  lv_obj_set_pos(disc, x, panel_reaches(x) ? LV_MIN(resting, above_panel) : resting);
+}
+
+static int panel_reaches(int x) {
+  return info_up && x <= info_panel.x2 && x + MARK_SIZE > info_panel.x1;
+}
+
+static int big_marked(void) {
+  return info_up && !shown.focused;
 }
 
 static void build_label(lv_obj_t *screen) {
@@ -288,14 +312,11 @@ static void build_label(lv_obj_t *screen) {
 }
 
 static void place(void) {
-  place_big_mark();
   place_side_bars();
   const int x = window_x();
   const int y = window_y();
   lv_obj_set_pos(shadow, x, y);
   lv_obj_set_pos(frame, x - OUTLINE_WIDTH, y - OUTLINE_WIDTH);
-  lv_obj_set_pos(mark, x + WINDOW_WIDTH - MARK_INSET - MARK_SIZE,
-    y + WINDOW_HEIGHT - MARK_INSET - MARK_SIZE);
   if (!on_bottom()) {
     lv_obj_align(label, LV_ALIGN_TOP_LEFT, x, y + WINDOW_HEIGHT + OUTLINE_WIDTH + LABEL_GAP);
     return;
@@ -304,20 +325,17 @@ static void place(void) {
 }
 
 static void style_frame(void) {
-  const int outlined = outline_drawn();
+  const int outlined = window_marked();
   const int light = shown.frame == UI_PIP_FRAME_LIGHT;
   const uint32_t colour = outlined ? COLOUR_PRIMARY : light ? COLOUR_TEXT_1 : COLOUR_BG;
+  lv_obj_set_style_border_width(frame, outlined ? FOCUS_OUTLINE_WIDTH : OUTLINE_WIDTH, 0);
   lv_obj_set_style_border_color(frame, lv_color_hex(colour), 0);
   lv_obj_set_style_border_opa(frame, !outlined && light ? LIGHT_FRAME_OPACITY : LV_OPA_COVER, 0);
-  const int black = covered == COVERED_FOR_SWAP;
-  lv_obj_set_style_bg_color(frame, black ? lv_color_black() : lv_color_hex(COLOUR_BG), 0);
   lv_obj_set_style_bg_opa(frame, covered ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-  const int silent = shown.mark == UI_PIP_MARK_SPEAKER_ALWAYS && !shown.focused;
-  ui_glyph_set(mark_glyph, silent ? UI_GLYPH_SOUND_OFF : UI_GLYPH_SOUND, 0);
 }
 
 static void set_covered(int cover) {
-  if ((int)covered == cover) return;
+  if (covered == cover) return;
   covered = cover;
   if (frame) style_frame();
 }
@@ -335,24 +353,11 @@ static void fill_label(void) {
 }
 
 static int frame_drawn(void) {
-  return outline_drawn() || shown.frame == UI_PIP_FRAME_LIGHT || shown.frame == UI_PIP_FRAME_DARK;
+  return window_marked() || shown.frame == UI_PIP_FRAME_LIGHT || shown.frame == UI_PIP_FRAME_DARK;
 }
 
-static int outline_drawn(void) {
-  return shown.focused && outline_marks_focus();
-}
-
-static int outline_marks_focus(void) {
-  return shown.mark == UI_PIP_MARK_OUTLINE_SPEAKER || shown.mark == UI_PIP_MARK_OUTLINE;
-}
-
-static int speaker_follows_focus(void) {
-  return shown.mark == UI_PIP_MARK_OUTLINE_SPEAKER || shown.mark == UI_PIP_MARK_SPEAKER;
-}
-
-static int mark_drawn(void) {
-  if (shown.mark == UI_PIP_MARK_SPEAKER_ALWAYS) return 1;
-  return shown.focused && speaker_follows_focus();
+static int window_marked(void) {
+  return info_up && shown.focused;
 }
 
 static int window_x(void) {

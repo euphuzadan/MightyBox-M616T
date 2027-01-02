@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "sprite_core.h"
 #include "sprite_sheet.h"
+#include "ui_game_players.h"
 #include "ui_golf_rules.h"
 
 #define GOLF_ZONE_SAND 1
@@ -14,6 +15,7 @@ struct golf_effects_view {
   int board_tall;
   const struct sprite_sheet *sheet;
   const uint8_t *zones;
+  int balls;
 };
 
 int golf_effects_start(const struct golf_effects_view *view, const struct golf_hole *hole);
@@ -25,6 +27,8 @@ void golf_effects_draw_air(const struct sprite_frame *frame);
 void golf_effects_draw_ball(const struct sprite_frame *frame, float x, float y, float scale,
   int opacity);
 void golf_effects_draw_shadow(const struct sprite_frame *frame, float x, float y, float scale);
+void golf_effects_use_ball(int ball);
+void golf_effects_draw_resting(const struct sprite_frame *frame, int ball, float x, float y);
 int golf_effects_ball_sinking(void);
 void golf_effects_drop(void);
 void golf_effects_draw_dropped(const struct sprite_frame *frame, float x, float y, float scale,

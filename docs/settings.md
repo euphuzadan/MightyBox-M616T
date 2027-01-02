@@ -137,8 +137,6 @@ When you change either one, choose Keep if the new picture looks right. If the s
 
 The 4:3 programmes setting is for old shows that were made for square TVs. They normally have black bars at the sides. You can fill the screen instead, but that either cuts off the top and bottom or makes everybody look wider.
 
-Show picture in picture focus border puts a teal border around whichever [picture](/live-tv#picture-in-picture) has the sound. It's on by default. When you turn it off, only the sound icon shows which one has the sound, and the small picture keeps its thin black border.
-
 ## Power and remote
 
 | Setting                | What it's for                                                                                                                                                          |
@@ -186,7 +184,7 @@ This is for IPv4 addresses. If your network uses IPv6 as well, the router hands 
 | Allow free play         | Adds a mode for [little kids](/games#free-play) where crashes don't end the game |
 | Your games              | Delete a game you've added, or start it over                                     |
 | Add your own games      | Shows how to [add games](/games#your-games) from your phone or a USB stick       |
-| Game pad                | Pair a [Bluetooth game pad](/games#game-pads)                                    |
+| Game pad                | Pair one or two [Bluetooth game pads](/games#game-pads)                          |
 | Picture size            | Sharp pixels or a full screen, for the games you've added                        |
 | Show background effects | The blurred sides around the games you've added                                  |
 

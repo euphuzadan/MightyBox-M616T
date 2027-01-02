@@ -3,8 +3,7 @@ static void hear_volume(const char *words, enum tv_volume_answer answer) {
   box_volume_answer = TV_VOLUME_WAITING;
   kids_hear(VOICE_EVENT_WORKING, "");
   kids_hear(VOICE_EVENT_TEXT, words);
-  expect(ui_voice_busy() && !words_shown("TV mute"),
-    "volume words: a spinner until the TV answered");
+  expect(ui_voice_undo_showing(), "volume words: the panel shows before the TV answered");
   box_volume_answer = answer;
   voice_actions_apply(&(struct voice_sources){0}, 0);
   run_for(100);

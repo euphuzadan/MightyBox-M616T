@@ -38,6 +38,8 @@ On the Fetch remote, the volume buttons control the TV instead of the box. If th
 
 Power puts the box in standby, where it still records. Any button except volume and mute turns it back on. It can [turn the TV on and off](/tv-power) at the same time.
 
+If you were watching a channel or listening to the radio, it's back on when you turn the box on again. If you were watching a recording, Recordings opens with that recording selected.
+
 After 4 hours without a button press, the box goes to standby by itself. You can change that, or turn it off, in Settings › Power and remote › Power › Standby after no use.
 
 ## Typing

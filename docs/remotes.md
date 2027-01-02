@@ -77,6 +77,16 @@ These are for the Bluetooth remote. Try them from left to right.
 - **Your brand isn't in the list.** Look in Fetch's guide. Some brands are the same TV with a different name on it, so a code for another brand might work too.
 - **Still nothing.** Use the TV's own remote for the volume. On some TVs, "Volume up" with the [mic button](/search-and-voice) or the volume buttons on the Remote page of the [web app](/using-web-app) work too.
 
+### The "Muted" sign {#muted}
+
+Some TVs don't take the volume from the mic button or the web app. The box then changes its own sound, and if it's muted or turned right down, the TV shows "Muted" or "Volume 0". The TV's own volume buttons can't undo that, and neither can the ones on a Fetch remote that works the TV.
+
+Mute works on every channel. Dolby sound can stay at full volume when the box turns itself down, so "Volume 0" may not show on a channel that has it.
+
+While you're watching a channel, the words go after 10 seconds and only the crossed-out speaker stays.
+
+To get the sound back, hold the mic button and say "unmute", or press Mute on the Remote page of the [web app](/using-web-app). The box also goes back to its usual volume each time it comes out of standby.
+
 ### Undo it
 
 To change to a different TV, enter a code for the new one. The remote forgets the old code.
@@ -150,7 +160,7 @@ On many remotes the volume buttons only work the TV, so if nothing happens when 
 
 ## TV remote
 
-The remote that came with your TV can work the box as well, over the HDMI cable. You get the arrows, OK, Back, the numbers and the coloured buttons.
+The remote that came with your TV can work the box as well, over the HDMI cable. You get the arrows, OK, Back, the numbers and the coloured buttons. Each TV picks which buttons it passes on, so some may not work, like Guide or the coloured ones. The [web app](/using-web-app) has those on its Remote page.
 
 This is on from the start, in Settings › Power and remote › Use the TV remote. If the box doesn't respond, you probably need to turn on [a setting on the TV](/tv-power#tv-brands).
 

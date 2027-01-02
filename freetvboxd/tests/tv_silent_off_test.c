@@ -739,6 +739,7 @@ int maker_can(enum maker_feature feature) { return (int)feature < 0; }
 int nexus_size_fits(enum nexus_size size, void *handle) { return (int)size >= 0 && handle; }
 int settings_tv_control(void) { return 1; }
 int settings_tv_remote(void) { return 1; }
+int volume_box_first(enum volume_order order) { return !order; }
 int settings_follow_tv(void) { return follows; }
 void display_request_tv_off_standby(void) {
   off_requests++;

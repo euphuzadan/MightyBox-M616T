@@ -31,6 +31,8 @@ If your box [doesn't show "Welcome to Fetch"](/service-mode#no-welcome-screen) w
 
 No, you need a network cable between the box and your router for the install. The box's Wi-Fi is off in Service Mode, so the cable is the only way your computer can reach it. Your computer can stay on Wi-Fi.
 
+If your router's nowhere near the TV, you don't need a long cable. Put the box in [Service Mode](/service-mode) at the TV, then switch it off and carry it to the router. Plug in its power and the network cable there, switch it on, and wait a minute before you click **Find it for me** in the installer. The box doesn't need the TV or the remote after that, and the installer shows each step. With no aerial there, choose **Install without TV channels** and look for channels once the box is back at the TV.
+
 Once Freetvbox is on the box, you can use Wi-Fi and put the cable away. If Fetch was already on your Wi-Fi, the box joins it again by itself. Otherwise you choose your network in Settings › Network › Wi-Fi.
 
 The cable goes from the port labelled INTERNET on the back of the box to any free LAN port on your router. [Connect the box](/install#_1-connect-the-box) has the steps.

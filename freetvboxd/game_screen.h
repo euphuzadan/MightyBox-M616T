@@ -29,8 +29,6 @@ struct game_backdrop {
 
 uint32_t game_button_of(enum game_system system, enum ui_key key);
 uint32_t game_pad_buttons(enum game_system system, uint32_t pad_buttons);
-uint32_t game_pad_buttons_since_menu(uint32_t pad_buttons, int game_showing,
-  uint32_t *held_from_menu);
 int game_pad_newly_pressed(uint32_t pad_buttons, uint32_t *held_before);
 uint32_t game_remote_buttons(enum game_system system);
 uint32_t game_controller_buttons_missing(enum game_system system);

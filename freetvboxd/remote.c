@@ -6,6 +6,7 @@
 #include "monotonic.h"
 #include "remote.h"
 
+#define BLUETOOTH_SOURCES 3
 #define QUEUE_SIZE 32
 #define SKIPPED_CODE 0
 #define RAW_SOURCE_SHIFT 24
@@ -91,7 +92,7 @@ static const struct fetch_key fetch_keys[] = {
 #define FETCH_KEY_COUNT (sizeof fetch_keys / sizeof fetch_keys[0])
 
 static void push_signal(const struct remote_signal *signal);
-static int bluetooth_repeat(enum ui_key key, int released);
+static int bluetooth_repeat(enum ui_key key, int released, int source);
 static int raw_is_infrared(uint32_t raw);
 static int raw_is_fetch_extra(uint32_t raw);
 static enum ui_key fetch_key_of(uint32_t code);
@@ -218,11 +219,13 @@ void remote_push_tv_release(enum ui_key key) {
   remote_push_code(REMOTE_TV_KEY_TAG | REMOTE_RELEASE_FLAG | (uint32_t)key);
 }
 
-void remote_push_bluetooth_key(enum ui_key key, int released, int from_pad) {
+void remote_push_bluetooth_key(enum ui_key key, int released, int pad) {
   if (key <= UI_KEY_NONE || key >= UI_KEY_COUNT) return;
-  const uint32_t flags = (released ? REMOTE_RELEASE_FLAG : 0) | (from_pad ? REMOTE_PAD_FLAG : 0);
+  const uint32_t from = pad == 0 ? REMOTE_PAD_FLAG : pad == 1 ? REMOTE_SECOND_PAD_FLAG : 0;
+  const uint32_t flags = from | (released ? REMOTE_RELEASE_FLAG : 0);
   push_signal(&(struct remote_signal){
-    .code = REMOTE_KEY_TAG | flags | (uint32_t)key, .repeated = bluetooth_repeat(key, released),
+    .code = REMOTE_KEY_TAG | flags | (uint32_t)key,
+    .repeated = bluetooth_repeat(key, released, pad + 1),
     .releases = 1,
   });
 }
@@ -239,8 +242,10 @@ int remote_code_is_other_remote(uint32_t code) {
   return (code & REMOTE_KEY_TAG_MASK) == REMOTE_OTHER_TAG;
 }
 
-int remote_code_is_pad(uint32_t code) {
-  return (code & REMOTE_KEY_TAG_MASK) == REMOTE_KEY_TAG && (code & REMOTE_PAD_FLAG);
+int remote_code_pad(uint32_t code) {
+  if ((code & REMOTE_KEY_TAG_MASK) != REMOTE_KEY_TAG) return REMOTE_NO_PAD;
+  if (code & REMOTE_PAD_FLAG) return 0;
+  return code & REMOTE_SECOND_PAD_FLAG ? 1 : REMOTE_NO_PAD;
 }
 
 int remote_code_is_key(uint32_t code) {
@@ -381,14 +386,17 @@ int remote_save(void) {
   return rename(temporary, keys_path) ? 1 : 0;
 }
 
-static int bluetooth_repeat(enum ui_key key, int released) {
-  static enum ui_key held;
-  static int64_t held_at_ms;
+static int bluetooth_repeat(enum ui_key key, int released, int source) {
+  static struct {
+    enum ui_key key;
+    int64_t at_ms;
+  } sources[BLUETOOTH_SOURCES];
   const int64_t now = monotonic_ms();
-  if (released && key != held) return 0;
-  const int repeated = !released && key == held && now - held_at_ms < REMOTE_HELD_GAP_MS;
-  held = released ? UI_KEY_NONE : key;
-  held_at_ms = now;
+  if (released && key != sources[source].key) return 0;
+  const int repeated = !released && key == sources[source].key &&
+    now - sources[source].at_ms < REMOTE_HELD_GAP_MS;
+  sources[source].key = released ? UI_KEY_NONE : key;
+  sources[source].at_ms = now;
   return repeated;
 }
 

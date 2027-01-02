@@ -52,7 +52,7 @@ test('other keys ask nothing', async () => {
 })
 
 test('a TV that takes the key, and a phone with no connection, show nothing', async () => {
-  for (const answer of ['sent', 'offline']) {
+  for (const answer of ['sent', 'box', 'offline']) {
     const {seen, noteTap, passTime} = pretendPage([answer])
     await noteTap('mute')
     await passTime()

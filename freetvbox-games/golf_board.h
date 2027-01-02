@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "sprite_core.h"
-#include "ui_golf_rules.h"
+#include "ui_golf_match.h"
 
 enum golf_tile { GOLF_TILE_FELT, GOLF_TILE_SAND, GOLF_TILE_WATER, GOLF_TILES };
 
@@ -35,6 +35,7 @@ unsigned golf_board_press(void);
 unsigned golf_board_advance(int elapsed_ms);
 void golf_board_draw(const struct sprite_frame *frame, int elapsed_ms);
 const struct golf_game *golf_board_game(void);
+const struct golf_match *golf_board_match(void);
 struct golf_game *golf_board_stage(void);
 uint32_t golf_board_composite_us(void);
 int golf_board_has_art(void);

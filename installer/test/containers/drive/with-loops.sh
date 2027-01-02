@@ -6,7 +6,7 @@ while [ $number -lt 128 ]; do
   [ -b /dev/loop$number ] || mknod /dev/loop$number b 7 $number
   number=$((number + 1))
 done
-"$@" &
+/usr/bin/unshare --mount --propagation private "$@" &
 program=$!
 trap 'kill $program 2> /dev/null || :' INT TERM
 code=0

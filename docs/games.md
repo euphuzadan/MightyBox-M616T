@@ -68,6 +68,8 @@ Get around the course in as few strokes as you can.
 
 Aim with Left and Right, or Up and Down for small changes. Press OK when the power bar reaches the strength you want, and go gently near the cup. Normal and Hard put more obstacles in the way.
 
+Press OK on the intro screen, then choose One player or Two players. Two players take turns on the same hole, one stroke each, for 9 holes. Player 1 has the white ball and Player 2 has the blue one. Each player chooses a difficulty, and the fewest strokes over par wins. One remote or game pad is enough: pass it on after each stroke. With two game pads, each pad plays its own ball.
+
 ## Racer
 
 Weave through the traffic and drive as far as you can.
@@ -303,7 +305,19 @@ A Bluetooth game pad works in the menus, the built-in games and your own games. 
 
 If yours isn't listed, check its manual. Next time you play, press Home on the pad to connect it again.
 
-The box remembers one pad. To change to a different one, press Red ● on the Game pad page to forget the first.
+In your own games on an 8BitDo or Switch pad, + is Start and − is Select, and Home pauses and opens the Freetvbox menu. On other pads, press Back on the remote for that menu. Many games pause with Start, and some only take it from Player 1.
+
+### Two players
+
+You can pair two game pads. Your own NES, Super Nintendo, Mega Drive, Master System, PlayStation and Atari 2600 games for two players then have a Player 1 and a Player 2. [Mini golf](#mini-golf) is for two players too, and the other built-in games are for one player.
+
+1. On the Game pad page, press Green ● to pair the second pad.
+2. Press L or R on a pad to see which row it is.
+3. Press Yellow ● to swap Player 1 and Player 2.
+
+A pad on its own is always Player 1. Both pads work in the menus. If a pad that you play with turns off, the game pauses.
+
+To use a different pad, choose the old one on the Game pad page and press Red ● to forget it.
 
 ## Phone game pad
 

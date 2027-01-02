@@ -112,6 +112,7 @@
 #include "vsync.h"
 #include "welcome_video.h"
 #include "welcome_video_rules.h"
+#include "pads.h"
 #include "parental.h"
 #include "kids_gate.h"
 #include "kids_menu.h"
@@ -186,6 +187,7 @@ int yhw_board_exitFakeStandby(void);
 #define REMOTE_KEYS_FILE "/tmp/sda1/freetvbox/remote-keys.txt"
 #define RECORDINGS_ROOT "/tmp/sda1/freetvbox/alpine"
 #define VOLUME_FILE "/tmp/sda1/freetvbox/volume.txt"
+#define VOICE_USE_FILE "/tmp/sda1/freetvbox/voice-use.txt"
 #define SETTINGS_FILE "/tmp/sda1/freetvbox/settings.conf"
 #define GUIDE_CACHE_FILE "/tmp/sda1/freetvbox/guide.cache"
 #define FAVOURITES_FILE "/tmp/sda1/freetvbox/favourites.txt"
@@ -333,7 +335,6 @@ static volatile int kids_intro_requested;
 static volatile int kids_intro_wanted;
 static volatile int still_there_requested;
 static volatile struct ui_still_there_times still_there_wanted;
-static uint32_t pad_buttons_held;
 static struct kids_intro_speed kids_intro_speed;
 static int kids_intro_frames_wanted;
 static uint32_t frame_step_us;
@@ -472,6 +473,7 @@ static void log_install_hold(enum install_hold_state state);
 static void release_install_hold(void);
 static void apply_blit_experiment(void);
 enum game_display { GAME_HIDDEN, GAME_WAITING, GAME_SHOWN };
+enum wake_for { WAKE_RETURNS, WAKE_HAS_TARGET };
 
 static enum game_display present_game_frame(void);
 static enum game_display present_board_frame(void);
@@ -502,8 +504,9 @@ static void log_bluetooth_key(enum ui_key key, enum key_source source,
   const struct remote_signal *signal, int accepted);
 static void log_extra_button(enum ui_key key, uint32_t code);
 static void take_captured_button(const struct remote_signal *signal);
-static int pad_key_goes_to_game(uint32_t code);
 static void handle_key(enum ui_key key);
+static void apply_volume_orders(void);
+static void show_sound_sign(void);
 static int switches_tv_to_box(uint32_t code, enum ui_key key);
 static int show_updating_on_key(void);
 static void apply_update_notices(void);
@@ -518,11 +521,13 @@ static void show_standby(enum standby_cause cause, int turns_tv_off);
 static void enter_standby_when_stopped(void);
 static void wait_for_hardware(void);
 static void resume_standby(void);
-static void leave_standby(int woken_by_tv);
-static void wake_screen(void);
+static void leave_standby(int woken_by_tv, enum wake_for purpose);
+static void wake_screen(enum wake_for purpose);
+static const char *return_after_standby(void);
+static int disk_notice_waits(void);
 static void apply_box_requests(void);
 static int run_box_request(const struct box_request *request);
-static int apply_power(const struct power_request *request);
+static int apply_power(const struct power_request *request, enum wake_for purpose);
 static enum box_control_answer restart_now(void);
 static enum box_control_answer apply_sleep_request(const struct sleep_request *request,
   struct sleep_state *state);
@@ -1144,9 +1149,9 @@ static void *ui_thread(void *argument) {
   schedule_start();
   ad_scan_start(&(struct ad_scan_hooks){display_standing_by, ui_game_playing});
   const struct voice_action_handlers voice_handlers = {
-    set_subtitles, guide_request, set_sleep_timer, add_reminder,
+    set_subtitles, guide_request, set_sleep_timer, add_reminder, enter_standby,
   };
-  voice_actions_start(&voice_handlers);
+  voice_actions_start(&voice_handlers, VOICE_USE_FILE);
   show_saved_lists();
   resume_standby();
   ui_set_update_answer_handler(answer_update);
@@ -1161,6 +1166,7 @@ static void *ui_thread(void *argument) {
     if (hardware_ready) chip_watchdog_pet();
     apply_kids();
     handle_codes();
+    pads_poll();
     note_pad_use();
     apply_wake_request();
     apply_box_requests();
@@ -1177,6 +1183,7 @@ static void *ui_thread(void *argument) {
     apply_live_takeback();
     apply_reminders(&reminders_applied);
     apply_voice();
+    apply_volume_orders();
     apply_sleep_timer();
     apply_no_use();
     media_screen_apply();
@@ -1204,6 +1211,7 @@ static void *ui_thread(void *argument) {
       keep_tuner_view(status.tuners);
       ui_update(&status);
       recording_light_update(status.recordings_in_progress, standing_by);
+      network_light_update(&status.network, standing_by);
       check_reminders();
       check_live_clash();
       check_disk_notice(&status.sensors);
@@ -1708,11 +1716,15 @@ static void handle_codes(void) {
     if (signal.still_down && !game_takes_keys()) continue;
     if (remote_code_is_other_remote(code) && !other_remote_wanted(code)) continue;
     last_input_ms = (uint32_t)monotonic_ms();
+    const int pad = remote_code_pad(code);
     if (remote_code_is_release(code)) {
-      if (!standing_by) release_game_key(remote_translate(code));
+      const int ends = pad == REMOTE_NO_PAD || pads_take_release(pad, remote_translate(code));
+      if (ends && !standing_by) release_game_key(remote_translate(code));
       continue;
     }
-    if (remote_code_is_pad(code) && (standing_by || pad_key_goes_to_game(code))) continue;
+    if (pad != REMOTE_NO_PAD && standing_by) continue;
+    if (pad != REMOTE_NO_PAD && !pads_take_press(pad, remote_translate(code))) continue;
+    ui_games_note_press_player(pad == REMOTE_NO_PAD ? 0 : pads_player(pad));
     if (!ui_message_holds_key(key_presses_key(&signal))) note_use();
     remote_pressed_at = monotonic_seconds();
     remote_was_pressed = 1;
@@ -1759,6 +1771,7 @@ static void handle_codes(void) {
   if (late != UI_KEY_NONE) {
     key_repeated = 0;
     ui_games_note_press_source(game_takes_keys(), 0);
+    ui_games_note_press_player(0);
     press_game_key(late, &(struct remote_signal){.infrared = 1, .at_ms = monotonic_ms()});
   }
   end_game_holds();
@@ -1843,12 +1856,8 @@ static void take_captured_button(const struct remote_signal *signal) {
 }
 
 static void note_pad_use(void) {
-  if (!game_pad_newly_pressed(bluetooth_pad_buttons(), &pad_buttons_held)) return;
+  if (!pads_newly_pressed()) return;
   if (!standing_by && ui_game_playing()) display_note_use();
-}
-
-static int pad_key_goes_to_game(uint32_t code) {
-  return ui_game_file_showing() && remote_translate(code) != UI_KEY_MENU;
 }
 
 static int switches_tv_to_box(uint32_t code, enum ui_key key) {
@@ -1896,8 +1905,36 @@ static void handle_key(enum ui_key key) {
   }
   int level = 0;
   int muted = 0;
+  voice_actions_volume_key();
   volume_press(key, &level, &muted);
   ui_show_volume(level, muted);
+}
+
+static void apply_volume_orders(void) {
+  enum volume_order order;
+  tv_cec_let_box_change_volume(!standing_by && !restarting_box);
+  const int in_locked_kids = kids_control() && kids_now.locked;
+  if (volume_enter_places(ui_game_playing(), in_locked_kids)) tv_cec_keep_volume_from_box();
+  while ((order = tv_cec_take_box_volume()) != VOLUME_ORDER_NONE) {
+    printf("FREETVBOXD VOLUME ON_BOX ORDER=%d\n", order);
+    int level = 0;
+    int muted = 0;
+    volume_stand_in(order, &level, &muted);
+    ui_show_volume(level, muted);
+  }
+  if (!standing_by) show_sound_sign();
+}
+
+static void show_sound_sign(void) {
+  struct ui_box_sound sound = {.path = UI_SOUND_PATH_BOX_VOLUME};
+  int silenced;
+  volume_read(&sound.level, &sound.muted, &silenced);
+  if (sound.muted || !sound.level) {
+    if (ui_shows_video()) sound.path = player_sound_path();
+    sound.hint = !kids_control() && voice_actions_heard_now() ? UI_SOUND_HINT_VOICE
+      : UI_SOUND_HINT_WEB_APP;
+  }
+  ui_set_box_sound(&sound);
 }
 
 static int wakes_from_standby(enum ui_key key) {
@@ -2184,7 +2221,7 @@ static void note_render_start(lv_event_t *event) {
 static void apply_wake_request(void) {
   if (!wake_requested) return;
   wake_requested = 0;
-  if (standing_by) leave_standby(0);
+  if (standing_by) leave_standby(0, WAKE_HAS_TARGET);
 }
 
 static void apply_tv_requests(void) {
@@ -2197,7 +2234,7 @@ static void apply_tv_requests(void) {
   tv_wake_requested = 0;
   if (!standing_by) return;
   standby_changed_ms = monotonic_ms();
-  leave_standby(1);
+  leave_standby(1, WAKE_RETURNS);
   printf("FREETVBOXD STANDBY EXIT CAUSE=tv-chose-freetvbox\n");
 }
 
@@ -2209,7 +2246,7 @@ static void follow_tv_into_standby(void) {
 
 static int show_updating_on_key(void) {
   if (!updates_installing()) return 0;
-  if (standing_by) leave_standby(0);
+  if (standing_by) leave_standby(0, WAKE_RETURNS);
   ui_show_updating();
   return 1;
 }
@@ -2254,7 +2291,7 @@ static void toggle_standby(void) {
   const uint32_t now = monotonic_ms();
   if (standby_changed_ms && now - standby_changed_ms < STANDBY_REPEAT_IGNORE_MS) return;
   standby_changed_ms = now;
-  if (standing_by) leave_standby(0);
+  if (standing_by) leave_standby(0, WAKE_RETURNS);
   else enter_standby();
 }
 
@@ -2322,17 +2359,18 @@ static void resume_standby(void) {
     cause == STANDBY_CAUSE_TV_OFF ? "tv-off" : "box");
 }
 
-static void leave_standby(int woken_by_tv) {
-  wake_screen();
+static void leave_standby(int woken_by_tv, enum wake_for purpose) {
+  wake_screen(purpose);
   if (woken_by_tv) tv_cec_answer_tv_wake();
   else if (settings_tv_control()) tv_cec_turn_on();
 }
 
-static void wake_screen(void) {
+static void wake_screen(enum wake_for purpose) {
   const int entered = standby_entry_end(&standby_entry);
   screen_copy_measure_again();
   if (entered) display_output_rest(0);
   const int vendor = entered ? yhw_board_exitFakeStandby() : 0;
+  volume_return_to_usual();
   sound_output_hold(SOUND_HOLD_STANDBY, 0);
   standing_by = 0;
   ui_set_screensaver_held(0);
@@ -2345,11 +2383,27 @@ static void wake_screen(void) {
   ui_kids_set_standby(0);
   refresh_kids();
   apply_welcome();
+  printf("FREETVBOXD STANDBY RETURN KIND=%s REASON=%s\n", ui_standby_note_kind(),
+    purpose == WAKE_RETURNS ? return_after_standby() : "own-target");
   ui_welcome_page_guard_keys();
   lv_refr_now(NULL);
   apply_overlay();
   update_standby_sync();
   printf("FREETVBOXD STANDBY EXIT VENDOR_RC=%d ENTERED=%d\n", vendor, entered);
+}
+
+static const char *return_after_standby(void) {
+  if (kids_control()) return "kids-menu";
+  if (updates_installing()) return "update";
+  if (disk_notice_waits()) return "drive-notice";
+  if (lists_held()) release_lists_for_watching();
+  return ui_return_after_standby();
+}
+
+static int disk_notice_waits(void) {
+  struct ui_sensors sensors;
+  sensors_copy(&sensors);
+  return disk_notice_due(&sensors) != UI_DISK_CONCERN_NONE;
 }
 
 enum box_request_outcome display_run_request(enum box_request_kind kind, const void *input,
@@ -2366,7 +2420,7 @@ static void apply_box_requests(void) {
 }
 
 static int run_box_request(const struct box_request *request) {
-  if (request->kind == BOX_REQUEST_POWER) return apply_power(request->input);
+  if (request->kind == BOX_REQUEST_POWER) return apply_power(request->input, WAKE_RETURNS);
   if (request->kind == BOX_REQUEST_SETTINGS) return settings_screen_apply(request->input);
   if (request->kind == BOX_REQUEST_RESTART) return restart_now();
   if (request->kind == BOX_REQUEST_SLEEP_TIMER) {
@@ -2381,7 +2435,7 @@ static int run_box_request(const struct box_request *request) {
   return -1;
 }
 
-static int apply_power(const struct power_request *request) {
+static int apply_power(const struct power_request *request, enum wake_for purpose) {
   const struct power_plan plan = power_plan_for(standing_by, request, settings_tv_control());
   if (plan.step == POWER_STAY) return 0;
   standby_changed_ms = monotonic_ms();
@@ -2390,7 +2444,7 @@ static int apply_power(const struct power_request *request) {
     printf("FREETVBOXD STANDBY CAUSE=api TV=%d\n", plan.switch_tv);
     return 1;
   }
-  wake_screen();
+  wake_screen(purpose);
   if (plan.switch_tv) tv_cec_turn_on();
   printf("FREETVBOXD STANDBY EXIT CAUSE=api TV=%d\n", plan.switch_tv);
   return 1;
@@ -2519,7 +2573,7 @@ static enum box_control_answer apply_watch(const struct watch_request *request, 
     return BOX_CONTROL_KIDS_MENU;
   }
   const struct power_request wake = {POWER_WANTED_ON, request->tv_wanted};
-  *woke = standing_by && apply_power(&wake);
+  *woke = standing_by && apply_power(&wake, WAKE_HAS_TARGET);
   if (!*woke) switch_tv_for_watching(request->tv_wanted);
   forget_agent_standby();
   note_use();
@@ -2605,7 +2659,7 @@ static enum ui_agent_answer agent_play(struct agent_request *request) {
   const enum ui_agent_answer still_blocked = ui_agent_play_refusal(&wanted, &cleared);
   if (still_blocked != UI_AGENT_OK) return still_blocked;
   const struct power_request wake = {POWER_WANTED_ON, order->tv_wanted};
-  request->woke = standing_by && apply_power(&wake);
+  request->woke = standing_by && apply_power(&wake, WAKE_HAS_TARGET);
   if (!request->woke) switch_tv_for_watching(order->tv_wanted);
   if (kids_make_way(UI_KIDS_NOT_CHOSEN)) return UI_AGENT_KIDS_MENU;
   forget_agent_standby();
@@ -2635,7 +2689,7 @@ static int stand_by_for_agent(const struct agent_request *request) {
     return seconds;
   }
   const struct power_request standby = {POWER_WANTED_STANDBY, tv_wanted};
-  apply_power(&standby);
+  apply_power(&standby, WAKE_HAS_TARGET);
   return 0;
 }
 
@@ -2659,7 +2713,7 @@ static int count_down_for_agent(void) {
   if (step != AGENT_STANDBY_DUE) return step == AGENT_STANDBY_COUNTS;
   const struct power_request standby = {POWER_WANTED_STANDBY, agent_standby.tv_wanted};
   forget_agent_standby();
-  apply_power(&standby);
+  apply_power(&standby, WAKE_HAS_TARGET);
   return 1;
 }
 
@@ -3282,6 +3336,7 @@ static void show_library(unsigned *applied) {
   find_for_kids();
   ui_set_deleted_recordings(deleted_recordings, deleted_recording_count);
   ui_set_recordings(shown_recordings, shown_recording_count);
+  voice_actions_lists_changed();
   if (library_changed || recording_marks_changed()) show_channels();
   if (blocks_changed) display_parental_changed();
 }
@@ -3339,6 +3394,7 @@ static void apply_schedule(unsigned *applied) {
   const unsigned generation = schedule_generation();
   if (generation != *applied) {
     schedule_copy(&schedule_view);
+    voice_actions_lists_changed();
     ui_set_clashes(schedule_view.clashes, schedule_view.clash_count);
     ui_set_recording_priority((const char (*)[UI_TEXT])schedule_view.order,
       schedule_view.order_count);
@@ -3367,6 +3423,9 @@ static void look_after_each_end(void) {
 }
 
 static void apply_voice(void) {
+  static unsigned games_offered;
+  if (games_offered != games_files_generation()) voice_actions_lists_changed();
+  games_offered = games_files_generation();
   const struct ui_game_file *game_files;
   const int game_file_count = games_files(&game_files);
   const struct voice_sources sources = {
@@ -4069,6 +4128,7 @@ static void show_channels(void) {
     shown_channels[i].hidden = kids_channel_refusal(i) != UI_KIDS_ALLOWED;
   }
   ui_set_channels(shown_channels, count);
+  voice_actions_lists_changed();
 }
 
 static int channel_recording_now(const struct ui_channel *channel) {

@@ -102,7 +102,9 @@ static lv_obj_t *build_frame(void) {
 }
 
 static void add_title(const struct ui_game_over *over) {
-  title = ui_game_modal_title(frame, end_title_of(over), TITLE_SCALE_PERCENT);
+  title = over->title_words
+    ? ui_game_modal_words(frame, over->title_words, TITLE_SCALE_PERCENT)
+    : ui_game_modal_title(frame, end_title_of(over), TITLE_SCALE_PERCENT);
   lv_obj_set_style_margin_bottom(title, TITLE_GAP, 0);
 }
 
@@ -115,6 +117,10 @@ static enum ui_end_title end_title_of(const struct ui_game_over *over) {
 }
 
 static void add_score(const struct ui_game_over *over) {
+  if (over->result) {
+    ui_text(frame, ui_fonts.body, COLOUR_TEXT_1, over->result);
+    return;
+  }
   char text[SCORE_TEXT];
   over->format_score(over->score, text, sizeof text);
   ui_text(frame, ui_fonts.display, COLOUR_TEXT_1, text);

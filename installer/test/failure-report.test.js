@@ -13,6 +13,7 @@ import {showLoginReport} from '../src/login-report.js'
 import {readSignalReport} from '../src/signal-report.js'
 import {closeDriveCommand} from '../src/report-drive.js'
 import {bootFactsCommand} from '../src/boot-facts.js'
+import {LIBRARY_CHECK_FILE, libraryCheckCommand} from '../src/library-check.js'
 
 const LIBRARY = '/home/hybroad/lib/libzebra.so'
 const MD5 = '0123456789abcdef0123456789abcdef'
@@ -421,22 +422,48 @@ const cecOutput = ({command, lines}) => {
 
 const COMMANDS_THAT_WRITE = /(^|[;&|(] *)(mount|mkdir|rm|mv|cp|touch|dd|kill|killall|reboot|sync)\b|-env\b| > /
 
-for (const word of ['DRIVE_MOUNTED', 'DRIVE_BUSY', 'DRIVE_WAITING', 'DRIVE_UNKNOWN']) {
-  test(`doctor only reads, and unmounts nothing, after ${word}`, async () => {
-    const commands = []
-    const seen = {...crashedBox, run: async (command) => {
-      commands.push(command)
-      return command.includes(word) ? {code: 0, output: word} : crashedBox.run(command)
-    }}
-    const report = await doctor({host: '192.168.1.51', connect: async () => seen})
-    assert.equal(isShortReport(report), word !== 'DRIVE_MOUNTED')
-    assert.ok(commands.length > 30)
-    for (const command of commands.filter((text) => text !== bootFactsCommand() && !text.includes(word))) {
-      const plain = command.replace(/[0-9&]*>\s*(\/dev\/null|&[0-9])/g, '').replace(/kill -[09] \$pid/g, '')
-      assert.doesNotMatch(plain, COMMANDS_THAT_WRITE, command)
-      assert.doesNotMatch(plain, /umount/, command)
-    }
-  })
+const REQUIRED = {libraries: {'/home/hybroad/lib/libbsa.so': ['BSA_Open']}}
+const PROGRAM = Buffer.from('library check')
+const SYMBOLS = {'required-symbols.json': Buffer.from(JSON.stringify(REQUIRED))}
+const PAYLOADS = {
+  'no payload': null,
+  'the list of functions': {compat: SYMBOLS},
+  'the library check': {compat: {...SYMBOLS, 'library-check': PROGRAM}},
+}
+const REMOVE_CHECK = `rm -f ${LIBRARY_CHECK_FILE} ${LIBRARY_CHECK_FILE}.part`
+const readOfLibrary = (library) =>
+  `dd if='${library}' bs=512 skip=0 count=1 2>/dev/null | od -v -b`
+const LIBRARY_READS = Object.keys(REQUIRED.libraries).map(readOfLibrary)
+
+for (const [payloadName, payload] of Object.entries(PAYLOADS)) {
+  for (const word of ['DRIVE_MOUNTED', 'DRIVE_BUSY', 'DRIVE_WAITING', 'DRIVE_UNKNOWN']) {
+    test(`doctor only reads, and unmounts nothing, after ${word}, with ${payloadName}`, async () => {
+      const commands = []
+      const uploads = []
+      const seen = {...crashedBox, upload: async (file) => { uploads.push(file) },
+        run: async (command) => {
+          commands.push(command)
+          return command.includes(word) ? {code: 0, output: word} : crashedBox.run(command)
+        }}
+      const report = await doctor({host: '192.168.1.51', connect: async () => seen,
+        readPayload: async () => payload ?? Promise.reject(new Error('no payload'))})
+      assert.equal(isShortReport(report), word !== 'DRIVE_MOUNTED')
+      assert.ok(commands.length > 30)
+      const hasCheck = Boolean(payload?.compat['library-check'])
+      assert.deepEqual(uploads,
+        hasCheck ? [{data: PROGRAM, path: LIBRARY_CHECK_FILE, mode: '755'}] : [])
+      assert.deepEqual(commands.filter((text) => LIBRARY_READS.includes(text)),
+        payload ? LIBRARY_READS : [])
+      assert.equal(commands.filter((text) => text === libraryCheckCommand()).length, +hasCheck)
+      assert.equal(commands.filter((text) => text === REMOVE_CHECK).length, +hasCheck)
+      const expected = [bootFactsCommand(), REMOVE_CHECK, ...LIBRARY_READS]
+      for (const command of commands.filter((text) => !expected.includes(text) && !text.includes(word))) {
+        const plain = command.replace(/[0-9&]*>\s*(\/dev\/null|&[0-9])/g, '').replace(/kill -[09] \$pid/g, '')
+        assert.doesNotMatch(plain, COMMANDS_THAT_WRITE, command)
+        assert.doesNotMatch(plain, /umount/, command)
+      }
+    })
+  }
 }
 
 const boxWith = (answer) => {

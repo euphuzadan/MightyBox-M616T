@@ -25,9 +25,9 @@ If you've put PhoenixDVR on the box, read [Move from PhoenixDVR](/from-phoenix) 
 
 | Computer                             | Download                                                                                                                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.16-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-1.0.16-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-1.0.16-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.16/Freetvbox-Installer-1.0.16-Windows.exe)                     |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.17-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.17/Freetvbox-Installer-1.0.17-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.17-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.17/Freetvbox-Installer-1.0.17-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.17-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.17/Freetvbox-Installer-1.0.17-Windows.exe)                     |
 
 If you're not sure which Mac you have, choose Apple menu › **About This Mac**. It lists a **Chip** if it's Apple silicon, or a **Processor** if it's Intel.
 
@@ -54,6 +54,8 @@ The first time you open the installer, your computer warns you about it. That's 
 On macOS 14 or earlier, Control-click the installer, choose **Open**, then click **Open**.
 
 #### Windows
+
+If Microsoft Edge says that the file "isn't commonly downloaded", click the three dots next to it, then **Keep**. Click **Show more**, then **Keep anyway**.
 
 1. Open the `.exe`. At "Windows protected your PC", click **More info**.
 

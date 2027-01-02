@@ -5,7 +5,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "board_game.h"
-#include "ui_game_difficulty.h"
+#include "ui_game_players.h"
 #include "sprite_core.h"
 
 #define REFRESH_MS 20
@@ -21,6 +21,7 @@ struct board_clock {
 
 static const struct board_game *game;
 
+static void take_players(const struct game_board *board);
 static int board_fits(const struct game_board *board);
 static int handle_command(struct game_shared *shared, struct board_clock *clock);
 static void restart(struct game_shared *shared, struct board_clock *clock);
@@ -39,7 +40,7 @@ int board_play(const char *name, const char *art_directory, struct game_shared *
   volatile sig_atomic_t *stop) {
   struct game_board *board = &shared->board;
   game = board_game_named(name);
-  game_difficulty_set((int)board->difficulty);
+  take_players(board);
   const uint64_t load_started = now_us();
   const struct board_start start = {(int)board->width, (int)board->height, board->hints_seen,
     art_directory};
@@ -72,6 +73,11 @@ int board_play(const char *name, const char *art_directory, struct game_shared *
   return 0;
 }
 
+static void take_players(const struct game_board *board) {
+  const struct game_players players = game_players_unpack(board->difficulty);
+  game_players_set(&players);
+}
+
 static int board_fits(const struct game_board *board) {
   return board->width > 0 && board->height > 0 && board->width <= GAME_BOARD_WIDTH_LIMIT &&
     board->height <= GAME_BOARD_HEIGHT_LIMIT;
@@ -99,7 +105,7 @@ static int handle_command(struct game_shared *shared, struct board_clock *clock)
 }
 
 static void restart(struct game_shared *shared, struct board_clock *clock) {
-  game_difficulty_set((int)shared->board.difficulty);
+  take_players(&shared->board);
   game->restart(seed_now(), shared->board.best);
   redraw(shared, clock);
 }

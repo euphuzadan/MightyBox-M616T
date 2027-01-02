@@ -13,7 +13,6 @@ static const char *const title_words[UI_END_TITLE_COUNT] = {"GAME OVER", "YOU WI
 
 static lv_image_dsc_t title_images[UI_END_TITLE_COUNT];
 
-static lv_obj_t *title_text(lv_obj_t *parent, enum ui_end_title title, int scale_percent);
 static lv_obj_t *title_image(lv_obj_t *parent, const lv_image_dsc_t *image, int scale_percent);
 
 void ui_game_modal_dress(lv_obj_t *card) {
@@ -29,8 +28,15 @@ void ui_game_modal_dress(lv_obj_t *card) {
 lv_obj_t *ui_game_modal_title(lv_obj_t *parent, enum ui_end_title title, int scale_percent) {
   if (title >= UI_END_TITLE_COUNT) return NULL;
   const lv_image_dsc_t *image = &title_images[title];
-  if (!image->data) return title_text(parent, title, scale_percent);
+  if (!image->data) return ui_game_modal_words(parent, title_words[title], scale_percent);
   return title_image(parent, image, scale_percent);
+}
+
+lv_obj_t *ui_game_modal_words(lv_obj_t *parent, const char *words, int scale_percent) {
+  const lv_font_t *font = scale_percent >= FULL_TITLE_PERCENT ? ui_fonts.title : ui_fonts.section;
+  lv_obj_t *label = ui_text(parent, font, COLOUR_BRAND_YELLOW, words);
+  lv_obj_set_style_text_letter_space(label, TITLE_LETTER_SPACE, 0);
+  return label;
 }
 
 int ui_game_modal_title_is_art(const lv_obj_t *title) {
@@ -52,13 +58,6 @@ void ui_game_modal_forget_titles(void) {
     if (title_images[i].data) lv_image_cache_drop(&title_images[i]);
   }
   memset(title_images, 0, sizeof title_images);
-}
-
-static lv_obj_t *title_text(lv_obj_t *parent, enum ui_end_title title, int scale_percent) {
-  const lv_font_t *font = scale_percent >= FULL_TITLE_PERCENT ? ui_fonts.title : ui_fonts.section;
-  lv_obj_t *label = ui_text(parent, font, COLOUR_BRAND_YELLOW, title_words[title]);
-  lv_obj_set_style_text_letter_space(label, TITLE_LETTER_SPACE, 0);
-  return label;
 }
 
 static lv_obj_t *title_image(lv_obj_t *parent, const lv_image_dsc_t *image, int scale_percent) {

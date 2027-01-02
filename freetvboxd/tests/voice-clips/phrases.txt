@@ -1,0 +1,100 @@
+mute	action	Mute
+unmute	action	Mute
+mute the sound	action	Mute
+volume up	action	Volume up
+volume down	action	Volume down
+turn it up	action	Volume up
+turn it down	action	Volume down
+louder	action	Volume up
+quieter	action	Volume down
+pause	action	Pause
+play	action	Play
+resume	action	Play
+stop	action	Stop
+go back	action	Go back
+go to live	action	Go to live
+channel up	action	Channel up
+channel down	action	Channel down
+next channel	action	Channel up
+record this	action	Record
+subtitles on	action	Subtitles on
+subtitles off	action	Subtitles off
+settings	place	Settings|
+guide	place	Guide|
+recordings	place	Recordings|
+open recordings	place	Recordings|
+favourites	place	Favourite channels|Settings › Channels
+show favourites	action	Favourites only
+show all channels	action	All channels
+live TV	place	Live TV|
+radio	place	Radio|
+games	place	Games|
+play snake	place	Snake|Games
+help	place	Help|
+status	place	Status|Settings › System
+reminders	place	Scheduled|Recordings
+disk space	place	Disk space|Settings › System › Status
+wi-fi	place	Wi-Fi|Settings › Network
+bluetooth	place	Fetch Bluetooth remote|Settings › Power and remote
+sleep in thirty minutes	action	Sleep timer
+what's on	action	What's on
+what's on tonight	place	Tonight|Guide
+ABC	channel	2
+SBS	channel	3
+NITV	channel	34
+channel seven	channel	7
+channel nine	channel	9
+channel ten	channel	10
+seven	channel	7
+nine	channel	9
+ABC kids	channel	22
+ABC news	channel	24
+SBS food	channel	33
+SBS world movies	channel	32
+seven mate	channel	74
+seven two	channel	72
+seven flix	channel	76
+nine gem	channel	92
+nine go	channel	93
+nine life	channel	94
+nine rush	channel	96
+ten comedy	channel	11
+ten drama	channel	12
+Nickelodeon	channel	13
+triple J	channel	28
+channel twenty two	channel	22
+watch SBS	channel	3
+Gogglebox	title	gogglebox
+The Block	title	block
+Bluey	title	bluey
+find Bluey	title	bluey
+Peppa Pig	title	peppa pig
+MasterChef	title	masterchef
+record MasterChef	title	masterchef
+Four Corners	title	4 corners
+Hard Quiz	title	hard quiz
+Tipping Point	title	tipping point
+Married at First Sight	title	married at first sight
+record Married at First Sight	title	married at first sight
+Home and Away	title	home and away
+record Gruen	title	gruen
+The Chase	title	chase
+Seinfeld	title	seinfeld
+Frasier	title	frasier
+Antiques Roadshow	title	antiques roadshow
+Death in Paradise	title	death in paradise
+Australian Story	title	australian story
+Midsomer Murders	title	midsomer murders
+Bondi Rescue	title	bondi rescue
+Border Security	title	border security
+Escape to the Country	title	escape to the country
+Insiders	title	insiders
+Landline	title	landline
+Bargain Hunt	title	bargain hunt
+Deal or No Deal	title	deal or no deal
+Gardening Australia	title	gardening australia
+Better Homes and Gardens	title	better homes and gardens
+Spicks and Specks	title	spicks and specks
+Media Watch	title	media watch
+find Seven News	title	7 news
+remind me about Hard Quiz	title	hard quiz

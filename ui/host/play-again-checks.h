@@ -106,6 +106,7 @@ static void check_play_again_after(const struct play_again_game *game, int wait_
   expect(wait_ms ? first_press : intro_ms <= PLAY_AGAIN_SOON_MS, check);
   run_for(COVER_OK_GUARD_MS);
   press(UI_KEY_OK, 1);
+  pass_players_card();
   snprintf(check, sizeof check, "play again: OK on the intro of %s after %d ms starts a new game",
     game->name, wait_ms);
   const int plays = new_game_plays(game);

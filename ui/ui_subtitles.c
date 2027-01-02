@@ -241,6 +241,10 @@ void ui_subtitles_place(int bottom, int allowed) {
   refresh_caption();
 }
 
+void ui_subtitles_refresh(void) {
+  refresh_caption();
+}
+
 int ui_subtitles_area(lv_area_t *area) {
   return ui_object_area(caption.box, area);
 }
@@ -470,7 +474,8 @@ static lv_obj_t *build_sheet_row(const char *title) {
 
 static void refresh_caption(void) {
   const int visible = caption_allowed && subtitles_on && choices.subtitles_available &&
-    ui_watching() && caption_text[0] && !sheet_open && !ui_help_showing();
+    ui_watching() && caption_text[0] && !sheet_open && !ui_help_showing() &&
+    !ui_voice_list_showing();
   if (!visible) {
     lv_obj_add_flag(caption.box, LV_OBJ_FLAG_HIDDEN);
     return;

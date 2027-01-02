@@ -385,7 +385,9 @@ static const struct help_line mcp_keys_lines[] = {
 
 static const struct help_line game_pad_lines[] = {
   {{KEY("OK")}, "Pair a game pad, or the one you choose"},
-  {{COLOUR_KEY(COLOUR_RECORD)}, "Forget the saved game pad"},
+  {{COLOUR_KEY(COLOUR_KEY_GREEN)}, "Pair a second game pad"},
+  {{COLOUR_KEY(COLOUR_KEY_YELLOW)}, "Swap Player 1 and Player 2"},
+  {{COLOUR_KEY(COLOUR_RECORD)}, "Forget the chosen game pad"},
   {{KEY("Home")}, "On the game pad: connect it again"},
   {{KEY("Back")}, "Stop pairing, or go back one page"},
   EXIT_LINE,

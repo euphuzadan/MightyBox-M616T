@@ -61,6 +61,20 @@ void recording_light_update(int recording, int standing_by) {
   pthread_mutex_unlock(&light_lock);
 }
 
+void network_light_update(const struct ui_network *network, int standing_by) {
+  const int connected = network->kind != UI_NETWORK_NONE && network->address[0];
+  const int wanted = connected && !standing_by;
+  uint32_t gpio = 0;
+  pthread_mutex_lock(&light_lock);
+  const int readable = yhw_board_readRegister(GPIO_DATA_REGISTER, &gpio) == 0;
+  const int right = bit(gpio, NET_ON_BIT) == wanted && !bit(gpio, NET_OFF_BIT);
+  if (readable && !right) {
+    const int rc = yhw_M616T_NET_ON_LED(wanted);
+    printf("FREETVBOXD NETWORK_LIGHT ON=%d RC=%d\n", wanted, rc);
+  }
+  pthread_mutex_unlock(&light_lock);
+}
+
 void recording_light_led_experiment(const char *path, char *out, size_t size) {
   char name[NAME_BYTES] = "";
   int state = -1;

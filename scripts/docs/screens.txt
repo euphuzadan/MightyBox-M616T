@@ -50,7 +50,6 @@ streams-12b-now-title radio-streams
 radio-screen-01-tuned-banner radio-playing
 pv2-01-bottom-right-big-focused pip-window
 pf-02-window-focused pip-hints
-pf-01-big-focused pip-focus
 options-a-tip-before-intro game-tip
 options-e-difficulty-hard game-options
 options-b-intro game-intro-level

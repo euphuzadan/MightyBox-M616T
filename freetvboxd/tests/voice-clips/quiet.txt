@@ -1,0 +1,500 @@
+1	karenE	Nude.
+1	karenF	Nude.
+1	p326	Nate.
+1	p335	Wait.
+1	p374	The.
+2	karenE	Dungeons
+2	karenF	Unyude.
+2	p326	I mean.
+2	p335	I'm new.
+2	p374	I'm new.
+3	karenE	Newed the sound.
+3	karenF	Move the sound.
+3	p326	Meet the sand.
+3	p335	Lead the sound.
+3	p374	Read the sound.
+4	karenE	Dulumab.
+4	karenF	我们来���。 我们来���。 我们来���。
+4	p326	What do you mean?
+4	p335	Volume at.
+4	p374	Only and not.
+5	karenE	Volume down.
+5	karenF	William Dame.
+5	p326	While in down.
+5	p335	Balling down.
+5	p374	Holly and Dan.
+6	karenE	Turn it up.
+6	karenF	Turn it up.
+6	p326	Stand it up.
+6	p335	Tenet up.
+6	p374	Turn it up.
+7	karenE	Turn it down.
+7	karenF	Turn it down.
+7	p326	Turn it down.
+7	p335	Turn it down.
+7	p374	Turn it down.
+8	karenE	Lauda.
+8	karenF	Lauda.
+8	p326	Ladder.
+8	p335	Brother.
+8	p374	Lauder.
+9	karenE	Quiet, ah.
+9	karenF	Quieter.
+9	p326	Twice it.
+9	p335	Quieter.
+9	p374	Quieter.
+10	karenE	Pause.
+10	karenF	Of course,
+10	p326	Twos.
+10	p335	Pause.
+10	p374	Force.
+11	karenE	Play
+11	karenF	Play
+11	p326	Poor.
+11	p335	The way.
+11	p374	Filet.
+12	karenE	Ms. Yoon.
+12	karenF	What's you?
+12	p326	We're seeing.
+12	p335	We zoom.
+12	p374	Wiz Yun.
+13	karenE	Stop.
+13	karenF	Stop.
+13	p326	Sir.
+13	p335	Start.
+13	p374	T't'ar.
+14	karenE	The bed.
+14	karenF	Go back.
+14	p326	No, but.
+14	p335	Go back.
+14	p374	Hold that.
+15	karenE	Go to me.
+15	karenF	Don't leave.
+15	p326	Go to life.
+15	p335	They're too late.
+15	p374	Erton Lev.
+16	karenE	Channel up.
+16	karenF	Channel up
+16	p326	Senate.
+16	p335	Channel.
+16	p374	Channel.
+17	karenE	Channel down.
+17	karenF	Channel down.
+17	p326	Child,
+17	p335	Channel down.
+17	p374	Channel Dam.
+18	karenE	Next channel
+18	karenF	Next channel
+18	p326	Next channel
+18	p335	Next channel.
+18	p374	Next channel.
+19	karenE	Record this.
+19	karenF	Look at this.
+19	p326	Lack of this.
+19	p335	Record this.
+19	p374	I cut this.
+20	karenE	Subtitles on
+20	karenF	Subtitles on
+20	p326	Surpai to his own.
+20	p335	Subtitles on
+20	p374	Soft-eye goes on.
+21	karenE	Some titles of.
+21	karenF	Subtitles of.
+21	p326	Said that Usoff.
+21	p335	Subtitles are.
+21	p374	Subtitles of.
+22	karenE	Surgeings.
+22	karenF	Settings.
+22	p326	Set him.
+22	p335	Sethim.
+22	p374	Settings.
+23	karenE	Died.
+23	karenF	God.
+23	p326	But
+23	p335	Five.
+23	p374	Hi.
+24	karenE	Recordings.
+24	karenF	Recordings.
+24	p326	Recordings.
+24	p335	The Corinth.
+24	p374	The Coddings.
+25	karenE	Open recordings.
+25	karenF	Open recordings.
+25	p326	Open recordings.
+25	p335	Open recordings.
+25	p374	Open the coordinates.
+26	karenE	Faberards.
+26	karenF	Fagrets.
+26	p326	Tavrid.
+26	p335	Favorite.
+26	p374	Everett.
+27	karenE	Show favorites.
+27	karenF	Show fibers.
+27	p326	Two favourites.
+27	p335	She'll favour it.
+27	p374	Show favourite.
+28	karenE	Show all channels.
+28	karenF	Show all channels.
+28	p326	Joe Channers.
+28	p335	Show all channels.
+28	p374	Show all channels.
+29	karenE	Live db.
+29	karenF	Lottie B.
+29	p326	Life T. V..
+29	p335	By T. B..
+29	p374	Life, Tv.
+30	karenE	Radio.
+30	karenF	Radio.
+30	p326	What do I do?
+30	p335	Radio.
+30	p374	Radio
+31	karenE	Guys.
+31	karenF	Games.
+31	p326	Time is.
+31	p335	Then.
+31	p374	Tangs.
+32	karenE	Place leg.
+32	karenF	Place made.
+32	p326	Place, nay.
+32	p335	Place me.
+32	p374	Playsmith.
+33	karenE	Help.
+33	karenF	Help.
+33	p326	Oh.
+33	p335	Hell.
+33	p374	Hell.
+34	karenE	Status.
+34	karenF	Status.
+34	p326	Stighted.
+34	p335	Sadders.
+34	p374	Status.
+35	karenE	Reminders.
+35	karenF	Remind us.
+35	p326	Ramanes.
+35	p335	Remind us.
+35	p374	The mind is.
+36	karenE	Discspace.
+36	karenF	Discspace.
+36	p326	This space.
+36	p335	Disks space.
+36	p374	This space.
+37	karenE	Wi-fi
+37	karenF	Live bye
+37	p326	Wi-fi.
+37	p335	Like I.
+37	p374	Wi-fi.
+38	karenE	Blue jigs.
+38	karenF	Bluetooth.
+38	p326	Bloties.
+38	p335	Blue tastes.
+38	p374	Floateth.
+39	karenE	Sleep in thirty minutes.
+39	karenF	Sleep in 30 minutes.
+39	p326	Sleep in 50 minutes.
+39	p335	Sleep in thirty minutes.
+39	p374	Sleep in thirty minutes.
+40	karenE	What's on?
+40	karenF	What's on?
+40	p326	What's on?
+40	p335	What's on?
+40	p374	What's on?
+41	karenE	What's on to night?
+41	karenF	What's on to night?
+41	p326	What's unto thy?
+41	p335	What's em to-night
+41	p374	What's on to night?
+42	karenE	A, b, c.
+42	karenF	Baby, see.
+42	p326	Abc.
+42	p335	Abc.
+42	p374	Abc.
+43	karenE	Sbs.
+43	karenF	SBS.
+43	p326	As B. S..
+43	p335	Let's be yes.
+43	p374	As B. S..
+44	karenE	Ned.
+44	karenF	Ned.
+44	p326	Nity,
+44	p335	Letty thee.
+44	p374	Nativity.
+45	karenE	Channel seven.
+45	karenF	Channel seven
+45	p326	Channel seven.
+45	p335	Channel seven.
+45	p374	Channel seven.
+46	karenE	Channel nine.
+46	karenF	Channel nine.
+46	p326	Sheneline.
+46	p335	Shen on mine.
+46	p374	Channel nine.
+47	karenE	Channel ten.
+47	karenF	Channel 10.
+47	p326	Child ten.
+47	p335	Channel ten.
+47	p374	Channel ten.
+48	karenE	Seven.
+48	karenF	Said then.
+48	p326	Seven.
+48	p335	Seven.
+48	p374	Seven.
+49	karenE	Nine.
+49	karenF	Nine.
+49	p326	Why?
+49	p335	Five.
+49	p374	Bye.
+50	karenE	ABC kids.
+50	karenF	Kbc kids.
+50	p326	Abby's Seekers.
+50	p335	A B C. Kent.
+50	p374	ABC Kids.
+51	karenE	ABC News.
+51	karenF	Kbc news.
+51	p326	ABC News.
+51	p335	A B C. Nears.
+51	p374	ABC News.
+52	karenE	Sbs food.
+52	karenF	SBS food.
+52	p326	This may asleep.
+52	p335	As B. S. V.
+52	p374	As beers who?
+53	karenE	Sbs will movies.
+53	karenF	SBS will movies.
+53	p326	Let's be a swelled movie.
+53	p335	SBS World Movies.
+53	p374	Sps World Movies.
+54	karenE	Seven-page
+54	karenF	Seven-page
+54	p326	Seven night.
+54	p335	Seven may.
+54	p374	Seven-nate.
+55	karenE	Seven, two.
+55	karenF	Seven, two.
+55	p326	Seven, two.
+55	p335	Seven, two.
+55	p374	Seven, two.
+56	karenE	Seven flakes.
+56	karenF	Seven flicks.
+56	p326	Seven-fix.
+56	p335	Seven-fix.
+56	p374	Seven flicks.
+57	karenE	Ninjim.
+57	karenF	Not Jim.
+57	p326	9jm.
+57	p335	Line, Tim.
+57	p374	Nine, jam.
+58	karenE	Ninh Durr.
+58	karenF	No doubt.
+58	p326	Bango.
+58	p335	My go.
+58	p374	Nanko.
+59	karenE	Nine lives.
+59	karenF	9-5.
+59	p326	No, I'm I.
+59	p335	Then lie.
+59	p374	Nine lie.
+60	karenE	Nine rush.
+60	karenF	Non-rash
+60	p326	Non-russ
+60	p335	Nan rest.
+60	p374	Nine rush.
+61	karenE	Ten comedy.
+61	karenF	Ten comedy.
+61	p326	Time commuter.
+61	p335	Then come, Oddi.
+61	p374	Ten comedy.
+62	karenE	Ten drama.
+62	karenF	Tindrana.
+62	p326	Tenjama.
+62	p335	Sam, John.
+62	p374	Ten drum.
+63	karenE	Michelotian.
+63	karenF	Michelotian
+63	p326	Nicaradeem.
+63	p335	They colloid in.
+63	p374	Negrodean.
+64	karenE	Triple J.
+64	karenF	Trickle J.
+64	p326	Triple J.
+64	p335	Triple J.
+64	p374	Triple J.
+65	karenE	Channel twenty two.
+65	karenF	Channel twenty two.
+65	p326	Dad would want it to.
+65	p335	Channel twenty two.
+65	p374	Channel twenty two.
+66	karenE	Watch his beers.
+66	karenF	Not just beers.
+66	p326	Watches B. S..
+66	p335	What should his beers?
+66	p374	Watch as be yes.
+67	karenE	Toggle box.
+67	karenF	Toggle box.
+67	p326	Donald Bogg.
+67	p335	Dougel Box.
+67	p374	Dougel Box.
+68	karenE	The blood.
+68	karenF	The blow.
+68	p326	A blow.
+68	p335	The plot.
+68	p374	A drop.
+69	karenE	Moonweed.
+69	karenF	Lily.
+69	p326	Bluey
+69	p335	Blue light.
+69	p374	Then why?
+70	karenE	Five bluey.
+70	karenF	Hi, Bluey.
+70	p326	Find blue wire.
+70	p335	Find blue away.
+70	p374	Find blue, I.
+71	karenE	Epipeg.
+71	karenF	Epic.
+71	p326	Have a pay.
+71	p335	Hepat paid.
+71	p374	Pepper-pegged.
+72	karenE	Master Chef.
+72	karenF	Master Shave.
+72	p326	Master Chef.
+72	p335	Master, chef.
+72	p374	Master Sha.
+73	karenE	Record Master Shiv.
+73	karenF	The cold master shift.
+73	p326	Wake up, Master Chef.
+73	p335	Brett Codmaster, chef.
+73	p374	Where Cove Master Chef?
+74	karenE	Four corners.
+74	karenF	Flick on his.
+74	p326	Four corners.
+74	p335	Or corners.
+74	p374	Four corners.
+75	karenE	Hagwiz.
+75	karenF	Hagwis.
+75	p326	Hard quiz.
+75	p335	Hard quiz.
+75	p374	Hard quiz.
+76	karenE	Tipping point.
+76	karenF	Titting point.
+76	p326	Tipping point.
+76	p335	Tip in boy.
+76	p374	Tipping point.
+77	karenE	Married at first sight.
+77	karenF	Merry the first side.
+77	p326	Meredith first sigh.
+77	p335	Married at first sight.
+77	p374	Marred at first sight.
+78	karenE	Record married at first sight.
+78	karenF	Record married at first sight.
+78	p326	Record married at first sight.
+78	p335	Record married a first sight.
+78	p374	Where could married at first sight?
+79	karenE	I'm in a way.
+79	karenF	Home in a way.
+79	p326	Oh, my little boy.
+79	p335	Pull me the way.
+79	p374	Home and away.
+80	karenE	Record grin.
+80	karenF	The code Berlin.
+80	p326	Recordry.
+80	p335	My god grown.
+80	p374	Macordburn.
+81	karenE	The chase.
+81	karenF	The chase.
+81	p326	The chase.
+81	p335	The chest.
+81	p374	The taste.
+82	karenE	Sign filled.
+82	karenF	Sign failed.
+82	p326	Savehold.
+82	p335	Sancho.
+82	p374	Setting fall.
+83	karenE	Fraser.
+83	karenF	Frazier.
+83	p326	Right here.
+83	p335	Bracey.
+83	p374	Fracia.
+84	karenE	And takes roadshow.
+84	karenF	And take smoachow.
+84	p326	A tape's Roger.
+84	p335	A text rager.
+84	p374	It takes roadshow.
+85	karenE	Death in paradise.
+85	karenF	Death in paradise.
+85	p326	Death and powered us.
+85	p335	Death and Pranus.
+85	p374	Death in purbace.
+86	karenE	Australian story.
+86	karenF	Australian story.
+86	p326	Australian story.
+86	p335	Australian sore.
+86	p374	Australian story.
+87	karenE	Mids on the murders.
+87	karenF	Mids on the murders.
+87	p326	Let's summarize this.
+87	p335	Bitsmo matters.
+87	p374	Mitsum on the latest.
+88	karenE	Don't direct skew.
+88	karenF	Don't direct your view.
+88	p326	Only rescue.
+88	p335	On the rescue.
+88	p374	Pondy rescue
+89	karenE	Bold is security.
+89	karenF	What is security?
+89	p326	What a security.
+89	p335	Board of Security.
+89	p374	Butter security.
+90	karenE	Escape to the country.
+90	karenF	Let's go to the country.
+90	p326	Escape to the country.
+90	p335	Escape to the country.
+90	p374	Escape to the country.
+91	karenE	Inside us.
+91	karenF	Insiders.
+91	p326	Inside is.
+91	p335	Insiders.
+91	p374	Inside is.
+92	karenE	Landline
+92	karenF	My line
+92	p326	One bye.
+92	p335	I'm gone.
+92	p374	Long die.
+93	karenE	Bargain hunt.
+93	karenF	Baguette hunt.
+93	p326	Bargainant.
+93	p335	Bargain hunt.
+93	p374	Bargain hunt.
+94	karenE	Dillon or deal?
+94	karenF	Dillon or Dillon?
+94	p326	You or no deal?
+94	p335	They are no dear.
+94	p374	Deal on no deal.
+95	karenE	Gardening Australia.
+95	karenF	God in Australia.
+95	p326	Dardening Australia.
+95	p335	God in English, really.
+95	p374	Gardening Australia.
+96	karenE	Where do homes and gutters?
+96	karenF	Beta homes and daughters.
+96	p326	That homes and gardens.
+96	p335	That are homes and gardens.
+96	p374	Letter homes and gardens.
+97	karenE	Speaks and specs.
+97	karenF	Speaks and specs.
+97	p326	Specs unspeak.
+97	p335	Specs inspect.
+97	p374	Specs on specs.
+98	karenE	Media watch.
+98	karenF	Media watch.
+98	p326	May they watch.
+98	p335	Leadie, watch.
+98	p374	Media watch.
+99	karenE	Find seven news.
+99	karenF	Conx that amuse.
+99	p326	Find seven news.
+99	p335	Find seven news.
+99	p374	Find certain news.
+100	karenE	Remind me about hard quiz.
+100	karenF	Remind me about how queues.
+100	p326	Remind me of our hard quiz.
+100	p335	Vermont may be a hot quiz.
+100	p374	Remind me about hard quiz.

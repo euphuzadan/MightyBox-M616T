@@ -7,6 +7,7 @@ version=$(sed -n 's/^#define FREETVBOXD_VERSION "\(.*\)"/\1/p' "$repo/freetvboxd
 [ -n "$version" ] || { echo "No FREETVBOXD_VERSION in freetvboxd/freetvboxd.c" >&2; exit 1; }
 release=$repo/build/release/v$version
 if [ "${FREETVBOX_PAYLOAD_FROM_BUILD:-}" = 1 ]; then
+  unset FREETVBOXD_TEST_FLAGS
   "$repo/freetvbox-games/build.sh" > /dev/null
   "$repo/freetvbox-media/build.sh" > /dev/null
   "$repo/recorder/build.sh" > /dev/null

@@ -42,6 +42,7 @@ struct bt_bond {
 };
 
 void bt_bond_add_key(struct bt_bond *bond, uint8_t type, const uint8_t value[BT_KEY_VALUE_BYTES]);
+void bt_bond_take_keys(struct bt_bond *bond, const struct bt_bond *fresh);
 int bt_bond_usable(const struct bt_bond *bond);
 #define BT_VOICE_REPORT_ID 0x1e
 #define BT_VOICE_REPORT_BITS 160

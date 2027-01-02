@@ -12,9 +12,10 @@ const PLACES = 'case "$1" in places) echo alpine end ;; esac'
 const SKIPPED = '﹣ a test that needs a file (0.46ms) # SKIP'
 const EMPTY_SCRIPTS = ['ui/embed-fonts.sh', 'ui/embed-game-art.sh', 'ui/host/build-lvgl.sh',
   'ui/host/build-host.sh', 'tools/health/host-sanitize.sh', 'tools/health/host-soak.sh',
-  'tools/health/host-plain-look.sh', 'tools/health/host-game-boards.sh', 'tools/health/web-tests.sh',
+  'tools/health/host-plain-look.sh', 'tools/health/host-game-boards.sh', 'tools/health/host-voice.sh',
+  'tools/health/web-tests.sh',
   'tools/health/stop-containers.sh', 'tools/health/free-processors.sh', 'tools/test-powershell.sh', 'tools/build-box.sh',
-  'installer-app/test/e2e/container/run.sh', 'freetvbox-games/build-host.sh', 'freetvbox-games/tests/restored-colours.sh', 'freetvboxd/tests/run.sh',
+  'installer-app/test/e2e/container/run.sh', 'freetvbox-games/build-host.sh', 'freetvbox-games/tests/restored-colours.sh', 'freetvbox-games/tests/two-player.sh', 'freetvboxd/tests/run.sh',
   'bin/npm', 'bin/node', 'bin/docker']
 
 const makeRepo = (t, scripts = {}) => {
@@ -158,7 +159,8 @@ const chainsAtOnce = (t, freeProcessors) => {
 test('at most three other checks run at once', (t) => {
   const busy = 'mkdir -p build/now; : > build/now/$$; ls build/now | wc -l >> build/counts; sleep 2; rm build/now/$$'
   const {read, run} = makeRepo(t, Object.fromEntries(['tools/health/host-soak.sh',
-    'tools/health/host-plain-look.sh', 'tools/health/host-game-boards.sh', 'tools/health/web-tests.sh',
+    'tools/health/host-plain-look.sh', 'tools/health/host-game-boards.sh', 'tools/health/host-voice.sh',
+    'tools/health/web-tests.sh',
     'tools/test-powershell.sh', 'tools/build-box.sh', 'ui/host/build-host.sh'].map((name) => [name, busy])))
   const {status, text} = run('preflight.sh')
   assert.equal(status, 0, text)

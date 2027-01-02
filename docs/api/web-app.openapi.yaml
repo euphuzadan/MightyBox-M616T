@@ -1951,7 +1951,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: '`The TV did not take the volume key` (for `volup`, `voldown` and `mute`, when HDMI-CEC is off). A key that the TV refuses gives `200`; see `GET /api/v1/keys/answer`.'
+          description: '`The TV did not take the volume key` (for `volup`, `voldown` and `mute`, when the key did not reach the TV and the box did not take over). A key that the TV refuses gives `200`; see `GET /api/v1/keys/answer`.'
           content:
             application/json:
               schema:
@@ -1962,7 +1962,7 @@ paths:
       operationId: volumeKeyAnswer
       summary: Read what the TV did with the newest volume key
       description: |
-        Returns at once. Ask about one second after `volup`, `voldown` or `mute`, because the TV can take that long to refuse a key. The answer is `refused` for two seconds after the TV refused any volume key, also while newer keys wait, so you can ask during a run of presses. `sent` means that the TV did not refuse the key.
+        Returns at once. Ask about one second after `volup`, `voldown` or `mute`, because the TV can take that long to refuse a key. `sent` means that the TV did not refuse it, and `box` that the box changed its own sound in place of the TV. The answer is `refused` for two seconds after a key ended as refused (nothing changed, for example in standby), also while newer keys wait, so you can ask during a run of presses.
       responses:
         '200':
           description: The answer of the TV.
@@ -1972,7 +1972,7 @@ paths:
                 type: object
                 required: [answer]
                 properties:
-                  answer: {type: string, enum: [sent, waiting, refused, unavailable]}
+                  answer: {type: string, enum: [sent, waiting, box, refused, unavailable]}
               example: {answer: sent}
         '401':
           $ref: '#/components/responses/Unauthorised'
@@ -2439,6 +2439,8 @@ paths:
         `state` `on` wakes the box; `standby` puts it in standby, the same as the Power key. A box already in that state stays as it is and returns `changed` `false`, so the call is safe to repeat. The Power key route (`POST /api/v1/keys/power`) toggles instead.
 
         `tv` (default `true`) also switches the TV: on and to the box when the box wakes, off when it goes to standby. The box switches the TV only when TV control is on in Settings, Power and remote. `tv` `false` sends no TV command, so the box wakes or rests without changing what the TV shows.
+
+        When a channel was on the screen at standby, `on` plays it again. When a recording was playing, `on` opens the Recordings list on it and does not play it.
 
         The call relays to freetvboxd `GET /power/wake?tv=0|1` or `GET /power/standby?tv=0|1`.
       requestBody:
@@ -4470,7 +4472,6 @@ components:
         menu_sounds: {type: boolean}
         network_symbol_always: {type: boolean, description: 'On: the network symbol near the clock on the TV shows all the time. Off: it shows for a moment when the connection changes, and for as long as there is no connection. On at first.'}
         four_three: {type: string, enum: [bars, fill, stretch], description: "How a 4:3 programme fills the screen: black bars at the sides, the top and bottom cut off, or stretched."}
-        pip_focus_border: {type: boolean, description: 'On: a teal border shows which picture has the sound in picture in picture. Off: no teal border shows. The black border of the small picture always shows. On at first.'}
         hide_scroll_bars: {type: boolean}
         radio_move: {type: string, enum: [every_minute, every_5_minutes, every_15_minutes]}
         radio_dim: {type: string, enum: [2_minutes, 5_minutes, 10_minutes, never]}

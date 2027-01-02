@@ -1,8 +1,13 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "bt_pad_report.h"
 #include "game_screen.h"
 #include "game_shared.h"
+
+#define SHARED_BYTES 18100880
+#define FRAME_SERIAL_AT 28
+#define BOARD_AT 1507408
 
 static int failures;
 
@@ -66,16 +71,25 @@ static void test_pad_buttons(void) {
   expect(game_pad_buttons(GAME_SYSTEM_NONE, pad(BT_PAD_EAST)) == 0, "no layout without a system");
 }
 
-static void test_pad_buttons_since_menu(void) {
-  uint32_t from_menu = 0;
-  const uint32_t a = pad(BT_PAD_EAST);
-  const uint32_t up = pad(BT_PAD_UP);
-  expect(game_pad_buttons_since_menu(a, 0, &from_menu) == 0, "nothing reaches a paused game");
-  expect(game_pad_buttons_since_menu(a | up, 1, &from_menu) == up,
-    "A held from the pause sheet stays out of the game");
-  expect(game_pad_buttons_since_menu(up, 1, &from_menu) == up, "releasing A clears the hold");
-  expect(game_pad_buttons_since_menu(a | up, 1, &from_menu) == (a | up),
-    "a new A reaches the game");
+static void test_second_player(void) {
+  static const enum game_system for_two[] = {GAME_SYSTEM_NES, GAME_SYSTEM_SNES,
+    GAME_SYSTEM_MEGA_DRIVE, GAME_SYSTEM_MASTER_SYSTEM, GAME_SYSTEM_PLAYSTATION,
+    GAME_SYSTEM_ATARI_2600};
+  static const enum game_system for_one[] = {GAME_SYSTEM_GB, GAME_SYSTEM_GBC, GAME_SYSTEM_GBA,
+    GAME_SYSTEM_GAME_GEAR, GAME_SYSTEM_NONE};
+  for (size_t i = 0; i < sizeof for_two / sizeof for_two[0]; i++) {
+    expect(game_system_second_player(for_two[i]), "a console with a second pad");
+  }
+  for (size_t i = 0; i < sizeof for_one / sizeof for_one[0]; i++) {
+    expect(!game_system_second_player(for_one[i]), "a console with one pad");
+  }
+}
+
+static void test_shared_memory_layout(void) {
+  expect(GAME_SHARED_MAGIC == 0x46544253U && sizeof(struct game_shared) == SHARED_BYTES &&
+    offsetof(struct game_shared, frame_serial) == FRAME_SERIAL_AT &&
+    offsetof(struct game_shared, board) == BOARD_AT,
+    "a new layout of the shared memory needs a new magic number");
 }
 
 static void test_pad_newly_pressed(void) {
@@ -251,7 +265,8 @@ static void test_backdrop(void) {
 int main(void) {
   test_buttons();
   test_pad_buttons();
-  test_pad_buttons_since_menu();
+  test_second_player();
+  test_shared_memory_layout();
   test_pad_newly_pressed();
   test_controllers();
   test_blend();

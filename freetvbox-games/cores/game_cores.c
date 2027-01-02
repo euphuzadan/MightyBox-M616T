@@ -161,7 +161,7 @@ static uint32_t *frame_pixels;
 static struct game_frame_shape shape;
 static float aspect_ratio;
 static uint32_t millihertz;
-static uint32_t held_buttons;
+static uint32_t held_buttons[GAME_PLAYERS];
 static char option_text[OPTION_TEXT_LIMIT];
 static GB_gameboy_t *gameboy;
 static uint8_t *battery_copy;
@@ -187,7 +187,7 @@ static int16_t retro_input(unsigned port, unsigned device, unsigned index, unsig
 static void retro_unload(void);
 static void retro_run_frame(void);
 static void retro_reset_game(void);
-static void retro_set_buttons(uint32_t buttons);
+static void retro_set_buttons(uint32_t first_player, uint32_t second_player);
 static size_t retro_state_size(void);
 static int retro_save_state(uint8_t *out, size_t size);
 static int retro_load_state(const uint8_t *data, size_t size);
@@ -211,7 +211,7 @@ static void gb_sample(GB_gameboy_t *gb, GB_sample_t *sample);
 static void gb_unload(void);
 static void gb_run_frame(void);
 static void gb_reset(void);
-static void gb_set_buttons(uint32_t buttons);
+static void gb_set_buttons(uint32_t first_player, uint32_t second_player);
 static size_t gb_state_size(void);
 static int gb_save_state(uint8_t *out, size_t size);
 static int gb_load_state(const uint8_t *data, size_t size);
@@ -463,9 +463,9 @@ static void retro_poll(void) {
 }
 
 static int16_t retro_input(unsigned port, unsigned device, unsigned index, unsigned id) {
-  if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+  if (port >= GAME_PLAYERS || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
   for (size_t i = 0; i < BUTTON_MAP_COUNT; i++) {
-    if (button_maps[i].retro_id == id) return (held_buttons & button_maps[i].button) != 0;
+    if (button_maps[i].retro_id == id) return (held_buttons[port] & button_maps[i].button) != 0;
   }
   return 0;
 }
@@ -483,8 +483,9 @@ static void retro_reset_game(void) {
   active->api.reset();
 }
 
-static void retro_set_buttons(uint32_t buttons) {
-  held_buttons = buttons;
+static void retro_set_buttons(uint32_t first_player, uint32_t second_player) {
+  held_buttons[0] = first_player;
+  held_buttons[1] = second_player;
 }
 
 static size_t retro_state_size(void) {
@@ -578,9 +579,10 @@ static void gb_reset(void) {
   GB_reset(gameboy);
 }
 
-static void gb_set_buttons(uint32_t buttons) {
+static void gb_set_buttons(uint32_t first_player, uint32_t second_player) {
+  (void)second_player;
   for (size_t i = 0; i < GB_KEY_COUNT; i++) {
-    GB_set_key_state(gameboy, gb_keys[i].key, (buttons & gb_keys[i].button) != 0);
+    GB_set_key_state(gameboy, gb_keys[i].key, (first_player & gb_keys[i].button) != 0);
   }
 }
 

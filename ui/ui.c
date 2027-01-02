@@ -164,7 +164,6 @@ static int pip_open;
 static int pip_other = -1;
 static int pip_focus_window;
 static int pip_corner = UI_PIP_DEFAULT_CORNER;
-static int pip_focus_border = 1;
 static int pip_unavailable;
 static struct ui_pip_handlers pip_handlers;
 static int live_behind_menu;
@@ -209,6 +208,7 @@ static lv_timer_t *banner_timer;
 static ui_play_fn play_handler;
 static ui_stop_fn stop_handler;
 static ui_pause_fn pause_handler;
+static unsigned playback_asks;
 static ui_speed_fn speed_handler;
 static struct ui_timeshift timeshift;
 static int live_return_asked;
@@ -247,6 +247,7 @@ static int chosen_recording;
 static enum ui_recording_action chosen_action;
 static int playback_speed = 1;
 static int last_channel = -1;
+static struct { int recording; char uuid[UI_TEXT]; } standby_note;
 static char number_entry[NUMBER_ENTRY_DIGITS + 1];
 static lv_obj_t *number_label;
 static lv_timer_t *number_timer;
@@ -432,6 +433,9 @@ static void skip_ad_break(void);
 static void show_ads_skipped(int seconds);
 static void build_volume(lv_obj_t *screen);
 static void hide_volume(lv_timer_t *timer);
+static void fill_volume(int level, int muted);
+static enum ui_sound_sign_place sound_sign_place(void);
+static int sound_sign_has_room(void);
 static void start_watching(enum ui_media media);
 static void stop_watching(void);
 static void show_menu_over_live(void);
@@ -497,6 +501,9 @@ static void describe_watched_lock(enum ui_lock_reason reason, struct ui_lock_vie
 static void lock_watched(enum ui_lock_reason reason);
 static void ask_watched_pin(void);
 static int tv_waits(void);
+static void note_for_return(void);
+static const char *return_to_channel(const char *uuid);
+static const char *return_to_recording(const char *uuid);
 static void give_up_waiting_tv(const char *message);
 static void end_long_wait_for_tv(void);
 static void watched_pin_answered(int passed);
@@ -712,6 +719,7 @@ void ui_create(void) {
   ui_parental_build(screen);
   menu = build_menu(screen);
   build_header(menu);
+  ui_sound_sign_create_menu(menu);
   build_rail(menu);
   build_help_hint(menu);
   build_live_menu_hint(menu);
@@ -728,6 +736,7 @@ void ui_create(void) {
   ui_live_info_create(banner);
   lv_timer_create(prefetch_live_details, LIVE_DETAILS_POLL_MS, NULL);
   build_ad_pill(screen);
+  ui_sound_sign_create_live(screen);
   ui_seek_picture_create(screen);
   ui_subtitles_create(screen);
   ui_up_next_create(screen);
@@ -841,7 +850,8 @@ static int menu_is_free(void) {
     !ui_install_hold_showing() && !menu_typing() && !ui_pin_showing() &&
     lv_obj_has_flag(learning_overlay, LV_OBJ_FLAG_HIDDEN) && !ui_update_prompt_showing() &&
     !ui_updating_showing() && !ui_resolution_confirm_showing() &&
-    ui_notice_shown() == UI_NOTICE_NONE && !ui_sleep_sheet_open() && !ui_confirm_open();
+    ui_notice_shown() == UI_NOTICE_NONE && !ui_sleep_sheet_open() && !ui_confirm_open() &&
+    !ui_voice_list_showing();
 }
 
 int ui_notice_allowed(void) {
@@ -939,6 +949,12 @@ void ui_open_place(enum ui_place place) {
   ui_scroll_hint_view();
 }
 
+void ui_play_game_file(const char *path) {
+  ui_close_overlays();
+  if (watching) handle_watching_key(UI_KEY_MENU);
+  ui_games_play_path(path);
+}
+
 int ui_return_to_live(void) {
   if (!live_is_behind()) return 0;
   ui_close_overlays();
@@ -1026,8 +1042,12 @@ void ui_settings_lock_again(void) {
   ui_confirm_hide();
 }
 
+int ui_settings_pin_waits(enum ui_place place) {
+  return ui_settings_place_needs_pin(place) && settings_locked();
+}
+
 int ui_settings_pin_asked(enum ui_place place) {
-  if (!ui_settings_place_needs_pin(place) || !settings_locked()) return 0;
+  if (!ui_settings_pin_waits(place)) return 0;
   ask_for_settings_pin(place);
   return 1;
 }
@@ -1622,9 +1642,7 @@ void ui_open_learnt_button(int button) {
 void ui_show_volume(int level, int muted) {
   if (ui_game_file_showing()) return;
   ui_radio_take_key();
-  lv_label_set_text(volume_label, muted ? "Muted" : "Volume");
-  lv_bar_set_value(volume_bar, muted ? 0 : level, LV_ANIM_OFF);
-  lv_label_set_text_fmt(volume_value, "%d", muted ? 0 : level);
+  fill_volume(level, muted);
   lv_obj_remove_flag(volume_box, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(volume_box);
   place_volume();
@@ -1632,6 +1650,37 @@ void ui_show_volume(int level, int muted) {
   if (volume_timer) lv_timer_delete(volume_timer);
   volume_timer = lv_timer_create(hide_volume, VOLUME_SHOW_MS, NULL);
   lv_timer_set_repeat_count(volume_timer, 1);
+}
+
+static void fill_volume(int level, int muted) {
+  lv_label_set_text(volume_label, muted ? "Muted" : "Volume");
+  lv_bar_set_value(volume_bar, muted ? 0 : level, LV_ANIM_OFF);
+  lv_label_set_text_fmt(volume_value, "%d", muted ? 0 : level);
+}
+
+void ui_set_box_sound(const struct ui_box_sound *sound) {
+  const int shows_old_mute = !sound->muted && !lv_obj_has_flag(volume_box, LV_OBJ_FLAG_HIDDEN) &&
+    !strcmp(lv_label_get_text(volume_label), "Muted");
+  if (shows_old_mute) fill_volume(sound->level, 0);
+  const enum ui_sound_sign_place place = sound_sign_place();
+  ui_sound_sign_show(sound, sound_sign_has_room() ? place : UI_SOUND_SIGN_NOWHERE,
+    ad_pill_showing() ? SCREEN_PAD + AD_PILL_HEIGHT : 0);
+}
+
+static enum ui_sound_sign_place sound_sign_place(void) {
+  const int covered = ui_game_playing() || ui_slideshow_showing() || ui_intro_playing() ||
+    welcome_playing || ui_kids_intro_showing();
+  if (covered) return UI_SOUND_SIGN_NOWHERE;
+  if (watching) return UI_SOUND_SIGN_LIVE;
+  return ui_kids_in_use() ? UI_SOUND_SIGN_NOWHERE : UI_SOUND_SIGN_MENU;
+}
+
+static int sound_sign_has_room(void) {
+  lv_area_t area;
+  if (ui_volume_area(&area) || ui_toast_area(&area)) return 0;
+  if (!watching) return 1;
+  if (ui_live_record_flash_area(&area) || ui_object_area(number_label, &area)) return 0;
+  return !ui_banner_area(&area) || area.y1 > ui_sound_sign_bottom();
 }
 
 void ui_show_home(void) {
@@ -1666,6 +1715,20 @@ int ui_zap_channel(int delta) {
   return 1;
 }
 
+int ui_zap_number(int delta) {
+  const int on_channel = (watching || live_behind_menu) && watched_media == UI_MEDIA_CHANNEL;
+  const int from = on_channel ? watched_channel : last_channel;
+  if (shown_count == 0 || from < 0 || from >= channel_count) return -1;
+  return atoi(channel_numbers[step_channel(from, delta)]);
+}
+
+int ui_channel_asks_pin(int number) {
+  char wanted[UI_TEXT];
+  snprintf(wanted, sizeof wanted, "%d", number);
+  const int index = channel_index_of(wanted);
+  return index >= 0 && channel_locked(index);
+}
+
 int ui_playback(enum ui_playback command) {
   if (!watching && !live_behind_menu) return 0;
   ui_help_hide();
@@ -1675,6 +1738,10 @@ int ui_playback(enum ui_playback command) {
   }
   if (live_behind_menu) resume_live();
   if (playback_locked) return 1;
+  if (pip_open) {
+    show_banner(UI_GLYPH_NONE, PIP_NO_PAUSE_TEXT, 1);
+    return 1;
+  }
   if (ui_set_paused(command == UI_PLAYBACK_PAUSE) == UI_AGENT_CANNOT_PAUSE) pause_live();
   return 1;
 }
@@ -1684,6 +1751,7 @@ int ui_stop_playing(void) {
 }
 
 void ui_leave_for_standby(void) {
+  note_for_return();
   ui_intro_skip();
   if (ui_game_load_showing()) ui_game_quit();
   ui_game_interrupt();
@@ -1692,6 +1760,46 @@ void ui_leave_for_standby(void) {
   ui_settings_lock_again();
   ui_stop_playing();
   ui_parental_relock();
+}
+
+const char *ui_return_after_standby(void) {
+  if (!standby_note.uuid[0]) return "empty-note";
+  if (!ui_on_menu_screen()) return "not-on-menu";
+  return standby_note.recording ? return_to_recording(standby_note.uuid)
+    : return_to_channel(standby_note.uuid);
+}
+
+const char *ui_standby_note_kind(void) {
+  if (!standby_note.uuid[0]) return "none";
+  return standby_note.recording ? "recording" : "channel";
+}
+
+static const char *return_to_channel(const char *uuid) {
+  for (int i = 0; play_handler && i < channel_count; i++) {
+    if (strcmp(channel_uuids[i], uuid)) continue;
+    if (channel_hidden[i]) return "hidden";
+    tune_channel(i);
+    return "came-back";
+  }
+  return "missing";
+}
+
+static const char *return_to_recording(const char *uuid) {
+  const struct ui_recording *recording = ui_recordings_find(uuid);
+  if (!recording) return "missing";
+  if (recording->watched) return "watched";
+  ui_recordings_show_recording(recording);
+  return "came-back";
+}
+
+static void note_for_return(void) {
+  standby_note.uuid[0] = 0;
+  if (!watching || watched_media == UI_MEDIA_FILE || ui_game_playing() || ui_kids_in_use()) return;
+  standby_note.recording = watched_media == UI_MEDIA_RECORDING;
+  const int index = pip_big_channel();
+  const int known = index >= 0 && index < channel_count;
+  snprintf(standby_note.uuid, sizeof standby_note.uuid, "%s", standby_note.recording
+    ? watched_recording_uuid : known ? channel_uuids[index] : "");
 }
 
 static int tv_waits(void) {
@@ -1767,6 +1875,18 @@ static void close_sheets_left_behind(void) {
   ui_kids_sheet_close();
 }
 
+void ui_make_room_for_voice_list(void) {
+  ui_screensaver_stop();
+  ui_help_hide();
+  if (live_sheet == LIVE_SHEET_CLASH) handle_live_sheet_key(UI_KEY_BACK);
+  ui_clash_hide();
+  close_sheets_left_behind();
+  ui_subtitles_close_sheet();
+  if (ui_slideshow_options_open()) ui_slideshow_handle_key(UI_KEY_BACK);
+  ui_media_close_sheet();
+  if (watching) hide_banner(NULL);
+}
+
 static void close_sheets_of_live(void) {
   cancel_number_entry();
   if (live_sheet == LIVE_SHEET_STOP) last_recording_stop_ms = lv_tick_get();
@@ -1809,6 +1929,27 @@ int ui_watched_channel_number(void) {
   const int on_channel = (watching || live_behind_menu) && watched_media == UI_MEDIA_CHANNEL;
   if (!on_channel || watched_channel < 0 || watched_channel >= channel_count) return -1;
   return atoi(channel_numbers[watched_channel]);
+}
+
+void ui_voice_scene(struct ui_voice_scene *out) {
+  const int playing = watching || live_behind_menu;
+  const int late = timeshift.shifted || player_paused || playback_speed != 1;
+  const enum ui_voice_spot menu_spot = section == SECTION_GUIDE ? UI_VOICE_SPOT_GUIDE
+    : section == SECTION_RECORDINGS ? UI_VOICE_SPOT_RECORDINGS
+    : section == SECTION_SETTINGS ? UI_VOICE_SPOT_SETTINGS : UI_VOICE_SPOT_MENU;
+  *out = (struct ui_voice_scene){
+    .spot = watching ? UI_VOICE_SPOT_LIVE_TV : menu_spot,
+    .playing = playing,
+    .place_can_be_lost = playing && !playback_locked && (on_demand() || (late && !pip_open)),
+    .picture_in_picture = pip_open,
+    .settings_locked = ui_settings_pin_waits(UI_PLACE_SYSTEM),
+    .full_screen = watching,
+    .playback_asks = playback_asks,
+    .asks_pin = ui_pin_showing() || playback_locked,
+    .game = ui_game_playing(),
+    .favourites_radio = favourites_kind(),
+    .favourites_only = ui_favourites_only_for(favourites_kind()),
+  };
 }
 
 enum ui_voice_block ui_voice_blocked(void) {
@@ -1894,6 +2035,7 @@ void ui_apply_key(enum ui_key key) {
 static void handle_key(enum ui_key key) {
   log_pip_key(key);
   if (ui_screensaver_take_key(key)) return;
+  if (ui_voice_take_key(key)) return;
   if (ui_pin_handle_key(key)) return;
   if (settings_page_locked() && !ui_welcome_page_showing()) {
     show_section();
@@ -3605,13 +3747,13 @@ void ui_seek_picture_changed(void) {
 }
 
 static void place_caption_text(void) {
+  refresh_pip_label();
   const int height = ui_banner_motion_now()->height;
   const int clear_bottom = SCREEN_HEIGHT - SCREEN_PAD;
-  const int above_banner = clear_bottom - height - CAPTION_GAP;
+  const int above_banner = clear_bottom - height - CAPTION_GAP - ui_pip_mark_room();
   const int lifted = clear_bottom - CAPTION_LIFT;
   const int bottom = banner_showing() && above_banner < lifted ? above_banner : lifted;
   ui_subtitles_place(bottom, watching && !ui_seek_picture_showing());
-  refresh_pip_label();
 }
 
 static void refresh_pip_label(void) {
@@ -3996,12 +4138,6 @@ void ui_set_pip_corner(int corner) {
   if (pip_open) refresh_pip_view();
 }
 
-void ui_set_pip_focus_border(int shown) {
-  pip_focus_border = shown != 0;
-  ui_settings_set_pip_focus_border(pip_focus_border);
-  if (pip_open) refresh_pip_view();
-}
-
 int ui_pip_open(void) {
   return pip_open;
 }
@@ -4118,6 +4254,8 @@ static void swap_pip(void) {
   if (pip_handlers.swap) pip_handlers.swap();
   ui_subtitles_expect(channel_subtitles[pip_big_channel()]);
   refresh_pip_view();
+  if (details_wanted()) open_live_info();
+  else if (watching) show_banner(current_glyph(), watched_now, 1);
 }
 
 static void turn_pip_corner(int step) {
@@ -4173,7 +4311,6 @@ static void refresh_pip_view(void) {
   view.corner = (enum ui_pip_corner)pip_corner;
   view.focused = pip_focus_window;
   view.frame = UI_PIP_FRAME_DARK;
-  view.mark = pip_focus_border ? UI_PIP_MARK_OUTLINE_SPEAKER : UI_PIP_MARK_SPEAKER;
   if (view.open) view.channel_number = atoi(channel_numbers[window]);
   ui_pip_show(&view);
 }
@@ -5960,6 +6097,7 @@ enum ui_agent_answer ui_set_paused(int paused) {
 static void ask_pause(int paused) {
   if (!pause_handler) return;
   live_return_asked = 0;
+  playback_asks++;
   player_paused = paused;
   if (paused) playback_speed = 1;
   pause_handler(paused);
@@ -5969,6 +6107,7 @@ static void ask_pause(int paused) {
 static void ask_speed(int speed) {
   if (!speed_handler) return;
   live_return_asked = 0;
+  playback_asks++;
   playback_speed = speed;
   player_paused = 0;
   speed_handler(speed);
@@ -5977,6 +6116,7 @@ static void ask_speed(int speed) {
 static void ask_skip(int seconds) {
   if (!skip_handler) return;
   live_return_asked = 0;
+  playback_asks++;
   player_paused = 0;
   skip_handler(seconds);
 }

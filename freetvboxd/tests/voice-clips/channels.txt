@@ -1,0 +1,57 @@
+1	10
+2	ABC TV
+3	SBS ONE
+7	7 Sydney
+9	9HD Sydney
+10	10 HD
+11	10 comedy
+12	10 drama
+13	Nickelodeon
+14	10 HD +1
+15	10 HD
+16	you.tv
+17	gecko
+20	ABCTV HD
+21	ABC TV
+22	ABC Kids/ABC Family
+23	ABC Entertains
+24	ABC NEWS
+25	ABC SYDNEY
+26	ABC RN
+27	ABC Classic
+28	triple j
+29	triple j Unearthed
+30	SBS ONE HD
+31	SBS2
+32	SBS World Movies
+33	SBS Food
+34	NITV HD
+36	NITV
+70	7 Sydney
+71	7 Sydney
+72	7two Sydney
+74	7mate Sydney
+75	7Bravo Sydney
+76	7flix Sydney
+78	RACING.COM
+90	9HD Sydney
+91	Channel 9 Sydney
+92	9GemHD Sydney
+93	9Go!HD Sydney
+94	9LifeHD Sydney
+95	9GemHD Sydney
+96	9Rush Sydney
+97	Extra
+99	9Go!HD Sydney
+200	Double J
+201	ABC Jazz
+202	ABC KIDS Listen
+203	ABC Country
+204	ABC NewsRadio
+301	SBS Radio 1
+302	SBS Radio 2
+303	SBS Radio 3
+304	SBS Arabic
+305	SBS South Asian
+306	SBS Chill
+307	SBS PopAsia

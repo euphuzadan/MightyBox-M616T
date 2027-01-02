@@ -28,8 +28,8 @@
 #define LOG_LINES 40
 #define LINE_BYTES 400
 #define USAGE "Use /experiment/bt-pad?step=status|scan[&mode=classic|ble|both]|" \
-  "pair&address=AA:BB:CC:DD:EE:FF|reports[&seconds=N]|init[&via=set][&kind=switch]|" \
-  "lights[&player=N][&via=set][&kind=switch]|reconnect[&seconds=N]|coexist[&seconds=N]|" \
+  "pair&address=AA:BB:CC:DD:EE:FF|reports[&seconds=N]|init[&pad=N][&via=set][&kind=switch]|" \
+  "swap|lights[&pad=N][&player=N][&via=set][&kind=switch]|reconnect[&seconds=N]|coexist[&seconds=N]|" \
   "forget[&address=AA:BB:CC:DD:EE:FF]\n" \
   "Every step needs the file " BT_DATA_DIRECTORY "/" BT_PAD_FLAG_FILE ". Settings › Games › " \
   "Game pad pairs a pad without it.\n"
@@ -72,14 +72,16 @@ void pad_experiment_run(const char *path, char *out, size_t size) {
     char kind[WORD_BYTES] = "";
     read_text(path, "via=", word, sizeof word);
     read_text(path, "kind=", kind, sizeof kind);
-    snprintf(command, sizeof command, "pad-init via=%s kind=%s", word, kind);
+    snprintf(command, sizeof command, "pad-init pad=%d via=%s kind=%s",
+      read_number(path, "pad=", 1), word, kind);
     run_step(command, STEPS_WAIT_MS, "init_running", out, size);
   } else if (!strcmp(step, "lights")) {
     const int player = read_number(path, "player=", 1);
     char kind[WORD_BYTES] = "";
     read_text(path, "via=", word, sizeof word);
     read_text(path, "kind=", kind, sizeof kind);
-    snprintf(command, sizeof command, "pad-lights player=%d via=%s kind=%s", player, word, kind);
+    snprintf(command, sizeof command, "pad-lights pad=%d player=%d via=%s kind=%s",
+      read_number(path, "pad=", 1), player, word, kind);
     run_step(command, STEPS_WAIT_MS, "lights_running", out, size);
   } else if (!strcmp(step, "reconnect")) {
     const int seconds = read_number(path, "seconds=", DEFAULT_RECONNECT_SECONDS);
@@ -89,6 +91,8 @@ void pad_experiment_run(const char *path, char *out, size_t size) {
     const int seconds = read_number(path, "seconds=", DEFAULT_COEXIST_SECONDS);
     snprintf(command, sizeof command, "pad-coexist %d", seconds);
     run_step(command, seconds * 1000 + WINDOW_SLACK_MS, "coexist_running", out, size);
+  } else if (!strcmp(step, "swap")) {
+    run_step("pad-swap", SETTLE_MS, "", out, size);
   } else if (!strcmp(step, "forget")) {
     read_text(path, "address=", word, sizeof word);
     snprintf(command, sizeof command, "pad-forget %s", word);

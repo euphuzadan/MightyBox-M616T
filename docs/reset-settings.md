@@ -27,12 +27,13 @@ If the box is recording, scanning for channels or updating, wait until that's fi
 | ---------------------------------------------------------- | ------------------------------------------------ |
 | All settings, with the volume and the game settings        | Recordings, series and scheduled recordings      |
 | Favourite channels, hidden channels and your streams       | The channel list and the guide                   |
-| Reminders                                                  | Where you left off in each recording             |
-| The Settings PIN, parental controls and the kids menu      | Wi-Fi                                            |
-| Paired phones, tablets and computers                       | The remote set-up and the Remote buttons choices |
-| The Away from home sign-in                                 | The paired Bluetooth remote and game pad         |
+| Your voice result selections                               | Where you left off in each recording             |
+| Reminders                                                  | Wi-Fi                                            |
+| The Settings PIN, parental controls and the kids menu      | The remote set-up and the Remote buttons choices |
+| Paired phones, tablets and computers                       | The paired Bluetooth remote and game pads        |
+| The Away from home sign-in                                 | The games that you added                         |
 | Fixed IP addresses                                         |                                                  |
-| Game saves, best scores and play times                     | The games that you added                         |
+| Game saves, best scores and play times                     |                                                  |
 | The keys of AI apps, SSH keys and the login for other apps |                                                  |
 
 ## After a reset

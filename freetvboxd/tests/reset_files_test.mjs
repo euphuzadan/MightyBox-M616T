@@ -15,12 +15,14 @@ const filesOutsideTheDataFolder = {
 const filesInClassedFolders = {
   '.kept-restore/': ['ready'],
   'agents/': ['access', 'keys'],
-  'bluetooth/': ['game-pad.bond', 'headphones-spike', 'key-log', 'local-keys', 'pad-reports.raw',
-    'pad-spike', 'remote.bond', 'remote.gatt', 'voice-capture', 'voice.raw'],
+  'bluetooth/': ['game-pad-2.bond', 'game-pad.bond', 'game-pads-swapped', 'headphones-spike',
+    'key-log', 'local-keys', 'pad-reports.raw', 'pad-spike', 'remote.bond', 'remote.gatt', 'voice-capture', 'voice.raw'],
   'imagery/': ['box-channels.cache'],
   'ssh/': ['computers', 'developer_keys', 'developer_mode', 'maintenance_keys'],
   'web/': ['last-backup', 'media-key.txt', 'tokens.txt']
 }
+const privateFiles = {'voice-use.txt': ['freetvboxd/display.c', 'freetvboxd/reset_settings.c']}
+const placesThatSendFiles = ['freetvboxd', 'web-app', 'installer/src', 'scripts', 'boot-hook']
 const scriptOnlyNames = [
   'display-probe', 'display-probe.once', 'fetch-relink-hold',
   'kept-settings.txt', 'live-probe', 'live-probe.once', 'phone-web.enabled', 'start-bridge.sh',
@@ -45,10 +47,19 @@ const main = () => {
   misplaced.forEach((key) => console.log(`FAIL reset files: settings.conf holds "${key}". Reset ` +
     'settings clears settings.conf but keeps the Remote buttons choices: save them in ' +
     'the remote-buttons file'))
+  const leaks = privateFileLeaks()
+  leaks.forEach(({name, file}) => console.log(`FAIL reset files: ${file} names ${name}. That ` +
+    'file stays on the box: it goes into no backup, no report and no answer'))
   if (table.size < 60) console.log(`FAIL reset files: read only ${table.size} rows`)
-  if (missing.length || misplaced.length || table.size < 60) process.exit(1)
+  if (missing.length || misplaced.length || leaks.length || table.size < 60) process.exit(1)
   console.log(`reset files: ${table.size} files and folders classed`)
 }
+
+const privateFileLeaks = () =>
+  Object.entries(privateFiles).flatMap(([name, allowed]) =>
+    readFolders(placesThatSendFiles, /\.(c|h|js|mjs|sh)$/)
+      .filter(({file, text}) => text.includes(name) && !allowed.includes(file))
+      .map(({file}) => ({name, file})))
 
 const readTable = () => {
   const source = readFileSync(tableFile, 'utf8')

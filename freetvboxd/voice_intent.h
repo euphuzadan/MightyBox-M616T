@@ -4,8 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ui.h"
+#include "voice_store.h"
 
 #define VOICE_INTENT_TEXT 160
+#define VOICE_CHANNEL_NAMES 3
+#define VOICE_SCORE_EXACT 100
+#define VOICE_SCORE_PREFIX 90
 #define VOICE_SCORE_ACT 85
 #define VOICE_SCORE_CONFIRM 70
 #define VOICE_SCORE_SEARCH 60
@@ -91,6 +95,17 @@ struct voice_match {
   int score;
 };
 
+struct voice_letters {
+  const char *spaced;
+  const char *key;
+  const char *compact;
+  const unsigned char *part_lengths;
+  const char *const *part_sounds;
+  int parts;
+  int key_length;
+  int compact_length;
+};
+
 void voice_intent_match(const char *heard, const struct voice_catalogue *catalogue,
   struct voice_intent *out);
 int voice_intent_search(const char *query, const struct voice_catalogue *catalogue,
@@ -99,5 +114,14 @@ void voice_intent_normalise(const char *text, char *out, size_t size);
 int voice_intent_score(const char *query, const char *name);
 void voice_intent_title_key(const char *title, char *out, size_t size);
 const char *voice_intent_place_phrase(int index, enum ui_place *place);
+void voice_intent_page_words(const char *wanted, char *out, size_t size);
+void voice_intent_wanted(const char *heard, char *out, size_t size);
+void voice_intent_wanted_aloud(const char *heard, char *out, size_t size);
+void voice_intent_aloud(const char *text, char *out, size_t size);
+int voice_intent_channel_names(const char *name, char names[][VOICE_INTENT_TEXT]);
+int voice_intent_number(const char *text, int *value);
+int voice_intent_sleep(const char *text, int *minutes);
+int voice_letters_prepare(const char *key, struct voice_store *store, struct voice_letters *out);
+int voice_letters_score(const struct voice_letters *query, const struct voice_letters *name);
 
 #endif

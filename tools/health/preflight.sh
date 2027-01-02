@@ -94,10 +94,11 @@ start_container_tests() {
 
 quick_checks() {
   start installer-tests sh -c 'cd installer && npm test'
-  start box-programs sh -c 'sh tools/build-box.sh && sh freetvbox-games/tests/restored-colours.sh'
+  start box-programs sh -c 'sh tools/build-box.sh && sh freetvbox-games/tests/restored-colours.sh && sh freetvbox-games/tests/two-player.sh'
   start host-preview ./ui/host/build-host.sh
   start host-plain-look sh tools/health/host-plain-look.sh
   start host-game-boards sh tools/health/host-game-boards.sh
+  start host-voice sh tools/health/host-voice.sh
   start games-host-build ./freetvbox-games/build-host.sh
   start unit-tests env FREETVBOX_NEEDS_MAKER_LIBRARY=1 sh freetvboxd/tests/run.sh native
   start arm-tests sh freetvboxd/tests/run.sh arm

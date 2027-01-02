@@ -16,7 +16,7 @@ struct game_core {
   void (*unload)(void);
   void (*run_frame)(void);
   void (*reset)(void);
-  void (*set_buttons)(uint32_t buttons);
+  void (*set_buttons)(uint32_t first_player, uint32_t second_player);
   size_t (*state_size)(void);
   int (*save_state)(uint8_t *out, size_t size);
   int (*load_state)(const uint8_t *data, size_t size);

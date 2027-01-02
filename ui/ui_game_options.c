@@ -40,6 +40,7 @@ static struct ui_game_choices chosen;
 static int focused;
 static int difficulties;
 static int in_game;
+static int difficulty_left_out;
 static struct ui_game_choices running;
 static lv_obj_t *hint_bar;
 
@@ -84,6 +85,17 @@ void ui_game_options_show_in_game(const char *title, const struct ui_game_choice
   refresh();
 }
 
+void ui_game_options_leave_out_difficulty(void) {
+  difficulty_left_out = 1;
+  lv_obj_add_flag(rows[ROW_DIFFICULTY], LV_OBJ_FLAG_HIDDEN);
+  lv_obj_update_layout(card);
+  lv_obj_center(card);
+}
+
+const char *ui_game_difficulty_name(enum game_difficulty level) {
+  return difficulty_names[level];
+}
+
 int ui_game_options_needs_restart(void) {
   if (!in_game) return 0;
   const int running_simple = running.simple || !has_detailed();
@@ -92,6 +104,7 @@ int ui_game_options_needs_restart(void) {
 
 void ui_game_options_hide(void) {
   in_game = 0;
+  difficulty_left_out = 0;
   if (!tint) return;
   lv_obj_add_flag(tint, LV_OBJ_FLAG_HIDDEN);
   if (card) lv_obj_delete(card);
@@ -109,8 +122,10 @@ int ui_game_options_handle_key(enum ui_key key) {
   if (closes) return 1;
   const int step = key == UI_KEY_RIGHT ? 1 : key == UI_KEY_LEFT ? -1 : 0;
   const int move = key == UI_KEY_DOWN ? 1 : key == UI_KEY_UP ? -1 : 0;
-  if (move && focused + move >= 0 && focused + move < ROW_COUNT) {
-    focused += move;
+  const int skipped = difficulty_left_out && focused + move == ROW_DIFFICULTY;
+  const int next = focused + move * (1 + skipped);
+  if (move && next >= 0 && next < ROW_COUNT) {
+    focused = next;
     ui_play_menu_sound("focus");
   }
   if (step) change(focused, step);

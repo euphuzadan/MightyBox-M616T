@@ -61,19 +61,10 @@ static const struct corpus_case moonshine_transcripts[] = {
   {"Watch list.", VOICE_INTENT_OPEN, UI_PLACE_RECORD_WHEN_SHOWN},
   {"What's on to night?", VOICE_INTENT_OPEN, UI_PLACE_GUIDE_TONIGHT},
   {"Record Master Schiff.", VOICE_INTENT_RECORD, 0},
-  {"Selling,", VOICE_INTENT_OPEN, UI_PLACE_SETTINGS},
-  {"Stages.", VOICE_INTENT_OPEN, UI_PLACE_STATUS},
-  {"Go to stages.", VOICE_INTENT_OPEN, UI_PLACE_STATUS},
-  {"Guys.", VOICE_INTENT_OPEN, UI_PLACE_GUIDE},
-  {"This space.", VOICE_INTENT_OPEN, UI_PLACE_DISK_SPACE},
   {"Disc space.", VOICE_INTENT_OPEN, UI_PLACE_DISK_SPACE},
-  {"Show this space.", VOICE_INTENT_OPEN, UI_PLACE_DISK_SPACE},
-  {"We fee.", VOICE_INTENT_OPEN, UI_PLACE_WIFI},
   {"Subtitle.", VOICE_INTENT_OPEN, UI_PLACE_SUBTITLES},
   {"Subtitles style.", VOICE_INTENT_OPEN, UI_PLACE_SUBTITLE_STYLE},
-  {"So title style.", VOICE_INTENT_OPEN, UI_PLACE_SUBTITLE_STYLE},
   {"Oh, back.", VOICE_INTENT_BACK, 0},
-  {"Recall this.", VOICE_INTENT_RECORD_THIS, 0},
   {"Temperature, temperature, temperature, temperature,", VOICE_INTENT_OPEN,
     UI_PLACE_TEMPERATURE},
   {"Bye.", VOICE_INTENT_SEARCH, 0},
@@ -81,7 +72,6 @@ static const struct corpus_case moonshine_transcripts[] = {
   {"Club.", VOICE_INTENT_SEARCH, 0},
   {"Plug.", VOICE_INTENT_SEARCH, 0},
   {"Talk.", VOICE_INTENT_SEARCH, 0},
-  {"Hell.", VOICE_INTENT_OPEN, UI_PLACE_HELP},
   {"Oh.", VOICE_INTENT_SEARCH, 0},
   {"Balls.", VOICE_INTENT_SEARCH, 0},
   {"Suggial.", VOICE_INTENT_SEARCH, 0},
@@ -128,9 +118,6 @@ static const struct corpus_case written_phrases[] = {
   {"open games", VOICE_INTENT_OPEN, UI_PLACE_GAMES},
   {"show games in the menu", VOICE_INTENT_OPEN, UI_PLACE_GAMES_MENU},
   {"IP address", VOICE_INTENT_OPEN, UI_PLACE_IP_ADDRESS},
-  {"picture in picture focus border", VOICE_INTENT_OPEN, UI_PLACE_PIP_FOCUS_BORDER},
-  {"picture in picture border", VOICE_INTENT_OPEN, UI_PLACE_PIP_FOCUS_BORDER},
-  {"Show picture in picture focus border.", VOICE_INTENT_OPEN, UI_PLACE_PIP_FOCUS_BORDER},
   {"network symbol", VOICE_INTENT_OPEN, UI_PLACE_NETWORK_SYMBOL},
   {"Always show network symbol.", VOICE_INTENT_OPEN, UI_PLACE_NETWORK_SYMBOL},
   {"Wi-Fi icon", VOICE_INTENT_OPEN, UI_PLACE_NETWORK_SYMBOL},
@@ -152,7 +139,6 @@ static const struct corpus_case written_phrases[] = {
   {"play racer", VOICE_INTENT_OPEN, UI_PLACE_RACER},
   {"reminders", VOICE_INTENT_OPEN, UI_PLACE_SCHEDULED},
   {"tuners", VOICE_INTENT_OPEN, UI_PLACE_SIGNAL},
-  {"Favoured.", VOICE_INTENT_OPEN, UI_PLACE_FAVOURITES},
   {"favourite list", VOICE_INTENT_SUGGEST, UI_PLACE_FAVOURITES},
   {"hello", VOICE_INTENT_SEARCH, 0},
   {"bold", VOICE_INTENT_SEARCH, 0},
@@ -186,15 +172,16 @@ static void test_watch_a_programme_on_now(void);
 static void test_unmatched_text_searches(void);
 static void test_screens_settings_and_volume(void);
 static void test_volume_words(void);
-static void test_words_that_sound_like_mute(void);
+static void test_mute_beside_titles(void);
 static void expect_kind_in(const struct voice_catalogue *names, const char *heard,
   enum voice_intent_kind kind);
 static void test_search_lists_guide_then_recordings(void);
 static void test_places_by_name(void);
-static void test_misheard_on_the_box(void);
+static void test_misheard_forms_are_no_names(void);
+static void test_words_heard_on_the_box(void);
 static void test_fuzzy_places_leave_channels_and_titles_alone(void);
 static void test_fuzzy_places_go_to_search(void);
-static void test_misheard_aliases_yield_to_titles(void);
+static void test_pages_yield_to_titles(void);
 static void test_playback_commands(void);
 static void test_long_rambles_are_unclear(void);
 static void test_titles_beat_places(void);
@@ -226,13 +213,14 @@ int main(void) {
   test_unmatched_text_searches();
   test_screens_settings_and_volume();
   test_volume_words();
-  test_words_that_sound_like_mute();
+  test_mute_beside_titles();
   test_search_lists_guide_then_recordings();
   test_places_by_name();
-  test_misheard_on_the_box();
+  test_misheard_forms_are_no_names();
+  test_words_heard_on_the_box();
   test_fuzzy_places_leave_channels_and_titles_alone();
   test_fuzzy_places_go_to_search();
-  test_misheard_aliases_yield_to_titles();
+  test_pages_yield_to_titles();
   test_playback_commands();
   test_long_rambles_are_unclear();
   test_titles_beat_places();
@@ -352,17 +340,13 @@ static void test_volume_words(void) {
   static const struct corpus_case cases[] = {
     {"Mute television.", VOICE_INTENT_MUTE, 0}, {"Mute,", VOICE_INTENT_MUTE, 0},
     {"Mute the TV.", VOICE_INTENT_MUTE, 0}, {"mute the sound", VOICE_INTENT_MUTE, 0},
-    {"mute it", VOICE_INTENT_MUTE, 0}, {"Mut the television", VOICE_INTENT_MUTE, 0},
+    {"mute it", VOICE_INTENT_MUTE, 0},
     {"put it on mute", VOICE_INTENT_MUTE, 0}, {"on mute", VOICE_INTENT_MUTE, 0},
     {"Turn the sound off", VOICE_INTENT_MUTE, 0}, {"please mute the telly", VOICE_INTENT_MUTE, 0},
-    {"M. U. T. E. E. E. E. E. E. E", VOICE_INTENT_MUTE, 0},
     {"Unmute.", VOICE_INTENT_UNMUTE, 0}, {"Un mute the TV", VOICE_INTENT_UNMUTE, 0},
     {"unmute the sound", VOICE_INTENT_UNMUTE, 0},
     {"turn the sound back on", VOICE_INTENT_UNMUTE, 0},
-    {"Mute up.", VOICE_INTENT_MUTE, 0}, {"mute app", VOICE_INTENT_MUTE, 0},
     {"Um, mute.", VOICE_INTENT_MUTE, 0}, {"mute on", VOICE_INTENT_MUTE, 0},
-    {"A mute.", VOICE_INTENT_UNMUTE, 0}, {"An mute", VOICE_INTENT_UNMUTE, 0},
-    {"Ah, mute.", VOICE_INTENT_UNMUTE, 0}, {"A mute the TV.", VOICE_INTENT_UNMUTE, 0},
     {"a mute witness", VOICE_INTENT_SEARCH, 0}, {"find a mute", VOICE_INTENT_SEARCH, 0},
     {"Turn it up a bit.", VOICE_INTENT_VOLUME_UP, 0},
     {"turn the TV up", VOICE_INTENT_VOLUME_UP, 0},
@@ -385,7 +369,7 @@ static void test_volume_words(void) {
   }
 }
 
-static void test_words_that_sound_like_mute(void) {
+static void test_mute_beside_titles(void) {
   static const struct voice_programme meeting[] = {
     {"Meet the Press", 7, NOW + HOUR, NOW + 2 * HOUR, 1},
     {"Teenage Mutant Ninja Turtles", 11, NOW + HOUR, NOW + 2 * HOUR, 2},
@@ -403,9 +387,6 @@ static void test_words_that_sound_like_mute(void) {
   const struct voice_catalogue no_meet = {channels, 1, &mutants, 1, NULL, 0, NOW, NULL, 0};
   const struct voice_catalogue recorded = {channels, 1, &mutants, 1, met, 1, NOW, NULL, 0};
   const struct voice_catalogue song = {channels, 1, &sound_up, 1, NULL, 0, NOW, NULL, 0};
-  expect_kind_in(&no_meet, "Mut.", VOICE_INTENT_MUTE);
-  expect_kind_in(&no_meet, "Meet.", VOICE_INTENT_MUTE);
-  expect_kind_in(&with_meet, "Mut.", VOICE_INTENT_MUTE);
   expect_kind_in(&with_meet, "Meet.", VOICE_INTENT_SEARCH);
   expect_kind_in(&recorded, "Meet.", VOICE_INTENT_SEARCH);
   expect_kind_in(&with_meet, "Meet the Press", VOICE_INTENT_SEARCH);
@@ -503,24 +484,24 @@ static void test_places_by_name(void) {
   expect_place("settings page please", UI_PLACE_SETTINGS);
 }
 
-static void test_misheard_on_the_box(void) {
-  expect_place("Selling,", UI_PLACE_SETTINGS);
+static void test_misheard_forms_are_no_names(void) {
+  static const char *const misheard[] = {"Selling,", "Stages.", "Guys.", "This space.", "We fee.",
+    "Hell.", "Favoured.", "Statues.", "Records.", "Mut.", "Meet.", "mute app", "An mute",
+    "Recall this."};
+  for (size_t i = 0; i < sizeof misheard / sizeof *misheard; i++) {
+    expect_kind(misheard[i], VOICE_INTENT_SEARCH);
+  }
+}
+
+static void test_words_heard_on_the_box(void) {
   expect_place("Status", UI_PLACE_STATUS);
-  expect_place("Stages.", UI_PLACE_STATUS);
-  expect_place("Go to stages.", UI_PLACE_STATUS);
-  expect_place("Guys.", UI_PLACE_GUIDE);
-  expect_place("This space.", UI_PLACE_DISK_SPACE);
   expect_place("Disc space.", UI_PLACE_DISK_SPACE);
-  expect_place("Show this space.", UI_PLACE_DISK_SPACE);
-  expect_place("We fee.", UI_PLACE_WIFI);
   expect_place("Subtitle.", UI_PLACE_SUBTITLES);
   expect_place("Subtitles style.", UI_PLACE_SUBTITLE_STYLE);
-  expect_place("So title style.", UI_PLACE_SUBTITLE_STYLE);
   expect_place("Bluetooth remotes.", UI_PLACE_BLUETOOTH);
   expect_place("Schedule.", UI_PLACE_SCHEDULED);
   expect_place("Temperature, temperature, temperature, temperature,", UI_PLACE_TEMPERATURE);
   expect_kind("Oh, back.", VOICE_INTENT_BACK);
-  expect_kind("Recall this.", VOICE_INTENT_RECORD_THIS);
 }
 
 static void test_fuzzy_places_go_to_search(void) {
@@ -541,8 +522,8 @@ static void test_fuzzy_places_go_to_search(void) {
   expect_place("recording", UI_PLACE_RECORDINGS);
 }
 
-static void test_misheard_aliases_yield_to_titles(void) {
-  const char *test = "misheard alias";
+static void test_pages_yield_to_titles(void) {
+  const char *test = "page or title";
   static const struct voice_programme shows[] = {
     {"Selling Houses Australia", 9, NOW + HOUR, NOW + 2 * HOUR, 301},
     {"Hell's Kitchen", 9, NOW + 2 * HOUR, NOW + 3 * HOUR, 302},
@@ -560,8 +541,6 @@ static void test_misheard_aliases_yield_to_titles(void) {
 }
 
 static void test_fuzzy_places_leave_channels_and_titles_alone(void) {
-  expect_place("Statues.", UI_PLACE_STATUS);
-  expect_place("Records.", UI_PLACE_RECORDINGS);
   expect_tune("seven", 7);
   expect_tune("nine", 9);
   expect_tune("ten", 10);
@@ -663,10 +642,6 @@ static void test_titles_beat_places(void) {
       printf("FAIL title \"%s\": got kind %d place %d\n", said[w], intent.kind, intent.place);
     }
   }
-  struct voice_intent intent;
-  voice_intent_match("Selling,", &guide, &intent);
-  expect(intent.kind == VOICE_INTENT_OPEN && intent.place == UI_PLACE_SETTINGS, "selling",
-    "Settings when no title sounds like it");
 }
 
 static void test_suggestions(void) {

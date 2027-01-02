@@ -88,5 +88,6 @@ void player_pip_window_covered(void);
 void player_note_new_format(void);
 int player_pip_close_and_wait(int timeout_ms);
 int player_is_stopped(void);
+enum ui_sound_path player_sound_path(void);
 
 #endif

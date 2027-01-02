@@ -40,6 +40,7 @@ static void test_bond_from_capture(void);
 static void test_dedupe(void);
 static void test_one_press_by_both_ways(void);
 static void test_held_key_beside_another(void);
+static void test_same_key_from_each_source(void);
 static void test_no_digits_in_the_log(void);
 static int used_presses(enum ui_key key);
 static const struct remote_signal *press_at(int64_t at_ms);
@@ -72,6 +73,7 @@ int main(void) {
   test_dedupe();
   test_one_press_by_both_ways();
   test_held_key_beside_another();
+  test_same_key_from_each_source();
   test_no_digits_in_the_log();
   test_remote_tagged_keys();
   test_state_message();
@@ -277,17 +279,17 @@ static void test_one_press_by_both_ways(void) {
   const char *test = "one press by both ways";
   remote_push_input(0x1004, 0x10384664, 0);
   remote_push_input(0xa5, 0x10a54664, 0);
-  remote_push_bluetooth_key(UI_KEY_OK, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_OK, 0, REMOTE_NO_PAD);
   expect(used_presses(UI_KEY_OK) == 1, test, "OK, its extra code, then Bluetooth");
   usleep(300000);
-  remote_push_bluetooth_key(UI_KEY_OK, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_OK, 0, REMOTE_NO_PAD);
   remote_push_input(0x1004, 0x10384664, 0);
   remote_push_input(0xa5, 0x10a54664, 0);
   expect(used_presses(UI_KEY_OK) == 1, test, "Bluetooth, then OK and its extra code");
   usleep(300000);
   remote_push_input(0x1004, 0x10384664, 0);
   remote_push_input(0x77, 0x10774664, 0);
-  remote_push_bluetooth_key(UI_KEY_OK, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_OK, 0, REMOTE_NO_PAD);
   expect(used_presses(UI_KEY_OK) == 1, test, "an unknown code between the two changes nothing");
   struct key_dedupe last = {0};
   const struct remote_signal first = {.at_ms = 1000};
@@ -306,16 +308,39 @@ static void test_one_press_by_both_ways(void) {
     "a button held much later counts, also when its first code was missed");
 }
 
+static void test_same_key_from_each_source(void) {
+  const char *test = "same key from each source";
+  struct remote_signal signal;
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 1, 0);
+  while (remote_pop_signal(&signal)) {}
+  static const struct {
+    enum ui_key key;
+    int released;
+    int pad;
+    int repeated;
+  } steps[] = {
+    {UI_KEY_RIGHT, 0, 0, 0}, {UI_KEY_RIGHT, 0, 1, 0}, {UI_KEY_RIGHT, 0, REMOTE_NO_PAD, 0},
+    {UI_KEY_RIGHT, 0, 0, 1}, {UI_KEY_OK, 0, 1, 0}, {UI_KEY_RIGHT, 0, 0, 1},
+    {UI_KEY_OK, 1, 1, 0}, {UI_KEY_RIGHT, 0, 0, 1}, {UI_KEY_RIGHT, 0, REMOTE_NO_PAD, 1},
+    {UI_KEY_RIGHT, 1, 0, 0}, {UI_KEY_RIGHT, 0, REMOTE_NO_PAD, 1}, {UI_KEY_RIGHT, 0, 0, 0},
+  };
+  for (size_t i = 0; i < sizeof steps / sizeof steps[0]; i++) {
+    remote_push_bluetooth_key(steps[i].key, steps[i].released, steps[i].pad);
+    expect(remote_pop_signal(&signal) && signal.repeated == steps[i].repeated, test,
+      "a hold belongs to its own source");
+  }
+}
+
 static void test_held_key_beside_another(void) {
   const char *test = "held key beside another";
   struct remote_signal signal;
   while (remote_pop_signal(&signal)) {}
-  remote_push_bluetooth_key(UI_KEY_UP, 0, 1);
-  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 1);
-  remote_push_bluetooth_key(UI_KEY_UP, 1, 1);
-  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 1);
-  remote_push_bluetooth_key(UI_KEY_RIGHT, 1, 1);
-  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 1);
+  remote_push_bluetooth_key(UI_KEY_UP, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_UP, 1, 0);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 1, 0);
+  remote_push_bluetooth_key(UI_KEY_RIGHT, 0, 0);
   const int repeated[] = {0, 0, 0, 1, 0, 0};
   int right = 1;
   for (int i = 0; i < 6; i++) right &= remote_pop_signal(&signal) && signal.repeated == repeated[i];
@@ -358,18 +383,26 @@ static void test_remote_tagged_keys(void) {
   expect(!remote_learning(), test, "learning stops");
   expect(remote_translate(0xc200) == UI_KEY_UP, test, "Fetch Up is the learned Up");
   expect(bluetooth_queue_key("keyup left") && remote_pop_code(&code), test, "a release queues");
-  expect(remote_code_is_release(code) && !remote_code_is_pad(code), test, "a release is tagged");
+  expect(remote_code_is_release(code) && remote_code_pad(code) == REMOTE_NO_PAD, test, "a release is tagged");
   expect(remote_translate(code) == UI_KEY_LEFT, test, "a release keeps its key");
-  expect(bluetooth_queue_key("key ok pad") && remote_pop_code(&code), test, "a pad key queues");
-  expect(remote_code_is_pad(code) && !remote_code_is_release(code), test, "a pad key is tagged");
+  expect(bluetooth_queue_key("key ok pad1") && remote_pop_code(&code), test, "a pad key queues");
+  expect(remote_code_pad(code) == 0 && !remote_code_is_release(code), test, "a pad key is tagged");
   expect(remote_translate(code) == UI_KEY_OK && remote_code_is_key(code), test,
     "a pad key is a Bluetooth key");
+  expect(bluetooth_queue_key("keyup ok pad2") && remote_pop_code(&code), test, "pad 2 queues");
+  expect(remote_code_pad(code) == 1 && remote_code_is_release(code) &&
+    remote_translate(code) == UI_KEY_OK, test, "a release of pad 2 is tagged");
   expect(!bluetooth_queue_key("state available=1"), test, "a state message is not a key");
-  expect(!bluetooth_queue_key("pad buttons=12"), test, "held pad buttons are not a key");
-  expect(bluetooth_note_pad_buttons("pad buttons=4012") && bluetooth_pad_buttons() == 0x4012,
-    test, "held pad buttons are kept");
-  expect(bluetooth_note_pad_buttons("pad buttons=0") && bluetooth_pad_buttons() == 0, test,
-    "a release clears them");
+  expect(!bluetooth_queue_key("pad buttons=1 12"), test, "held pad buttons are not a key");
+  struct pad_links links;
+  bluetooth_note_pad_buttons("pad buttons=1 4012");
+  bluetooth_note_pad_buttons("pad buttons=2 20");
+  bluetooth_pad_links(&links);
+  expect(links.held[0] == 0x4012 && links.held[1] == 0x20, test, "each pad has its buttons");
+  bluetooth_note_pad_buttons("pad buttons=1 0");
+  bluetooth_note_pad_buttons("pad buttons=3 1");
+  bluetooth_pad_links(&links);
+  expect(links.held[0] == 0 && links.held[1] == 0x20, test, "a release clears its own pad");
   expect(!bluetooth_note_pad_buttons("key ok pad"), test, "a key is not held pad buttons");
 }
 
@@ -405,17 +438,25 @@ static void test_game_pad_messages(void) {
     "a found pad past the limit is ignored");
   expect(bluetooth_parse_game_pad("pad state searching=0 pairing=0 saved=1 connected=1 "
     "result=paired found=9 name=Pro Controller", &pad) == 0, test, "parses a saved pad");
-  expect(pad.saved && pad.connected && pad.result == UI_GAME_PAD_RESULT_PAIRED, test,
-    "saved, connected and paired");
+  expect(pad.saved == 1 && pad.result == UI_GAME_PAD_RESULT_PAIRED, test,
+    "saved and paired");
   expect(pad.found_count == UI_GAME_PAD_FOUND_LIMIT, test, "found count is capped");
-  expect(!strcmp(pad.name, "Pro Controller"), test, "saved name");
+  expect(bluetooth_parse_game_pad("pad saved 1 e4:17:d8:00:00:f2 connected=1 name=Pro Controller",
+    &pad) == 0 && pad.pads[1].connected && !strcmp(pad.pads[1].name, "Pro Controller") &&
+    !strcmp(pad.pads[1].address, "e4:17:d8:00:00:f2"), test, "a saved pad has its row");
+  expect(bluetooth_parse_game_pad("pad saved 2 e4:17:d8:00:00:f3 connected=1 name=Extra",
+    &pad) == 0, test, "a third saved pad is ignored");
+  struct pad_links links = {0};
+  expect(!bluetooth_parse_pad_links("pad state searching=0 pairing=0 saved=2 links=01 numbers=21 "
+    "result=none found=0", &links) && !links.connected[0] && links.connected[1] &&
+    links.saved_number[0] == 2 && links.saved_number[1] == 1, test, "links and numbers");
   expect(bluetooth_parse_game_pad("pad state searching=0 pairing=0 saved=0 connected=0 "
     "result=not_found found=0 name=", &pad) == 0 && pad.result == UI_GAME_PAD_RESULT_NOT_FOUND,
     test, "not found");
   expect(bluetooth_parse_game_pad("pad state searching=0 pairing=0 saved=0 connected=0 "
     "result=remote_busy found=0 name=", &pad) == 0 &&
     pad.result == UI_GAME_PAD_RESULT_REMOTE_BUSY, test, "remote busy");
-  expect(bluetooth_parse_game_pad("pad buttons=1f", &pad) != 0, test, "buttons are not state");
+  expect(bluetooth_parse_game_pad("pad buttons=1 1f", &pad) != 0, test, "buttons are not state");
   expect(bluetooth_parse_game_pad("state available=1", &pad) != 0, test,
     "remote state is not pad state");
 }

@@ -1,0 +1,1500 @@
+1	karenE	The greatest trailer in Dorset.
+1	karenF	The great Australian doorstep.
+1	p326	The greatest trail in Dostoevsky.
+1	p335	The greatest drill in Dorset.
+1	p374	The greatest trailer in Dosto
+2	karenE	Selling houses Australia.
+2	karenF	Selling houses Australia.
+2	p326	Selling houses are surely.
+2	p335	Selling houses Israeli.
+2	p374	Selling houses Australia.
+3	karenE	The mummy.
+3	karenF	The mummy.
+3	p326	The money.
+3	p335	The mummy.
+3	p374	Good money.
+4	karenE	Transplant
+4	karenF	Transplant
+4	p326	Transpond.
+4	p335	Times plan.
+4	p374	Transplant.
+5	karenE	Shadow D. I. Y.
+5	karenF	Shadow D. I. Y.
+5	p326	Shadow D. O. Y.
+5	p335	Shadow T. A. Y.
+5	p374	Shadow D'Away
+6	karenE	In a chill.
+6	karenF	And I shall.
+6	p326	Nhl.
+6	p335	And it shall.
+6	p374	And they shall.
+7	karenE	The vicar of Dibley.
+7	karenF	The vigor diggly.
+7	p326	Do they kind of dribbly?
+7	p335	The vicadaby.
+7	p374	The vicarvedly.
+8	karenE	And to own fisher.
+8	karenF	Antoine Fischer.
+8	p326	And on fisher.
+8	p335	I'm too amphithe.
+8	p374	And one fisher.
+9	karenE	Obsiders.
+9	karenF	Oh, side is.
+9	p326	Our side is.
+9	p335	Offiders.
+9	p374	Offsiders.
+10	karenE	Inspector Morris.
+10	karenF	Inspector Melissa.
+10	p326	Inspector Morse.
+10	p335	Inspects a moist.
+10	p374	Inspector Morse.
+11	karenE	Long lost family.
+11	karenF	Long-lost family.
+11	p326	I'm not lost, family.
+11	p335	One was family.
+11	p374	Long-most family.
+12	karenE	Dobby and Joan.
+12	karenF	Darby and Joan.
+12	p326	Darby and Joan.
+12	p335	Barbie and Joan.
+12	p374	Darby and Joan.
+13	karenE	Probable writing teams usa
+13	karenF	Probable writing teams usa
+13	p326	Probable writing teams, Usa.
+13	p335	Probable writing team, as you say.
+13	p374	Probable writing teams USA.
+14	karenE	Authentic.
+14	karenF	Authentic.
+14	p326	Authenty.
+14	p335	Augmented.
+14	p374	Authentic.
+15	karenE	Love Island is trailer.
+15	karenF	Love all and Australia.
+15	p326	Love Ivan this, Raleigh.
+15	p335	Levi Linus, really.
+15	p374	Love Island Australia.
+16	karenE	What's wrong with the house?
+16	karenF	What's wrong with the house?
+16	p326	What's wrong with the house?
+16	p335	La Tremue would that house.
+16	p374	What's wrong with that house?
+17	karenE	Wildlife rescue New Zealand.
+17	karenF	Wildlife rescue New Zealand.
+17	p326	Wildlife arrest unisulum.
+17	p335	Wildlife rescue New Zealand.
+17	p374	Wildlife rescue New Zealand.
+18	karenE	Pull the trow.
+18	karenF	Pull the trail.
+18	p326	He had every patrol.
+18	p335	P. A. W. Patrol.
+18	p374	D-a-w patrol.
+19	karenE	Love by Nader.
+19	karenF	Love our nader.
+19	p326	Love thy nader.
+19	p335	Love thy maidor.
+19	p374	Love thy maidah.
+20	karenE	Living black.
+20	karenF	Mitting black.
+20	p326	Living blur.
+20	p335	Living black.
+20	p374	Living black.
+21	karenE	The Big Bang Theory.
+21	karenF	The Big Bang Theory.
+21	p326	The big band here.
+21	p335	The Big Bang Fair.
+21	p374	The blue bank theory.
+22	karenE	Avatar.
+22	karenF	Ebbeter.
+22	p326	Avidah.
+22	p335	Avita.
+22	p374	Avatar.
+23	karenE	We bear this.
+23	karenF	We did this.
+23	p326	The bevy is.
+23	p335	We bear bears.
+23	p374	We bear bearers.
+24	karenE	The client.
+24	karenF	The point.
+24	p326	The point.
+24	p335	The point.
+24	p374	The point.
+25	karenE	The other side.
+25	karenF	The other side.
+25	p326	The other side.
+25	p335	The other side.
+25	p374	To the other side.
+26	karenE	Animo tails.
+26	karenF	Any details.
+26	p326	Animal Telf.
+26	p335	Animal tales.
+26	p374	And I'm off to you.
+27	karenE	Bo.
+27	karenF	No.
+27	p326	Right?
+27	p335	Oh.
+27	p374	Well,
+28	karenE	Push-macked
+28	karenF	Listen at.
+28	p326	Push-hack.
+28	p335	Boast that.
+28	p374	Or shack.
+29	karenE	Forged in fire.
+29	karenF	Forged in fire.
+29	p326	Forged in five.
+29	p335	Fort St. Fy.
+29	p374	Fortens fire.
+30	karenE	Living.
+30	karenF	Living.
+30	p326	Levy.
+30	p335	Wibbe.
+30	p374	Living.
+31	karenE	Back roads.
+31	karenF	Back roads.
+31	p326	Backroads.
+31	p335	Accords.
+31	p374	Accrued.
+32	karenE	Big brother.
+32	karenF	Big brother.
+32	p326	Big brother.
+32	p335	They'd brother.
+32	p374	Big brother.
+33	karenE	House of the seasons.
+33	karenF	House of Assisants.
+33	p326	House of the Seasons.
+33	p335	Hess of the seasons.
+33	p374	House of the Seasons.
+34	karenE	Ready, bed, girl.
+34	karenF	Ready, bed, door.
+34	p326	Ready, Vacu.
+34	p335	Ready, Vicgo?
+34	p374	Ready, Vet Go.
+35	karenE	In a hotel gate.
+35	karenF	In a hotel gate.
+35	p326	In the foul survey.
+35	p335	And I felt her great.
+35	p374	And if that's okay.
+36	karenE	Beyond Chelsea.
+36	karenF	Be on Chelsea.
+36	p326	The young Chelsea.
+36	p335	The young Chelsea.
+36	p374	The young Chelsea.
+37	karenE	Turn me on.
+37	karenF	Turn me on.
+37	p326	Turn the on.
+37	p335	Turn me on.
+37	p374	Turn me on.
+38	karenE	Spear.
+38	karenF	Scare.
+38	p326	There.
+38	p335	Okay.
+38	p374	But yeah.
+39	karenE	They watch.
+39	karenF	They watch.
+39	p326	Baywood.
+39	p335	Baylet.
+39	p374	A what?
+40	karenE	Fleischmann is in trouble.
+40	karenF	Fleischmann is in trouble.
+40	p326	Flashman is in trouble.
+40	p335	Pushmanays in trouble.
+40	p374	Flashman is in trouble.
+41	karenE	Australia's best drives.
+41	karenF	Australia's best drives.
+41	p326	Australia's best guides.
+41	p335	Australia's best drives.
+41	p374	Australia's best drugs.
+42	karenE	We were soldiers.
+42	karenF	We were soldiers.
+42	p326	We were so legit.
+42	p335	We were soldier.
+42	p374	We were so old.
+43	karenE	6 on lineage it
+43	karenF	6 on limited.
+43	p326	Sex unlimited.
+43	p335	Sex and lamosite.
+43	p374	Sex unlimited.
+44	karenE	Destination double U A.
+44	karenF	Destination, double U A.
+44	p326	Destination W. A.
+44	p335	Destination, W. A.
+44	p374	Destination W A.
+45	karenE	A golf club somewhere.
+45	karenF	A gold club somewhere.
+45	p326	A golf club somewhere.
+45	p335	A golf club somewhere.
+45	p374	A golf club somewhere.
+46	karenE	Mark builds fishing addiction.
+46	karenF	Not the obsession addiction.
+46	p326	What were especially addiction?
+46	p335	Thatberg's fishing detection.
+46	p374	Mark outs for sheehan addiction.
+47	karenE	Bedding on paradise.
+47	karenF	Betting on paradise.
+47	p326	Let him parrot us.
+47	p335	Betting the paradise.
+47	p374	Letting on paradise.
+48	karenE	The cat did hard.
+48	karenF	The cacti thought.
+48	p326	The cat of heart.
+48	p335	The captive her.
+48	p374	The captive heart.
+49	karenE	Days of our lives.
+49	karenF	Days of our lives.
+49	p326	Days of our lives.
+49	p335	Days of our lives.
+49	p374	Days of our lives.
+50	karenE	Teenage Mutant Ninja Turtles.
+50	karenF	Teenage mute of Ninja Turtles.
+50	p326	Teenage Mutants Ninja Turtles.
+50	p335	Teenage mason and detuttals.
+50	p374	Teenage Mutant Ninja Tattles.
+51	karenE	Bridge of lies.
+51	karenF	Bridge of lies.
+51	p326	Bridge of lies.
+51	p335	Bridge of lies.
+51	p374	Bridge of lies.
+52	karenE	Pointless.
+52	karenF	Pointless.
+52	p326	Pointless.
+52	p335	Floydless.
+52	p374	Pointless.
+53	karenE	Below, Jake.
+53	karenF	Hello, Dick.
+53	p326	Below deck.
+53	p335	Below that.
+53	p374	A low deck.
+54	karenE	Sullivan's crossing.
+54	karenF	Sullivan's crossing.
+54	p326	Sullivan's crossing.
+54	p335	Solevens cussing.
+54	p374	Sullivan's crossing.
+55	karenE	Test cricket.
+55	karenF	Test cricket.
+55	p326	Test cricket.
+55	p335	Saskercake it.
+55	p374	Test cricket.
+56	karenE	Amy Runner.
+56	karenF	Evie Runner.
+56	p326	Emi Rana.
+56	p335	Amy Runner.
+56	p374	A. Mirana.
+57	karenE	World's wildest police videos.
+57	karenF	World's wildest police videos.
+57	p326	Wells why this police, it is.
+57	p335	World's Wildest Place for These.
+57	p374	Worldswire displace videos.
+58	karenE	Mastermind Australia.
+58	karenF	Mastermind Australia.
+58	p326	Mastermind Australia.
+58	p335	Mastermind Australia.
+58	p374	Mastermind Australia.
+59	karenE	Those who stayed.
+59	karenF	Those who stayed.
+59	p326	Those who stayed.
+59	p335	Those who stayed.
+59	p374	Those who stayed.
+60	karenE	Nh k world English news morning.
+60	karenF	Nhk World English News Morning.
+60	p326	An H. K. Wild English News Morning.
+60	p335	An H. A. World English News Morning.
+60	p374	And it's gay world English news morning.
+61	karenE	Pbs Newshour.
+61	karenF	Pbs Newshour
+61	p326	He'd be as an aser.
+61	p335	He be a sneeze, o.
+61	p374	Tbs newsel
+62	karenE	House of Wellness.
+62	karenF	House of Wellness.
+62	p326	As of wellness.
+62	p335	Prose of wellness.
+62	p374	House of Wellness.
+63	karenE	Today, extra.
+63	karenF	Today, extra.
+63	p326	Today, extra.
+63	p335	Today, extra.
+63	p374	Today extra.
+64	karenE	What happened?
+64	karenF	"My daughter"
+64	p326	Roared open.
+64	p335	Roads open.
+64	p374	Were gulpin'.
+65	karenE	Recon.
+65	karenF	Recon.
+65	p326	We come.
+65	p335	Recom.
+65	p374	Recon.
+66	karenE	The Graham Lord and Show.
+66	karenF	The grey Lord and show.
+66	p326	The grave, not in true.
+66	p335	The Graham Norton Show.
+66	p374	The grey nodding show.
+67	karenE	Scotland's seen a gray ways.
+67	karenF	Scotland's scenic railways.
+67	p326	Scotland's scenic railways.
+67	p335	Scotland's scenic railways.
+67	p374	Scotland's scenic railways.
+68	karenE	Fado.
+68	karenF	Tadol.
+68	p326	Fargo.
+68	p335	How good!
+68	p374	Taco.
+69	karenE	Counting pass.
+69	karenF	Counting cost.
+69	p326	Towarding cars.
+69	p335	Hamsing cars.
+69	p374	Counting cars.
+70	karenE	George Clark's amazing spaces.
+70	karenF	George Clark's amazing spaces.
+70	p326	George Hark's amazing spaces.
+70	p335	George Clark's amazing spaces.
+70	p374	George Clark's amazing spaces.
+71	karenE	Today only news.
+71	karenF	To natalie news.
+71	p326	Today he needs.
+71	p335	Today, alie niz.
+71	p374	The bailing is.
+72	karenE	Wild manes.
+72	karenF	Wild lanes.
+72	p326	Wild mains.
+72	p335	Wild names.
+72	p374	Wild manes.
+73	karenE	Edgar Wallace, Mr. Ease.
+73	karenF	And the Wallace Mysteries.
+73	p326	At Uroilus Mysteries.
+73	p335	Edgar Woolless Mysteries.
+73	p374	At their wallace mysteries.
+74	karenE	Buried in the backyard.
+74	karenF	Buried in the backyard.
+74	p326	Buried in the backyard.
+74	p335	Very in the back card.
+74	p374	Buried in the backyard.
+75	karenE	Upstart Crow.
+75	karenF	That's tacro.
+75	p326	I'll say cray.
+75	p335	Upstack code.
+75	p374	Opsar Crow.
+76	karenE	The broken wood mysteries.
+76	karenF	The broken with mysteries.
+76	p326	The broken wood mysteries.
+76	p335	The broken wood mysteries.
+76	p374	The brokenwood mysteries.
+77	karenE	Monkey.
+77	karenF	Monkey.
+77	p326	Rocky.
+77	p335	Walk.
+77	p374	Rocket.
+78	karenE	Compass points from Pbs news.
+78	karenF	Pump this points from Pbs news.
+78	p326	Hampers points from PBS News.
+78	p335	Humpless points from Pbs News.
+78	p374	Compass points from PBS News.
+79	karenE	Sha.
+79	karenF	Shut.
+79	p326	Tah.
+79	p335	Yeah.
+79	p374	Show.
+80	karenE	The world.
+80	karenF	The world.
+80	p326	The world.
+80	p335	The world.
+80	p374	The world.
+81	karenE	And a cabbage boss.
+81	karenF	I'm the carpet boss.
+81	p326	Undercover boss.
+81	p335	Undecovered boss.
+81	p374	On the cover-boss
+82	karenE	Adventures in Rainbow Country.
+82	karenF	Adventures in Rainbow Country.
+82	p326	Adventures in Rainbow Country.
+82	p335	Adventures in rainbow country.
+82	p374	Adventures in Rainbow Country.
+83	karenE	Jane the Virgin.
+83	karenF	Jailer Virgin.
+83	p326	Dane the Virgin.
+83	p335	Dane the Virgin.
+83	p374	Jane of Virgin.
+84	karenE	Bureau.
+84	karenF	Bureau.
+84	p326	Vera.
+84	p335	The euro.
+84	p374	We are.
+85	karenE	Cold case.
+85	karenF	Cold case.
+85	p326	Cold guys.
+85	p335	Cold case.
+85	p374	Told case.
+86	karenE	Summer in the Isles of Silly.
+86	karenF	Summer in the aisles of silly.
+86	p326	Some of it in the eyes of City.
+86	p335	Somewhere in the hills of Silly.
+86	p374	Summer in the eyes of Sally.
+87	karenE	Ddnd and Uzala.
+87	karenF	D D Indian, use our.
+87	p326	He didn't in his hour.
+87	p335	Do the Indian user.
+87	p374	D. D. Indian New Zhao.
+88	karenE	Handel.
+88	karenF	And?
+88	p326	Pandor.
+88	p335	Panda.
+88	p374	Handor.
+89	karenE	Loving a time.
+89	karenF	Loving a time.
+89	p326	What's up, Nitin?
+89	p335	Walbeni time.
+89	p374	Why beneath time?
+90	karenE	Hellcats.
+90	karenF	Hilkets.
+90	p326	How that?
+90	p335	I'll get.
+90	p374	How get?
+91	karenE	Attach of roast.
+91	karenF	A touch of roast.
+91	p326	Attach your frost.
+91	p335	Attachive, frost.
+91	p374	A touch of frost.
+92	karenE	Ozzy Bush tells.
+92	karenF	As he bush tails.
+92	p326	Aziverstes.
+92	p335	Ozzy Bush tales.
+92	p374	Azi b'shteils.
+93	karenE	Not sure.
+93	karenF	Not sure.
+93	p326	Not sure.
+93	p335	Not sure.
+93	p374	Not sure.
+94	karenE	Evil.
+94	karenF	Zero.
+94	p326	Eagle.
+94	p335	Evil.
+94	p374	Evo.
+95	karenE	We can today.
+95	karenF	We've been to bay.
+95	p326	We came today.
+95	p335	We can today.
+95	p374	We can today.
+96	karenE	Well, treadlow.
+96	karenF	Well treadlow
+96	p326	Well, chattelah.
+96	p335	Well, tablea.
+96	p374	O chadler.
+97	karenE	Big rigs of us.
+97	karenF	Big rigs of us.
+97	p326	They're great so vast.
+97	p335	The grades of us.
+97	p374	They greak sofas.
+98	karenE	Hotel Portofino.
+98	karenF	Hotel port of vino.
+98	p326	I tell what if he know.
+98	p335	Hotel Porofina.
+98	p374	I'll tell Portofino.
+99	karenE	Styhl timber sports
+99	karenF	Styhl Tmb Sports.
+99	p326	Still, tell them this, Port.
+99	p335	Sylled him with spoilt.
+99	p374	Stealth in the sports.
+100	karenE	Drag D. V..
+100	karenF	Drive dv.
+100	p326	Drive T. D..
+100	p335	Five T. B..
+100	p374	Drive Tv.
+101	karenE	May time and may fair.
+101	karenF	Make time and make it.
+101	p326	Made home and made fair.
+101	p335	May ten and May say.
+101	p374	May time and may fair.
+102	karenE	American pickers.
+102	karenF	American fetus.
+102	p326	I like him, Pegas.
+102	p335	American Beckyves.
+102	p374	American pickers.
+103	karenE	Chasing speed.
+103	karenF	Chasing speed.
+103	p326	Shasten speed.
+103	p335	Chasing speed.
+103	p374	Chasing speed
+104	karenE	Bobby had takes two.
+104	karenF	Vavia takes two.
+104	p326	Barbie takes two.
+104	p335	Barbie takes two.
+104	p374	Bobby takes two.
+105	karenE	Oceans twelve.
+105	karenF	Oceans to ill.
+105	p326	Not in swell.
+105	p335	Ocean swell.
+105	p374	Ushen's twelve.
+106	karenE	If be I.
+106	karenF	If be I.
+106	p326	Fbi.
+106	p335	If be a.
+106	p374	Fbi.
+107	karenE	The surgery ship.
+107	karenF	The surgery should.
+107	p326	The surgery ship.
+107	p335	The surgery ship.
+107	p374	The surgery ship.
+108	karenE	American dad.
+108	karenF	American dead.
+108	p326	American dub.
+108	p335	I'm Eric in that.
+108	p374	American Deb.
+109	karenE	Swing g, p.
+109	karenF	Swing gp
+109	p326	It's when Gp.
+109	p335	Swim gp.
+109	p374	It's when gp.
+110	karenE	The Big Witch.
+110	karenF	The big wind.
+110	p326	The big white.
+110	p335	The big web.
+110	p374	The big web.
+111	karenE	Austin.
+111	karenF	Austin.
+111	p326	Boston.
+111	p335	Austin.
+111	p374	Austin.
+112	karenE	Destination X.
+112	karenF	Destination, ex.
+112	p326	Destination acts.
+112	p335	Destination X.
+112	p374	Destination X.
+113	karenE	The real housewives of London.
+113	karenF	The real housewives of London.
+113	p326	The rear house was at London.
+113	p335	The real housewives of London.
+113	p374	The real housewives of London.
+114	karenE	Myth busters.
+114	karenF	Meet Buster's.
+114	p326	Mistles.
+114	p335	Listen.
+114	p374	Niftestes.
+115	karenE	Chicago Med.
+115	karenF	Shakadamid.
+115	p326	Chicago Mead.
+115	p335	Chicago Med.
+115	p374	Chicago met.
+116	karenE	That pacific sports show.
+116	karenF	That pacific sports show.
+116	p326	That Pacific Sports Show.
+116	p335	A pacific sports show.
+116	p374	That was a fixed-port show.
+117	karenE	Harble histories.
+117	karenF	Harble histories.
+117	p326	Horrible histories.
+117	p335	Harbaugh Hasties.
+117	p374	Harble histories.
+118	karenE	Some will end.
+118	karenF	Sunderland.
+118	p326	Someone.
+118	p335	Someone.
+118	p374	Someone.
+119	karenE	Just four.
+119	karenF	Just for.
+119	p326	Dustful.
+119	p335	That's all.
+119	p374	Dustful.
+120	karenE	Christmas house wars.
+120	karenF	Christmas house walls.
+120	p326	Christmas house was.
+120	p335	Christmas house wars.
+120	p374	Christmas has wars.
+121	karenE	Lg is ear and use L.
+121	karenF	LJ's ear and use L.O.
+121	p326	Al Jazeera needs her.
+121	p335	Oh, jazeera newso.
+121	p374	I'll chisiron use how.
+122	karenE	Jubble you in, B. O.
+122	karenF	Double you in below.
+122	p326	W. n. d. o.
+122	p335	W. M. B. L.
+122	p374	W. n. B l.
+123	karenE	Turn up respect.
+123	karenF	Turn up respect.
+123	p326	Turn up respect.
+123	p335	Hairnut for spec.
+123	p374	Turn up respect.
+124	karenE	Father Brown.
+124	karenF	Father Brown.
+124	p326	Father Brown.
+124	p335	Hatha Brown.
+124	p374	How the brim?
+125	karenE	Then they.
+125	karenF	Benee.
+125	p326	Vanay
+125	p335	Let me.
+125	p374	And me.
+126	karenE	Ethel.
+126	karenF	Etu.
+126	p326	I thought.
+126	p335	Ethel.
+126	p374	Affle.
+127	karenE	Dougliest house in America.
+127	karenF	Dougley is house in America.
+127	p326	At this house in America.
+127	p335	Of his house in America.
+127	p374	Of the latest house in America.
+128	karenE	J.
+128	karenF	Jack.
+128	p326	Dar.
+128	p335	That's
+128	p374	So?
+129	karenE	Nigella's Christmas kitchen.
+129	karenF	Not jealous Christmas kitchen.
+129	p326	The jealous Christmas Kate June.
+129	p335	They are jealous Christmas kitchen.
+129	p374	Nigella's Christmas kitchen.
+130	karenE	Find my country house Australia.
+130	karenF	Find my country house Australia.
+130	p326	Find my country house astray.
+130	p335	Find my country house as well, dear.
+130	p374	Bind my country house astrayly.
+131	karenE	Longly grub and hood.
+131	karenF	Longly rubber-hoard
+131	p326	None lie for being hooded.
+131	p335	Long live Robin Hood.
+131	p374	Long live Robin Hood.
+132	karenE	My favorite mashin.
+132	karenF	My favorite mushin.
+132	p326	With overt motion.
+132	p335	My favourite Martian.
+132	p374	My favorite mushin.
+133	karenE	Get on extra.
+133	karenF	Get on extra.
+133	p326	It's on extra.
+133	p335	Hit on X-strip.
+133	p374	That on extra.
+134	karenE	Major League.
+134	karenF	Major League.
+134	p326	Majorly.
+134	p335	Major Lee.
+134	p374	Majorly.
+135	karenE	Recipe of the year.
+135	karenF	Recipe of the year.
+135	p326	Verse of the year.
+135	p335	Recipe of the year.
+135	p374	Verse of the year.
+136	karenE	Afternoon briefing.
+136	karenF	After an engraving.
+136	p326	After no briefing.
+136	p335	Aften in briefing.
+136	p374	Afternoon briefing.
+137	karenE	Chance.
+137	karenF	Chance.
+137	p326	Tom.
+137	p335	Chand.
+137	p374	Chum.
+138	karenE	George Clark's building home.
+138	karenF	George clocks building home.
+138	p326	George Clark's building home.
+138	p335	George Cox filled in hand.
+138	p374	George Clark's building home.
+139	karenE	Dirty John.
+139	karenF	Dari Jean.
+139	p326	Dessie John.
+139	p335	Dirty John.
+139	p374	Dirty John.
+140	karenE	Ted.
+140	karenF	Ted.
+140	p326	So?
+140	p335	Head.
+140	p374	Okay.
+141	karenE	Shedland.
+141	karenF	Shedling.
+141	p326	Challen.
+141	p335	Chevron.
+141	p374	Cat-lung.
+142	karenE	The yolk surveyed.
+142	karenF	The yorks event.
+142	p326	You'll see that.
+142	p335	The Yorkshire Bear.
+142	p374	The Yorkshire vet.
+143	karenE	Not thunder.
+143	karenF	Not under.
+143	p326	My tender.
+143	p335	Night Sunday.
+143	p374	Night sunder.
+144	karenE	Australian survivor.
+144	karenF	Australian survivor.
+144	p326	Australians of Iber.
+144	p335	Australian survivor.
+144	p374	Australians of Iber.
+145	karenE	It's academic.
+145	karenF	It's academic.
+145	p326	It's academic.
+145	p335	It's acronym.
+145	p374	It's academi.
+146	karenE	Last.
+146	karenF	Not.
+146	p326	Watch.
+146	p335	Ouch.
+146	p374	Butch.
+147	karenE	Crime investigation Australia.
+147	karenF	Crime investigation Australia.
+147	p326	Crime investigation Australia.
+147	p335	Prime investigation Australia.
+147	p374	Prime investigation Australia.
+148	karenE	Jin will.
+148	karenF	Jin will.
+148	p326	Genoa.
+148	p335	Janewell.
+148	p374	Gen.
+149	karenE	The last samurai.
+149	karenF	The last center eye.
+149	p326	The last semiere I.
+149	p335	The last semura.
+149	p374	The last samurai.
+150	karenE	And stellibel houses.
+150	karenF	And sellable houses.
+150	p326	They sellable houses.
+150	p335	And sellable hazards.
+150	p374	And syllable houses.
+1	karenE	The greatest trailer endorsed it.
+1	karenF	The greatest rally in Dulcet.
+1	p326	The greatest trolley endorse step.
+1	p335	The greatest drillion doorstep.
+1	p374	The greatest rarely endasta.
+2	karenE	Selling houses Australia.
+2	karenF	Selling houses Australia.
+2	p326	Selling houses, Australia.
+2	p335	Selling houses Israeli.
+2	p374	Selling houses Australia.
+3	karenE	The mummy.
+3	karenF	The mummy.
+3	p326	The money.
+3	p335	The mummy.
+3	p374	Good money.
+4	karenE	Transplant.
+4	karenF	Transplant.
+4	p326	Come spine.
+4	p335	Come spline.
+4	p374	Consplan.
+5	karenE	Shadow D. I. Y.
+5	karenF	Shadow D. I.
+5	p326	Shouted D. O. Y.
+5	p335	Shadow T. A. Y.
+5	p374	Shattered dear way.
+6	karenE	In a chill.
+6	karenF	In a child.
+6	p326	Nhl.
+6	p335	And it shall.
+6	p374	And they chow.
+7	karenE	The vicar of Dibley.
+7	karenF	The vigor deeply.
+7	p326	Do they kind of dribbly?
+7	p335	The vicad to be.
+7	p374	The vicarvedly.
+8	karenE	Antone Fisher.
+8	karenF	Antoine Fischer.
+8	p326	And on fisher.
+8	p335	I'm too amphithe.
+8	p374	And one fisher.
+9	karenE	Obsiders.
+9	karenF	Offside is.
+9	p326	Oxide is,
+9	p335	Offiders.
+9	p374	Offsiders.
+10	karenE	Inspectionalist.
+10	karenF	Inspector Louis.
+10	p326	Inspector Morse.
+10	p335	Inspects a moist.
+10	p374	Inspector Morse.
+11	karenE	Long lost family.
+11	karenF	Long lost family.
+11	p326	Nonos haemui.
+11	p335	One was family.
+11	p374	Long-lost family.
+12	karenE	Dobby and John.
+12	karenF	Davian, John.
+12	p326	Darby and Joan.
+12	p335	Barbie and Joan.
+12	p374	Darby and Joan,
+13	karenE	Probable writing teams usa
+13	karenF	Probable writing team's usa.
+13	p326	Probable writing teams, Usa.
+13	p335	Herbal riding team is Usa.
+13	p374	Probel riding-tombs usa.
+14	karenE	Authentic.
+14	karenF	Opened it.
+14	p326	Pathenty.
+14	p335	Augent it.
+14	p374	Authenty.
+15	karenE	Love Island is trailer.
+15	karenF	My father, I'll destroy you.
+15	p326	Love Ivan this, Raleigh.
+15	p335	Levi Linus, really.
+15	p374	Love Island Australia.
+16	karenE	What's wrong with the house?
+16	karenF	What's wrong with the house?
+16	p326	What's wrong with the house?
+16	p335	La Trom would that house.
+16	p374	What's wrong with that house?
+17	karenE	Wildlife rescue New Zealand.
+17	karenF	Wildlife rescue New Zealand.
+17	p326	Wildlife arresting is you, then.
+17	p335	Wildlife rescue New Zealand.
+17	p374	Wildlife rescue New Zealand.
+18	karenE	Pulled the drill.
+18	karenF	For the child.
+18	p326	He had every patrol.
+18	p335	P. A. W. Patrol.
+18	p374	D-a-w patrol.
+19	karenE	Love thy nada.
+19	karenF	Love thy native.
+19	p326	Love thy nader.
+19	p335	Love thy maidor.
+19	p374	Love thy needle.
+20	karenE	Leading black.
+20	karenF	Leading black.
+20	p326	Living blur.
+20	p335	Living black.
+20	p374	Living black.
+21	karenE	The big bank theory.
+21	karenF	The Big Bang Theory.
+21	p326	The big band here.
+21	p335	The big bang fairy.
+21	p374	The big bank's theory.
+22	karenE	Evancha.
+22	karenF	Avatar.
+22	p326	Avidah.
+22	p335	Avita,
+22	p374	Avatar.
+23	karenE	We bear this.
+23	karenF	We better.
+23	p326	Leave their eyes.
+23	p335	We bear base.
+23	p374	We bear bearers.
+24	karenE	The client.
+24	karenF	The point.
+24	p326	The point.
+24	p335	The point.
+24	p374	The point.
+25	karenE	The other side,
+25	karenF	The other side.
+25	p326	The other side.
+25	p335	The other side,
+25	p374	To the other side,
+26	karenE	Annie no tails.
+26	karenF	Any motails.
+26	p326	Animal Telf.
+26	p335	Animal tales,
+26	p374	And I'm not here.
+27	karenE	But.
+27	karenF	Oh.
+27	p326	What?
+27	p335	Oh,
+27	p374	Well,
+28	karenE	Push me.
+28	karenF	Push knack.
+28	p326	Push-ack.
+28	p335	Don't set.
+28	p374	Or shack.
+29	karenE	Forged in fire.
+29	karenF	Forged in fire.
+29	p326	Forged in five.
+29	p335	Fort St. Fy.
+29	p374	Fortuned fire.
+30	karenE	Living.
+30	karenF	Living.
+30	p326	Levy.
+30	p335	Levy.
+30	p374	Libby.
+31	karenE	Back roads.
+31	karenF	Back road.
+31	p326	Back roads.
+31	p335	Accord.
+31	p374	Accruits.
+32	karenE	Big brother,
+32	karenF	Big brother.
+32	p326	Big brother.
+32	p335	They'd brother,
+32	p374	Big brother.
+33	karenE	House of the seasons.
+33	karenF	House of a season.
+33	p326	House of the seasons.
+33	p335	Passive the seasons.
+33	p374	House of the Seasons.
+34	karenE	Ready, bed, dog.
+34	karenF	Very red dot.
+34	p326	Ready, Vancouver?
+34	p335	Ready, Vicgo.
+34	p374	Ready, Vetgo.
+35	karenE	In a full tailgate,
+35	karenF	In a fertile day,
+35	p326	In a faltering way.
+35	p335	And I felt her good.
+35	p374	And if that's okay.
+36	karenE	Beyond Chelsea.
+36	karenF	Beyond Chelsea.
+36	p326	The young Chelsea.
+36	p335	The young Chelsea,
+36	p374	The young Chelsea,
+37	karenE	Turn me on.
+37	karenF	Turn me on.
+37	p326	Turn the on.
+37	p335	Turn me on.
+37	p374	Turn me on.
+38	karenE	Spir.
+38	karenF	Yeah.
+38	p326	There.
+38	p335	A pet.
+38	p374	But yeah.
+39	karenE	They watched.
+39	karenF	They want.
+39	p326	Baywood.
+39	p335	Baywood.
+39	p374	May what?
+40	karenE	Fleischmann is in trouble.
+40	karenF	Fleischmann is in trouble.
+40	p326	Flashman is in trouble.
+40	p335	Pushmanays in trouble.
+40	p374	Flashman is in trouble.
+41	karenE	Australia's best drives.
+41	karenF	Australia's best drive.
+41	p326	Australia's best guides.
+41	p335	Australia's best drives.
+41	p374	Australia's best drugs.
+42	karenE	We were soldiers.
+42	karenF	We were soldiers.
+42	p326	The resiliency.
+42	p335	We were soldier.
+42	p374	We were so old.
+43	karenE	6 on lineage it
+43	karenF	6 on lineage it.
+43	p326	Sex unlimited.
+43	p335	Sex and lamens it.
+43	p374	Sex unlimited.
+44	karenE	Destination double U A.
+44	karenF	Destination double U.
+44	p326	Destination, W. A.
+44	p335	Destination, W. A..
+44	p374	Destination W A.
+45	karenE	A golf club somewhere.
+45	karenF	A gold club somewhere.
+45	p326	A golf club somewhere.
+45	p335	A golf club somewhere.
+45	p374	A golf club somewhere.
+46	karenE	Mark Webb's fishing addiction.
+46	karenF	Not the excavation addiction.
+46	p326	What, by expression, addiction?
+46	p335	Thatberg's fishing detection.
+46	p374	Mark outsvishing addiction.
+47	karenE	Bedding on paradise.
+47	karenF	Betting on paradise,
+47	p326	Let him parrot us.
+47	p335	Betting the paradise.
+47	p374	Letting on paradise.
+48	karenE	The cat did hard.
+48	karenF	The cat did hot.
+48	p326	The cat of heart.
+48	p335	The captive heart,
+48	p374	The captive heart,
+49	karenE	Days of our lives.
+49	karenF	Days of unlived.
+49	p326	Days of our loss.
+49	p335	Days of our lives.
+49	p374	Days of our lives.
+50	karenE	Teenage Mutant Ninja Turtles.
+50	karenF	Teenage Mutant Ninja Turtles.
+50	p326	Ten Hm is ninja titles.
+50	p335	Teenage mason and detritals.
+50	p374	Teenage Mutant Ninja Tattles.
+51	karenE	Bridge of lies.
+51	karenF	Bridge of lies.
+51	p326	Bridge of lies.
+51	p335	Bridge of lies.
+51	p374	Bridge of lies.
+52	karenE	Pointless.
+52	karenF	Pointless,
+52	p326	Pointless.
+52	p335	Fideless.
+52	p374	Pointless.
+53	karenE	Below, Jake.
+53	karenF	Below, dear.
+53	p326	Below deck.
+53	p335	Below, there.
+53	p374	A low deck.
+54	karenE	Sullivan's crossing.
+54	karenF	Sullivan's crossing.
+54	p326	Sullivan's crossy.
+54	p335	Sullivan's cussing.
+54	p374	Sullivan's crossing.
+55	karenE	Test cricket.
+55	karenF	Test cricket.
+55	p326	Test cricket.
+55	p335	Test cricket.
+55	p374	Test cricket.
+56	karenE	Amy Runner.
+56	karenF	Evie Runner.
+56	p326	Emi run.
+56	p335	Amy Runner.
+56	p374	A. Murana.
+57	karenE	World's wildest police videos.
+57	karenF	World's wildest police videos.
+57	p326	Well, it's wild this police, it is.
+57	p335	World's Wildest Place for These.
+57	p374	World's Wildest Police Videos.
+58	karenE	Master, my destrialia.
+58	karenF	Mastermind Australia.
+58	p326	Master Monitor's Radio.
+58	p335	Master Mind Australia.
+58	p374	Mastermind Australia.
+59	karenE	Those who stayed.
+59	karenF	Those who stay.
+59	p326	Those who stayed.
+59	p335	Those who stayed.
+59	p374	Those who stayed,
+60	karenE	Nh k world English news morning.
+60	karenF	Nhk World English News Morning.
+60	p326	An each gay world English needs morning.
+60	p335	An H. A. World English news morning.
+60	p374	And it's gay world English news morning.
+61	karenE	Pbs news hour.
+61	karenF	Pbs newsletter
+61	p326	He be as an aseour.
+61	p335	He be a sneeze though.
+61	p374	Tbs musau.
+62	karenE	House of Wellness.
+62	karenF	House of Wellness.
+62	p326	As if wellness.
+62	p335	Prose of Walness.
+62	p374	Pass of wellness.
+63	karenE	Today, extra.
+63	karenF	Today, extra.
+63	p326	Today, extra.
+63	p335	Today, extra.
+63	p374	Today extra.
+64	karenE	Brother than.
+64	karenF	My daughter.
+64	p326	Roared open.
+64	p335	Rod open.
+64	p374	Were it open?
+65	karenE	Recom.
+65	karenF	Recon.
+65	p326	We come.
+65	p335	Recon.
+65	p374	Recon.
+66	karenE	The Graham Norton Show.
+66	karenF	The grey and golden shirt.
+66	p326	The grave, not in shew.
+66	p335	The grey and modern show.
+66	p374	The grain not in chill.
+67	karenE	Scotland's scenic railways.
+67	karenF	Scotland's scenic railway.
+67	p326	Scotland's scenic railways.
+67	p335	Scotland's scenic railways.
+67	p374	Scotland's scenic railways.
+68	karenE	Father.
+68	karenF	Tada.
+68	p326	Fargo.
+68	p335	Hug it.
+68	p374	Taco.
+69	karenE	Counting past.
+69	karenF	Counting cost.
+69	p326	Toward in cars.
+69	p335	Hamsing cars.
+69	p374	Counting cars.
+70	karenE	George Clark's amazing spaces.
+70	karenF	George Clark's amazing spaces.
+70	p326	George Hark's amazing spaces.
+70	p335	George Clark's amazing spaces.
+70	p374	George Clark's amazing spaces.
+71	karenE	To daily news.
+71	karenF	To be like,
+71	p326	To-day only news.
+71	p335	Today, alie niz.
+71	p374	To-day early news,
+72	karenE	Wild manes.
+72	karenF	Wild mains.
+72	p326	Wild manes.
+72	p335	Wild manes.
+72	p374	Wild mains.
+73	karenE	Edgar Wallace, Mr. East.
+73	karenF	Edouella's mysteries.
+73	p326	At her wallace mysteries.
+73	p335	Edgar Woolless Mysteries.
+73	p374	At their wallace mysteries.
+74	karenE	Buried in the back yard.
+74	karenF	Buried in the backyard.
+74	p326	Buried in the backyard.
+74	p335	Very in the back card.
+74	p374	Buried in the backyard.
+75	karenE	Stop, stop, crow.
+75	karenF	Let's talk real.
+75	p326	I'll say, cray.
+75	p335	Upstack code.
+75	p374	Opsar Crow.
+76	karenE	The broken wood mysteries.
+76	karenF	The broken with mysteries.
+76	p326	The broken wood mysteries,
+76	p335	The broken wood mysteries.
+76	p374	The broken wood mysteries.
+77	karenE	Monkey.
+77	karenF	Not yet.
+77	p326	Rocky.
+77	p335	Walk.
+77	p374	Rocket.
+78	karenE	Pumpers points from Pbs news.
+78	karenF	Pump this points from Pbs news.
+78	p326	Hampers points from PBS News.
+78	p335	Humper's points from Pbs News.
+78	p374	Compass points from Pbs news.
+79	karenE	Shut.
+79	karenF	Shaq.
+79	p326	Tah.
+79	p335	J.
+79	p374	Shall.
+80	karenE	The world.
+80	karenF	The world.
+80	p326	The world.
+80	p335	The world.
+80	p374	The wall.
+81	karenE	And a cabbage-boss
+81	karenF	Undercover boss,
+81	p326	Undercover boss.
+81	p335	And the cover-boss
+81	p374	Undercover boss,
+82	karenE	Adventures in Rainbow Country.
+82	karenF	Adventures in Rainbow Country.
+82	p326	Adventures in Rainbow Country.
+82	p335	Adventures in rainbow country.
+82	p374	Adventures in Rainbow Country.
+83	karenE	Jane the Virgin.
+83	karenF	Jailer Virgin.
+83	p326	Dane the Virgin.
+83	p335	Dain the Virgin.
+83	p374	Jane of Virgin.
+84	karenE	Europe.
+84	karenF	You're right.
+84	p326	Vera.
+84	p335	Their.
+84	p374	Vera.
+85	karenE	Cold case.
+85	karenF	Cold case.
+85	p326	Cold dice.
+85	p335	Cold case.
+85	p374	Third case.
+86	karenE	Summer in the aisles of silly.
+86	karenF	Summer in the aisles of silly.
+86	p326	Some of it in the eyes of Siddi.
+86	p335	Somewhere in the house of Silly.
+86	p374	Summer in their eyes of Sally.
+87	karenE	D D Indian, use our.
+87	karenF	D D Indian, use our.
+87	p326	Did he in the new zone?
+87	p335	Do the Indian user.
+87	p374	Pdnd in New Zhao.
+88	karenE	Handle.
+88	karenF	And?
+88	p326	Pandor.
+88	p335	Panda.
+88	p374	Hanta.
+89	karenE	Loving a time.
+89	karenF	Love any time.
+89	p326	What's up, Nitin?
+89	p335	Walbenetine,
+89	p374	Why beneath time?
+90	karenE	Hellcats.
+90	karenF	Hilkheads,
+90	p326	How that?
+90	p335	He'll get.
+90	p374	Hellgett,
+91	karenE	Attachive frost.
+91	karenF	A touch of frost.
+91	p326	The touch of frost.
+91	p335	Attachive frost.
+91	p374	A touch of frost,
+92	karenE	Ozzy Bush tells.
+92	karenF	As he bushed, hail's.
+92	p326	Aziverstes.
+92	p335	Ozzy Bush tales.
+92	p374	Azi b'sh tales.
+93	karenE	Not sure.
+93	karenF	Not sure.
+93	p326	Not sure.
+93	p335	Not sure.
+93	p374	Not sure.
+94	karenE	Evil.
+94	karenF	You know.
+94	p326	Eagle.
+94	p335	Evil.
+94	p374	Evo.
+95	karenE	We can today.
+95	karenF	We'd end today.
+95	p326	We came today.
+95	p335	We can today.
+95	p374	We can today.
+96	karenE	Well, treadla.
+96	karenF	Well, treadless.
+96	p326	Well, chattelah.
+96	p335	Well, tablea.
+96	p374	O chadler!
+97	karenE	Big rigs of us.
+97	karenF	Big rigs of us.
+97	p326	A great so vast.
+97	p335	The grades of us.
+97	p374	They gripe so vast,
+98	karenE	Hotel Porterfino.
+98	karenF	Hotel Gordovina.
+98	p326	I tell what if he not.
+98	p335	Hotel Porofina.
+98	p374	I tell Portofino,
+99	karenE	S t i a chell timber sports
+99	karenF	S-t-i-a-gell team of sports.
+99	p326	Still to missport.
+99	p335	Still timberspoet.
+99	p374	Stealth in the sports.
+100	karenE	Dry, d'ye be?
+100	karenF	Drive Dv.
+100	p326	Drive T. D..
+100	p335	Five Tv.
+100	p374	Drive Tv.
+101	karenE	May time and may fair.
+101	karenF	My time and my death.
+101	p326	Made home and made fair.
+101	p335	May ten and May say.
+101	p374	May time and may fair.
+102	karenE	American pickers.
+102	karenF	American fetus,
+102	p326	I'm Erkin Pekas.
+102	p335	American Beckyves.
+102	p374	American pickers.
+103	karenE	Chasing speed.
+103	karenF	Chasing speed
+103	p326	Chasing speed.
+103	p335	Chasing speed.
+103	p374	Chasing speed.
+104	karenE	Bobby had takes two.
+104	karenF	Bobby takes two.
+104	p326	Barbie takes two.
+104	p335	Barbie takes two.
+104	p374	Bobby, it takes two.
+105	karenE	Ushen's twill.
+105	karenF	Ushans twelve.
+105	p326	Not in swipe.
+105	p335	Ocean swell.
+105	p374	Ushen's twelve.
+106	karenE	If be I.
+106	karenF	It's beyond.
+106	p326	Fbi.
+106	p335	If be a.
+106	p374	Fbi.
+107	karenE	The surgery shit.
+107	karenF	The surgery shit.
+107	p326	The sagery ship.
+107	p335	The surgery ship.
+107	p374	The surgery ship.
+108	karenE	American death.
+108	karenF	American debt.
+108	p326	American dub.
+108	p335	I'm Eric in debt.
+108	p374	American dad.
+109	karenE	Swing gp.
+109	karenF	Swing gp
+109	p326	It's when Gp.
+109	p335	Swim gp.
+109	p374	It's when Gp.
+110	karenE	The big red.
+110	karenF	The big way.
+110	p326	The big one.
+110	p335	The big way.
+110	p374	The big web.
+111	karenE	Austin.
+111	karenF	Austin.
+111	p326	Boston.
+111	p335	Austin.
+111	p374	Austin.
+112	karenE	Destination, ex.
+112	karenF	Destination, X.
+112	p326	Destination acts.
+112	p335	Destination X.
+112	p374	Destination X.
+113	karenE	The real housewives of London.
+113	karenF	The real housewives of London.
+113	p326	The rear house was at London.
+113	p335	The real housewives of London.
+113	p374	The real housewives of London.
+114	karenE	Myth busters.
+114	karenF	Midgusters.
+114	p326	Myths, those.
+114	p335	Lipsters.
+114	p374	Niftestes.
+115	karenE	Chicago met.
+115	karenF	She called on me.
+115	p326	Chicago Mead.
+115	p335	Chicago, mad.
+115	p374	It's cargo, mad.
+116	karenE	That pacific sports show.
+116	karenF	That pacific sports show.
+116	p326	That Pacific Sports Show.
+116	p335	A pacific sports show.
+116	p374	That was a fixed-port show.
+117	karenE	Harble histories.
+117	karenF	Harble histories.
+117	p326	Horrible histories.
+117	p335	Harbaugh Histfeeds.
+117	p374	Harble histories.
+118	karenE	Sambolin.
+118	karenF	Summerland.
+118	p326	Someone.
+118	p335	Someone.
+118	p374	Some one.
+119	karenE	Just four.
+119	karenF	Just for.
+119	p326	Dustful.
+119	p335	This fall,
+119	p374	Thus,
+120	karenE	Christmas house wars.
+120	karenF	Christmas house walls.
+120	p326	Christmas house was.
+120	p335	Christmas house wars.
+120	p374	Christmas has wars.
+121	karenE	Lg is ear and use L.
+121	karenF	L. J. Searon, use L.
+121	p326	I'll just hear a needle.
+121	p335	Oh, jazeer and user.
+121	p374	I'll chisel you, so.
+122	karenE	Jubble you in, B. O..
+122	karenF	Jubble you in, B, O.
+122	p326	W. n. d. o.
+122	p335	Double your M. B. L..
+122	p374	W. M. B. L..
+123	karenE	Turn up respect.
+123	karenF	Turn up respect.
+123	p326	Turn up respect.
+123	p335	Hairnut for spec.
+123	p374	Turn up respect.
+124	karenE	Father Brown.
+124	karenF	Father Brown.
+124	p326	Father Brown,
+124	p335	Hath a brown?
+124	p374	Tell the brim.
+125	karenE	Then they.
+125	karenF	Them.
+125	p326	Bene.
+125	p335	Lame.
+125	p374	Bannie.
+126	karenE	Uh-huh.
+126	karenF	Uh?
+126	p326	Affle.
+126	p335	Afford.
+126	p374	Afford.
+127	karenE	Ugliest house in America.
+127	karenF	Dougley is housing America.
+127	p326	At this house in America,
+127	p335	Of his house in America.
+127	p374	Of the latest house in America.
+128	karenE	J.
+128	karenF	Jack.
+128	p326	D'ar
+128	p335	
+128	p374	So,
+129	karenE	Nigella's Christmas kitchen.
+129	karenF	Nigella's Christmas kitchen.
+129	p326	My jealous Christmas, Kate June.
+129	p335	They had jealous Christmas kitchen.
+129	p374	Nigella's Christmas kitchen.
+130	karenE	Find my country house Australia.
+130	karenF	Find my country house Australia.
+130	p326	Find my country house astray.
+130	p335	Find my country-house as well, you.
+130	p374	Find my country house astrayly.
+131	karenE	Longly grub and hood.
+131	karenF	Longly rubbing her.
+131	p326	One life of a new.
+131	p335	Long live Robin Hood.
+131	p374	Long live Robin Hood.
+132	karenE	My favorite mashin.
+132	karenF	My favourite mushin.
+132	p326	With favourite motion.
+132	p335	My favourite Martian.
+132	p374	My favorite mushin,
+133	karenE	Get on extra.
+133	karenF	Get on extra.
+133	p326	It's on extra.
+133	p335	Hit on extra.
+133	p374	That on extra.
+134	karenE	Majorly.
+134	karenF	Major League.
+134	p326	Majorly.
+134	p335	Majorly.
+134	p374	Majorly.
+135	karenE	Recipe of the year.
+135	karenF	Recipe of the year.
+135	p326	Recipe of the year.
+135	p335	Recipe of the year.
+135	p374	Verse up here of the year.
+136	karenE	Afternoon briefing.
+136	karenF	After an engraving.
+136	p326	After new briefing.
+136	p335	Aton in briefing.
+136	p374	Afternoon briefing.
+137	karenE	Chance.
+137	karenF	John.
+137	p326	Tom.
+137	p335	Chand.
+137	p374	Chum.
+138	karenE	George Clark's building home.
+138	karenF	George Clark's building home.
+138	p326	George Clark's building home.
+138	p335	Sourish cock spilled in hand.
+138	p374	George Clark's building home.
+139	karenE	Dirty John.
+139	karenF	Daddy John.
+139	p326	Dirty John.
+139	p335	Dirty John.
+139	p374	Dirty John.
+140	karenE	Tip.
+140	karenF	Two.
+140	p326	So?
+140	p335	That's
+140	p374	Two.
+141	karenE	Shedlin.
+141	karenF	Shitlin'.
+141	p326	Challen.
+141	p335	Chevlin.
+141	p374	Cat-long
+142	karenE	The yoke surveyed.
+142	karenF	The yoke survey.
+142	p326	The Yorkshire that.
+142	p335	The yacht-cheve,
+142	p374	The Yorkshire vet,
+143	karenE	Not gunda.
+143	karenF	Not under.
+143	p326	My tender.
+143	p335	Like thunder.
+143	p374	Night, thunder.
+144	karenE	Australian survivor.
+144	karenF	Australian survival.
+144	p326	Australians of Iber.
+144	p335	Australian survivor.
+144	p374	Australians of Iber.
+145	karenE	It's academic.
+145	karenF	It's academic.
+145	p326	It's academic.
+145	p335	It's a cure.
+145	p374	It's academic.
+146	karenE	Not.
+146	karenF	Not.
+146	p326	Pods.
+146	p335	Ouch.
+146	p374	That's.
+147	karenE	Crime investigation Australia.
+147	karenF	Crime investigation Australia.
+147	p326	Time investigation Australia.
+147	p335	Pranada investigation Australia.
+147	p374	Crime investigation Australia.
+148	karenE	Jin will.
+148	karenF	Jin will.
+148	p326	Genoa.
+148	p335	Shanewell,
+148	p374	Janewell.
+149	karenE	The last samurai.
+149	karenF	The last center.
+149	p326	The last samurai.
+149	p335	The last time you were.
+149	p374	The last samurai.
+150	karenE	And syllable houses.
+150	karenF	And syllable houses.
+150	p326	They sellable houses.
+150	p335	And salivable hazards.
+150	p374	And syllable hazards.

@@ -18,5 +18,6 @@ void games_keep_key(enum ui_key key, int64_t until_ms);
 void games_lift_key(enum ui_key key);
 void games_describe_json(char *out, size_t size);
 int games_files(const struct ui_game_file **files);
+unsigned games_files_generation(void);
 
 #endif

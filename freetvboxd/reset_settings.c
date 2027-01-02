@@ -64,6 +64,7 @@ static const struct reset_file files[] = {
   {"tailnet/state/", RESET_CLEARED},
   {"tailnet/status.json", RESET_CLEARED},
   {"tvheadend-apps.password", RESET_CLEARED},
+  {"voice-use.txt", RESET_CLEARED},
   {"volume.txt", RESET_CLEARED},
   {".write-check", RESET_KEPT},
   {"aborted-recordings.txt", RESET_KEPT},

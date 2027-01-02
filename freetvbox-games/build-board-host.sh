@@ -32,13 +32,13 @@ cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvbox-games -Ifreetvboxd -Iui -Ibu
   -o $out/golf-capture freetvbox-games/golf_capture.c freetvbox-games/golf_board.c \
   freetvbox-games/golf_effects.c ui/ui_golf_roll.c \
   freetvbox-games/board_text.c build/generated/fonts.c freetvbox-games/sprite_core.c \
-  freetvbox-games/sprite_sheet.c freetvbox-games/jpeg_decode.c ui/ui_golf_rules.c ui/ui_game_difficulty.c \
+  freetvbox-games/sprite_sheet.c freetvbox-games/jpeg_decode.c ui/ui_golf_rules.c ui/ui_golf_match.c ui/ui_game_players.c ui/ui_game_difficulty.c \
   freetvbox-games/board_art.c freetvboxd/game_art_pack_files.c freetvboxd/sha256.c \
   build/generated/game_art_pack_table.c build/generated/board_art_files.c \
   freetvboxd/lodepng/lodepng.c -lm -lpthread
 cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvboxd -Iui -Ibuild/generated \
   -o $out/board-session-check freetvbox-games/board_session_check.c ui/ui_racer_rules.c ui/ui_game_difficulty.c \
-  ui/ui_golf_rules.c ui/ui_bricks_rules.c -lm -lpthread
+  ui/ui_golf_rules.c ui/ui_golf_match.c ui/ui_game_players.c ui/ui_bricks_rules.c -lm -lpthread
 cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvbox-games -Ifreetvboxd -Iui -Ibuild/generated \
   -o $out/board-game-capture freetvbox-games/board_game_capture.c freetvbox-games/snake_board.c \
   freetvbox-games/bricks_board.c freetvbox-games/board_field.c freetvbox-games/board_autopilot.c \

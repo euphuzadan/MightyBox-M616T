@@ -17,10 +17,18 @@ main() {
   ./recorder/build.sh > /dev/null
   ./freetvboxd/build.sh > /dev/null
   ./web-app/build.sh > /dev/null
+  refuse_test_switches freetvboxd/freetvboxd
   collect_update_set
   sh tools/licences.sh "$out/licences"
   sh tools/source-bundle.sh "$version" "build/release/v$version-source" third-party
   collect_game_art
+}
+
+refuse_test_switches() {
+  ! LC_ALL=C grep -qaE 'FOREIGN STREAM TEST|WIFI MEMORY TEST' "$1" || {
+    echo "$1 has a switch of a test build" >&2
+    exit 1
+  }
 }
 
 collect_update_set() {

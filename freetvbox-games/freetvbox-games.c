@@ -228,7 +228,7 @@ static void run_loop(const struct game_core *core, struct game_shared *shared,
       clock_gettime(CLOCK_MONOTONIC, &deadline);
       continue;
     }
-    core->set_buttons(shared->buttons);
+    core->set_buttons(shared->buttons[0], shared->buttons[1]);
     shared->frame_serial++;
     __sync_synchronize();
     core->run_frame();

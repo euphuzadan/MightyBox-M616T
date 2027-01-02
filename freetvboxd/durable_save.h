@@ -3,7 +3,7 @@
 
 #include <stdio.h>
 
-#define DURABLE_SAVE_SLOTS 8
+#define DURABLE_SAVE_SLOTS 12
 #define DURABLE_SAVE_POLL_MS 100
 
 typedef void (*durable_save_fill)(FILE *file);

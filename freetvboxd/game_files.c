@@ -118,6 +118,12 @@ int game_system_fills(enum game_system system) {
   return info && info->fills;
 }
 
+int game_system_second_player(enum game_system system) {
+  return system == GAME_SYSTEM_NES || system == GAME_SYSTEM_SNES ||
+    system == GAME_SYSTEM_MEGA_DRIVE || system == GAME_SYSTEM_MASTER_SYSTEM ||
+    system == GAME_SYSTEM_PLAYSTATION || system == GAME_SYSTEM_ATARI_2600;
+}
+
 int game_system_has_backdrop(enum game_system system) {
   const struct game_system_info *info = game_system_info(system);
   return info && info->backdrop;

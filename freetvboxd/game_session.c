@@ -43,7 +43,7 @@ static pid_t runner = -1;
 static struct held_key held[GAME_SESSION_BUTTONS];
 static uint32_t lifted_button;
 static int64_t lifted_ms;
-static uint32_t pad_held;
+static uint32_t pad_held[GAME_PLAYERS];
 static uint32_t shown_serial;
 static uint32_t frame_copy[GAME_FRAME_WIDTH * GAME_FRAME_HEIGHT];
 static uint32_t frames_seen[2][GAME_FRAME_WIDTH * GAME_FRAME_HEIGHT];
@@ -288,7 +288,7 @@ void game_session_press(uint32_t button) {
   const int64_t tap_end_ms = from_ms + TAP_HOLD_MS;
   const int longer_hold = slot->button == button && slot->release_ms > tap_end_ms;
   *slot = (struct held_key){button, from_ms, longer_hold ? slot->release_ms : tap_end_ms};
-  if (!lifted) shared->buttons |= button;
+  if (!lifted) shared->buttons[0] |= button;
 }
 
 int game_session_hold_until(uint32_t button, int64_t until_ms) {
@@ -304,11 +304,12 @@ void game_session_lift(uint32_t button) {
   slot->button = 0;
   lifted_button = button;
   lifted_ms = monotonic_ms();
-  shared->buttons &= ~button;
+  shared->buttons[0] &= ~button;
 }
 
-void game_session_hold(uint32_t buttons) {
-  pad_held = buttons;
+void game_session_hold(uint32_t first_player, uint32_t second_player) {
+  pad_held[0] = first_player;
+  pad_held[1] = second_player;
 }
 
 void game_session_release_due(void) {
@@ -320,7 +321,8 @@ void game_session_release_due(void) {
     if (now >= held[i].release_ms) held[i].button = 0;
     else if (now >= held[i].from_ms) still |= held[i].button;
   }
-  shared->buttons = still | pad_held;
+  shared->buttons[0] = still | pad_held[0];
+  shared->buttons[1] = pad_held[1];
 }
 
 int game_session_frame(struct game_frame *frame) {
@@ -406,7 +408,7 @@ static pid_t spawn(const char *program, char *const *arguments) {
   seen_height = 0;
   memset(held, 0, sizeof held);
   lifted_button = 0;
-  pad_held = 0;
+  memset(pad_held, 0, sizeof pad_held);
   shown_serial = 0;
   return child;
 }

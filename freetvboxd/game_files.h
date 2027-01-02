@@ -43,6 +43,7 @@ struct game_file_entry {
 const struct game_system_info *game_system_info(enum game_system system);
 int game_system_fills(enum game_system system);
 int game_system_has_backdrop(enum game_system system);
+int game_system_second_player(enum game_system system);
 void game_fill_note(char *out, size_t size);
 void game_backdrop_note(char *out, size_t size);
 enum game_system game_system_from_flag(const char *flag);
