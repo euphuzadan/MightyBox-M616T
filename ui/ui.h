@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "ui_address_rules.h"
 #include "ui_game_difficulty.h"
+#include "ui_game_players.h"
 #include "ui_parental_rules.h"
 #include "ui_ratings.h"
 
@@ -789,6 +790,7 @@ struct ui_bluetooth {
 };
 
 #define UI_GAME_PAD_FOUND_LIMIT 4
+#define UI_GAME_PADS 2
 #define UI_ADDRESS_TEXT 18
 
 enum ui_game_pad_result {
@@ -804,13 +806,19 @@ struct ui_game_pad_found {
   char name[UI_TEXT];
 };
 
+struct ui_saved_game_pad {
+  char address[UI_ADDRESS_TEXT];
+  char name[UI_TEXT];
+  int connected;
+  int pressed;
+};
+
 struct ui_game_pad {
   int searching;
   int pairing;
   int saved;
-  int connected;
   enum ui_game_pad_result result;
-  char name[UI_TEXT];
+  struct ui_saved_game_pad pads[UI_GAME_PADS];
   int found_count;
   struct ui_game_pad_found found[UI_GAME_PAD_FOUND_LIMIT];
 };
@@ -827,6 +835,7 @@ struct ui_game_choices {
   int simple;
   enum ui_game_voice voice;
   int music;
+  struct game_players players;
 };
 
 #define UI_EXTRA_BUTTON_LIMIT 8
@@ -909,8 +918,8 @@ struct ui_settings_handlers {
   void (*search_game_pads)(void);
   void (*pair_game_pad)(const char *address);
   void (*cancel_game_pad_search)(void);
-  void (*forget_game_pad)(void);
-  void (*select_game_pad)(int, struct ui_game_pad *);
+  void (*forget_game_pad)(const char *address);
+  void (*swap_game_pads)(void);
   void (*set_game_tips_seen)(int seen);
   void (*set_game_choices)(int game, const struct ui_game_choices *choices);
   void (*play_game)(int game);
@@ -923,7 +932,6 @@ struct ui_settings_handlers {
   void (*remove_button)(int button);
   void (*set_follow_late_programmes)(int enabled);
   void (*set_network_symbol_always)(int always);
-  void (*set_pip_focus_border)(int shown);
 };
 
 struct ui_game_picture {
@@ -1287,7 +1295,6 @@ void ui_live_format(const char *text, const char *brief);
 void ui_set_player_handlers(ui_play_fn play, ui_stop_fn stop, ui_pause_fn pause);
 void ui_set_pip_handlers(const struct ui_pip_handlers *handlers);
 void ui_set_pip_corner(int corner);
-void ui_set_pip_focus_border(int shown);
 int ui_pip_open(void);
 int ui_pip_sync(const struct ui_pip_truth *truth);
 void ui_pip_set_window_bars(int narrow_picture);
@@ -1354,6 +1361,18 @@ int ui_box_message_showing(void);
 void ui_show_refusal(const char *message);
 void ui_show_learning(enum ui_key wanted, int step, int steps, int skippable);
 void ui_show_volume(int level, int muted);
+
+enum ui_sound_hint { UI_SOUND_HINT_VOICE, UI_SOUND_HINT_WEB_APP, UI_SOUND_HINT_COUNT };
+enum ui_sound_path { UI_SOUND_PATH_BOX_VOLUME, UI_SOUND_PATH_BITSTREAM, UI_SOUND_PATH_STARTING };
+
+struct ui_box_sound {
+  int level;
+  int muted;
+  enum ui_sound_path path;
+  enum ui_sound_hint hint;
+};
+
+void ui_set_box_sound(const struct ui_box_sound *sound);
 void ui_show_home(void);
 enum ui_welcome_page { UI_WELCOME_PAGE_NONE, UI_WELCOME_PAGE_VIDEO, UI_WELCOME_PAGE_NO_VIDEO };
 enum ui_welcome_answer { UI_WELCOME_ANSWER_NONE, UI_WELCOME_ANSWER_START, UI_WELCOME_ANSWER_SKIP };
@@ -1369,6 +1388,11 @@ int ui_shows_video(void);
 void ui_welcome_finish(void);
 void ui_set_welcome_video_handler(void (*open)(void));
 void ui_set_welcome_video_available(int available);
+
+struct ui_settings_row_name {
+  const char *title;
+  char path[UI_LONG_TEXT];
+};
 
 enum ui_place {
   UI_PLACE_NONE,
@@ -1468,7 +1492,44 @@ enum ui_place {
   UI_PLACE_KIDS_SETTINGS,
   UI_PLACE_NETWORK_SYMBOL,
   UI_PLACE_IP_ADDRESS,
-  UI_PLACE_PIP_FOCUS_BORDER,
+  UI_PLACE_PARENTAL_CONTROLS,
+  UI_PLACE_HIDE_CHANNELS,
+  UI_PLACE_ADD_CHANNELS,
+  UI_PLACE_SHARE_RECORDINGS,
+  UI_PLACE_SCROLL_BARS,
+  UI_PLACE_AWAY_FROM_HOME,
+  UI_PLACE_PAIRED_COMPUTERS,
+  UI_PLACE_KIDS_SHOW,
+  UI_PLACE_KIDS_CHANNELS,
+  UI_PLACE_KIDS_RECORDINGS,
+  UI_PLACE_KIDS_GAMES,
+  UI_PLACE_KIDS_LIMIT,
+  UI_PLACE_KIDS_LOCK,
+  UI_PLACE_KIDS_BUTTONS,
+  UI_PLACE_KIDS_BEDTIME,
+  UI_PLACE_KIDS_INTRO,
+  UI_PLACE_APP_LOGIN,
+  UI_PLACE_TUNER_SHARING,
+  UI_PLACE_RADIO_MOVE,
+  UI_PLACE_RADIO_DIM,
+  UI_PLACE_RADIO_BLACK,
+  UI_PLACE_RATING_LIMIT,
+  UI_PLACE_BLOCKED_CHANNELS,
+  UI_PLACE_UNRATED,
+  UI_PLACE_PIN_WHEN,
+  UI_PLACE_UNLOCK_DURATION,
+  UI_PLACE_SETTINGS_LOCK,
+  UI_PLACE_RESTART_NOW,
+  UI_PLACE_RESET_SETTINGS,
+  UI_PLACE_RADIO_MENU,
+  UI_PLACE_FOUR_THREE,
+  UI_PLACE_PICTURE_RATE,
+  UI_PLACE_CHANNEL_SCAN,
+  UI_PLACE_OWN_STREAMS,
+  UI_PLACE_MAKE_ROOM,
+  UI_PLACE_AUTO_DELETE,
+  UI_PLACE_KEEP_DELETED,
+  UI_PLACE_PLAY_NEXT,
   UI_PLACE_COUNT,
 };
 
@@ -1495,9 +1556,37 @@ enum ui_voice_block {
   UI_VOICE_BLOCK_QUESTION,
 };
 
+enum ui_voice_spot {
+  UI_VOICE_SPOT_MENU,
+  UI_VOICE_SPOT_LIVE_TV,
+  UI_VOICE_SPOT_GUIDE,
+  UI_VOICE_SPOT_RECORDINGS,
+  UI_VOICE_SPOT_SETTINGS,
+};
+
+struct ui_voice_scene {
+  enum ui_voice_spot spot;
+  int playing;
+  int place_can_be_lost;
+  int picture_in_picture;
+  int settings_locked;
+  int full_screen;
+  unsigned playback_asks;
+  int asks_pin;
+  int game;
+  int favourites_radio;
+  int favourites_only;
+};
+
+void ui_voice_scene(struct ui_voice_scene *out);
 void ui_open_place(enum ui_place place);
+void ui_play_game_file(const char *path);
 int ui_open_programme(uint32_t event_id);
 int ui_zap_channel(int delta);
+int ui_zap_number(int delta);
+int ui_channel_asks_pin(int number);
+int ui_channel_number_blocked(int number);
+void ui_choose_favourites_only(int radio, int only);
 int ui_playback(enum ui_playback command);
 int ui_stop_live(void);
 int ui_show_now_playing(void);
@@ -1509,6 +1598,8 @@ void ui_watch_recording(int index, enum ui_recording_action action);
 void ui_watch_recording_from_web(int index);
 int ui_follow_recording(int index);
 void ui_leave_for_standby(void);
+const char *ui_return_after_standby(void);
+const char *ui_standby_note_kind(void);
 int ui_watching_recording(void);
 void ui_handle_key(enum ui_key key);
 void ui_apply_key(enum ui_key key);
@@ -1598,6 +1689,7 @@ void ui_set_radio_menu(int shown);
 void ui_set_kids_row(int shown);
 void ui_show_kids_row(void);
 int ui_kids_in_menu(void);
+int ui_games_menu_shown(void);
 int ui_radio_menu(void);
 void ui_set_scroll_bar_inset(int design_px);
 void ui_set_game_tips_seen(int seen);
@@ -1606,6 +1698,7 @@ void ui_set_game_picture(const struct ui_game_picture *picture);
 void ui_set_games_handlers(const struct ui_games_handlers *handlers);
 void ui_set_game_thumbs_loader(int (*load)(int game, struct ui_game_thumbs *out));
 void ui_set_board_handlers(const struct ui_board_handlers *handlers);
+void ui_set_board_ready(int (*ready)(const char *game));
 void ui_set_board_timing(void (*read)(struct ui_board_timing *timing));
 void ui_games_board_frame_ready(void);
 int ui_game_cover_open(void);
@@ -1631,6 +1724,8 @@ const char *ui_game_system_name(enum ui_game_system system);
 void ui_set_game_best(const char *game, int best);
 int ui_game_playing(void);
 int ui_game_file_showing(void);
+int ui_game_paused(void);
+int ui_game_ok_pauses(void);
 int ui_game_board_showing(void);
 int ui_game_built_in_showing(void);
 void ui_game_interrupt(void);
@@ -1661,6 +1756,10 @@ int ui_still_there_asking(void);
 void ui_game_quit(void);
 void ui_set_game_gate(int (*allowed)(const char *game));
 void ui_games_note_press_source(int sends_release, int held);
+void ui_games_note_press_player(int player);
+void ui_games_note_pads(int two_pads);
+int ui_game_for_two(void);
+int ui_game_player_to_play(void);
 void ui_games_handle_play_release(enum ui_key key);
 int ui_games_handle_play_held(enum ui_key key);
 void ui_game_file_failed(const char *message);
@@ -1816,15 +1915,41 @@ struct ui_voice_handlers {
   void (*record)(uint32_t event_id, int series);
 };
 
+#define UI_VOICE_LIST_LIMIT 40
+
+struct ui_voice_list_row {
+  char title[UI_LONG_TEXT];
+  char detail[UI_LONG_TEXT * 2];
+  int stays_open;
+};
+
+struct ui_voice_list_handlers {
+  void (*choose)(int row);
+  void (*undo)(void);
+};
+
+void ui_set_voice_list_handlers(const struct ui_voice_list_handlers *handlers);
+int ui_voice_list_open(const char *heard, const struct ui_voice_list_row *rows, int count);
+int ui_voice_list_showing(void);
+int ui_voice_list_row(void);
+void ui_voice_show_undo(const char *done);
+int ui_voice_undo_showing(void);
+int ui_voice_listening(void);
+int ui_voice_in_field(void);
+int ui_voice_working(void);
+void ui_make_room_for_voice_list(void);
+void ui_voice_open_result(const struct ui_voice_result *result, void (*reopen)(void));
+void ui_voice_keep_results(struct ui_voice_result *kept, const struct ui_voice_result *found,
+  int count);
+void ui_voice_place_detail(enum ui_place place, char *out, size_t size);
 void ui_set_voice_handlers(const struct ui_voice_handlers *handlers);
 void ui_voice_show(const struct ui_voice_view *view);
 void ui_voice_set_level(int level);
 void ui_voice_confirm_record(const char *title, const char *when, uint32_t event_id);
 void ui_voice_confirm_place(enum ui_place place, const char *note);
 void ui_place_name(enum ui_place place, const char **title, const char **path);
+int ui_settings_row_name(int index, struct ui_settings_row_name *out);
 void ui_voice_show_results(const char *heard, const struct ui_voice_result *results, int count);
-void ui_voice_open_winner(const char *heard, const struct ui_voice_result *results, int count,
-  int winner);
 void ui_voice_hide(void);
 void ui_voice_show_help(void);
 int ui_voice_showing_results(void);
@@ -1977,6 +2102,7 @@ void ui_text_field_current(struct ui_text_field *field);
 int ui_text_field_fill(const struct ui_text_fill *fill);
 void ui_text_field_add_words(const char *words);
 int ui_search_take_query(char query[UI_TEXT]);
+int ui_search_on_results(void);
 void ui_search_show_results(const char *query, const struct ui_voice_result *results, int count);
 void ui_open_search(void);
 void ui_open_games_search(void);

@@ -17,7 +17,7 @@ It's quicker to type on your phone: open the [web app](/using-web-app) while Sea
 
 ## Voice search
 
-Hold the mic button, say what you want, and let go. You need the Fetch Bluetooth remote for this, so [pair it](/remotes#fetch-bluetooth-remote) first.
+Hold the mic button, say what you want, and let go only when you've finished speaking. You need the Fetch Bluetooth remote for this, so [pair it](/remotes#fetch-bluetooth-remote) first.
 
 ![The Speak now panel while the mic button is held.](/screens/voice-listening.png)
 
@@ -25,26 +25,31 @@ The box works out what you said by itself, so your voice never goes over the int
 
 Try some of these:
 
-| Say                                  | What happens                                                |
-| ------------------------------------ | ----------------------------------------------------------- |
-| "ABC" or "Channel 7"                 | Changes to that channel                                     |
-| "Watch The Chase"                    | Switches to the channel that's showing it                   |
-| "Find Bluey"                         | Looks in the guide and your recordings                      |
-| "Record Gruen" or "Record this"      | Sets it to record                                           |
-| "Remind me about Gruen"              | Sets a reminder                                             |
-| "What's on"                          | Shows what you're watching                                  |
-| "What's on tonight"                  | Opens the guide at 7pm                                      |
-| "Go to live"                         | Jumps back to live after you pause or rewind                |
-| "Pause", "Play", "Stop" or "Go back" | Does what the button does                                   |
-| "Subtitles on"                       | Turns the subtitles on                                      |
-| "Sleep in 30 minutes"                | Sets the sleep timer                                        |
-| "Show favourites"                    | Shows only your favourite channels                          |
-| "Play snake"                         | Starts the game                                             |
-| "Wi-Fi" or "Disk space"              | Opens that page in Settings                                 |
-| "Volume up" or "Mute"                | Changes the volume of the TV itself. Not every TV allows it |
+| Say                                | What happens                                                          |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| "ABC" or "Channel 7"               | Changes to that channel                                               |
+| "The Chase"                        | Lists it with when it's on, and your recordings of it                 |
+| "Record Gruen" or "Record this"    | Lists Record and Record series, so you can choose                     |
+| "Remind me about Gruen"            | Lists the reminder for the next showing                               |
+| "What's on"                        | Shows what you're watching                                            |
+| "What's on tonight"                | Opens the guide at 7pm                                                |
+| "Go to live"                       | Jumps back to live after you pause or rewind                          |
+| "Pause", "Play" or "Go back"       | Does what the button does                                             |
+| "Subtitles on"                     | Turns the subtitles on                                                |
+| "Sleep in 30 minutes" or "Standby" | Lists it, and OK does it                                              |
+| "Show favourites"                  | Shows only your favourite channels                                    |
+| "Mini golf" or "Play snake"        | Starts the game                                                       |
+| "Wi-Fi" or "Disk space"            | Opens that page in Settings                                           |
+| "Volume up" or "Mute"              | Changes the volume of the TV, or of the box if the TV doesn't take it |
 
-If more than one thing matches, pick the one you meant from the list.
+If there's a clear match, the box does what you said straight away. For the next 6 seconds, you can press Back to undo it. If the box changes its own volume because the TV doesn't take it, Back doesn't undo that. Say the opposite instead, like "Unmute" or "Volume down".
 
-![Voice search results with programmes and recordings.](/screens/voice-results.png)
+If there's no clear match, you get a list with the likeliest one first. Press OK on the one you meant, or Back to close the list.
+
+![The voice list with programmes and recordings.](/screens/voice-results.png)
+
+Anything that's hard to take back always comes up as a list first: recording, stopping, standby and the sleep timer. So does changing the channel, opening a page or starting a game while you're watching a recording or have paused live TV, because you'd lose your place.
+
+Changed your mind? Press any button before the answer comes, and the box ignores what you said.
 
 To turn it off, go to Settings › Power and remote › Voice search. The setting is there once the remote is paired.

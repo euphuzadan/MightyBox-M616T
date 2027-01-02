@@ -5,11 +5,20 @@ description: What to do when there's no picture, a channel is missing, the remot
 
 # Troubleshooting
 
-> **Freetvbox reference only.** For MightyBox RC4, [report issues here](#bug-reports). Skip the installer, reset, repair and update steps described below.
+> **Freetvbox reference only.** For MightyBox RC5, [report issues here](#bug-reports). Skip the installer, reset, repair and update steps described below.
 
 If you're not sure what's wrong, open Settings › System › Status. It checks the signal, the hard drive, the network and more, and a row with a problem shows a warning. Press OK on the row for the details.
 
 ![The Signal details in Status, with the strength and errors of each channel group.](/screens/status.png)
+
+## "Starting up" stays on the screen
+
+Freetvbox normally starts in under a minute. If "Starting up" is still there after 15 minutes, check the hard drive first. If the TV shows "The hard drive isn't working" instead, go to [Failed hard drive](/hard-drive).
+
+1. Switch the box off at the wall, wait a minute and switch it on again. Give it another 15 minutes.
+2. If the menu appears, [download the recordings](/using-web-app#downloads) you want to keep and [save a backup](/backup) straight away. The drive may be failing.
+3. If it doesn't, follow [Drive already dead](/hard-drive#drive-already-dead) as far as the check. If the check says that the hard drive is "not in use", Freetvbox didn't start from it, and a failing drive is the most likely cause.
+4. If you're stuck, post what the check says in [Discussions](https://github.com/furey/freetvbox/discussions).
 
 ## No picture
 
@@ -40,6 +49,12 @@ If a channel isn't in the list at all, scan again in Settings › Channels › A
 - In the meantime, your phone works as a remote in the [web app](/using-web-app).
 
 If the box is fine but the TV doesn't turn on or off with it, see [TV power](/tv-power#troubleshooting).
+
+## The volume buttons don't work
+
+The Fetch remote needs a code for your brand of TV before its volume and mute buttons do anything. It takes a couple of minutes: see [Volume buttons](/remotes#volume-buttons).
+
+If there's no sound and the TV shows "Muted", "Volume 0" or a crossed-out speaker, see [The "Muted" sign](/remotes#muted).
 
 ## "TV, radio and video can't be played"
 
@@ -79,12 +94,6 @@ If the drive is full but you haven't recorded much, [old Fetch recordings](/reco
 ## "The disk is wearing out" or "The disk is failing"
 
 [Download the recordings](/using-web-app#downloads) you want to keep and [save a backup](/backup), today if you can. Then read [Failed hard drive](/hard-drive).
-
-## The Freetvbox menu doesn't appear
-
-Switch the box off at the wall, wait a minute and switch it on again. Do that a few times if you have to.
-
-If it comes back, download the recordings you care about straight away, because the hard drive may be on its way out. If it doesn't, see [what to do about a dead drive](/hard-drive#drive-already-dead).
 
 ## The box restarts by itself
 

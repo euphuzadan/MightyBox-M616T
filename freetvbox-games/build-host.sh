@@ -18,7 +18,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ifreetvbox-games -Ifreetvboxd -Iui -Ibu
   ui/ui_bricks_rules.c \
   freetvbox-games/sprite_core.c freetvbox-games/sprite_sheet.c \
   freetvbox-games/jpeg_decode.c ui/ui_runner_rules.c ui/ui_racer_rules.c ui/ui_racer_look.c \
-  ui/ui_tennis_rules.c ui/ui_hold_rules.c ui/ui_game_difficulty.c ui/ui_golf_rules.c ui/ui_golf_roll.c \
+  ui/ui_tennis_rules.c ui/ui_hold_rules.c ui/ui_game_difficulty.c ui/ui_golf_rules.c ui/ui_golf_match.c ui/ui_game_players.c ui/ui_golf_roll.c \
   freetvbox-games/board_art.c freetvboxd/game_art_pack_files.c freetvboxd/sha256.c \
   build/generated/game_art_pack_table.c build/generated/board_art_files.c -lm -lpthread
 echo build/freetvbox-games/freetvbox-games-host

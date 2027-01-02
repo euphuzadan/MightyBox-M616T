@@ -13,16 +13,23 @@ failures=0
 main() {
   mkdir -p $out
   ln -sf $box_libraries/ld-linux-armhf.so.3 /lib/ld-linux-armhf.so.3
-  arm-linux-gnueabihf-gcc -std=gnu11 -Wall -Wextra -Werror -O2 -static -marm -march=armv7-a \
-    -mfpu=vfpv3-d16 -mfloat-abi=hard -Ifreetvboxd -o $out/check \
-    freetvbox-games/tests/restored_colours_check.c
+  build check -Ifreetvboxd
   for system in md nes snes sms gg gba a26; do check_place $system $runner $runner; done
   check_first_colour
+  build released-check -I$PWD/freetvbox-games/tests/released-1.0.15 -Ifreetvboxd
   check_place md $released $runner
   check_size
   [ $failures = 0 ] && echo "RESTORED COLOURS CHECK PASSED" && return
   echo "RESTORED COLOURS CHECK FAILED $failures"
   exit 1
+}
+
+build() {
+  local name=$1
+  shift
+  arm-linux-gnueabihf-gcc -std=gnu11 -Wall -Wextra -Werror -O2 -static -marm -march=armv7-a \
+    -mfpu=vfpv3-d16 -mfloat-abi=hard "$@" -o $out/$name \
+    freetvbox-games/tests/restored_colours_check.c
 }
 
 check_place() {
@@ -75,7 +82,9 @@ check_size() {
 }
 
 check() {
-  env LD_LIBRARY_PATH=$box_libraries $out/check $1 $2 "$(game $3)" $3 $4 $out/shared
+  local program=$out/check
+  [ $2 = $released ] && program=$out/released-check
+  env LD_LIBRARY_PATH=$box_libraries $program $1 $2 "$(game $3)" $3 $4 $out/shared
 }
 
 game() {

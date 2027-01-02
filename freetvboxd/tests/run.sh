@@ -8,7 +8,7 @@ tests=
 settings_sources="freetvboxd/settings.c freetvboxd/durable_file.c freetvboxd/durable_save.c \
   freetvboxd/monotonic.c ui/ui_title_text.c ui/ui_radio_rules.c ui/ui_pip_rules.c \
   freetvboxd/no_use.c freetvboxd/recording_rules.c freetvboxd/timeshift_rules.c \
-  ui/ui_playback_rules.c"
+  ui/ui_playback_rules.c ui/ui_game_players.c ui/ui_game_difficulty.c"
 no_switch=$out/test-switch
 player_switches="-DPLAYER_STUCK_SWITCH=\"$no_switch-stuck\" \
   -DPLAYER_OTHER_LIBRARY_SWITCH=\"$no_switch-other-library\" \
@@ -52,6 +52,8 @@ run_native_tests() {
   ./ui/embed-fonts.sh > /dev/null
   command -v node > /dev/null &&
     node freetvboxd/tests/make-update-fixtures.mjs $out/game_art_kit_fixture.h
+  command -v node > /dev/null &&
+    node freetvboxd/tests/make-settings-fixture.mjs $out/settings_rows_fixture.c
   command -v node > /dev/null && node tools/game-music.mjs --c $out/game_music.c > /dev/null
   check_vendor_calls
   check_folder_reads
@@ -181,7 +183,7 @@ compile_tests() {
     freetvboxd/bt_device_kind.c
   compile bt_pairing_test -Ifreetvboxd/tests/linux_headers -Ifreetvboxd -Iui \
     freetvboxd/tests/bt_pairing_test.c freetvboxd/bt_driver.c freetvboxd/bt_command.c \
-    freetvboxd/bt_hid_device.c freetvboxd/bt_second.c freetvboxd/bt_pad.c \
+    freetvboxd/bt_hid_device.c freetvboxd/bt_pad.c \
     freetvboxd/bt_pad_report.c freetvboxd/bt_bond.c freetvboxd/bt_keymap.c \
     freetvboxd/bt_connect_scan.c freetvboxd/sha256.c freetvboxd/bt_gatt_cache.c \
     freetvboxd/bt_device_kind.c freetvboxd/remote.c freetvboxd/voice_clip.c \
@@ -189,12 +191,27 @@ compile_tests() {
     freetvboxd/disk_flush.c freetvboxd/monotonic.c -lpthread
   compile bt_command_test -Ifreetvboxd freetvboxd/tests/bt_command_test.c freetvboxd/bt_command.c
   compile bt_restart_test -Ifreetvboxd/tests/linux_headers -Ifreetvboxd -Iui \
-    freetvboxd/tests/bt_restart_test.c freetvboxd/bt_second.c freetvboxd/bt_hid_device.c freetvboxd/bt_pad.c \
+    freetvboxd/tests/bt_restart_test.c freetvboxd/bt_hid_device.c freetvboxd/bt_pad.c \
     freetvboxd/bt_pad_report.c freetvboxd/bt_bond.c freetvboxd/bt_keymap.c \
     freetvboxd/bt_connect_scan.c freetvboxd/sha256.c freetvboxd/bt_gatt_cache.c \
     freetvboxd/bt_device_kind.c freetvboxd/remote.c freetvboxd/voice_clip.c \
     freetvboxd/voice_sbc.c freetvboxd/voice_link.c freetvboxd/voice_press.c \
     freetvboxd/disk_flush.c freetvboxd/monotonic.c -lpthread
+  compile bt_two_pads_test -Ifreetvboxd/tests/linux_headers -Ifreetvboxd -Iui \
+    freetvboxd/tests/bt_two_pads_test.c freetvboxd/bt_hid_device.c freetvboxd/bt_pad.c \
+    freetvboxd/bt_pad_report.c freetvboxd/bt_bond.c freetvboxd/bt_keymap.c \
+    freetvboxd/bt_connect_scan.c freetvboxd/sha256.c freetvboxd/bt_gatt_cache.c \
+    freetvboxd/bt_device_kind.c freetvboxd/remote.c freetvboxd/voice_clip.c \
+    freetvboxd/voice_sbc.c freetvboxd/voice_link.c freetvboxd/voice_press.c \
+    freetvboxd/disk_flush.c freetvboxd/monotonic.c freetvboxd/bluetooth.c \
+    freetvboxd/bt_driver.c freetvboxd/bt_command.c -lpthread
+  compile bt_voice_test -Ifreetvboxd/tests/linux_headers -Ifreetvboxd -Iui \
+    freetvboxd/tests/bt_voice_test.c freetvboxd/bt_hid_device.c freetvboxd/bt_pad.c \
+    freetvboxd/bt_pad_report.c freetvboxd/bt_bond.c freetvboxd/bt_keymap.c \
+    freetvboxd/bt_connect_scan.c freetvboxd/sha256.c freetvboxd/bt_gatt_cache.c \
+    freetvboxd/bt_device_kind.c freetvboxd/remote.c freetvboxd/voice_clip.c \
+    freetvboxd/voice_sbc.c freetvboxd/voice_press.c freetvboxd/disk_flush.c \
+    freetvboxd/monotonic.c freetvboxd/bt_driver.c freetvboxd/bt_command.c -lpthread
   compile bt_pad_test -Ifreetvboxd freetvboxd/tests/bt_pad_test.c freetvboxd/bt_pad_report.c
   compile xbox_shortcut_test -Ifreetvboxd freetvboxd/tests/xbox_shortcut_test.c
   compile guide_grab_test -Ifreetvboxd freetvboxd/tests/guide_grab_test.c freetvboxd/guide_grab.c \
@@ -231,10 +248,14 @@ compile_tests() {
     freetvboxd/monotonic.c freetvboxd/tv_ask_plan.c freetvboxd/tv_follow.c \
     freetvboxd/tv_power_report.c freetvboxd/tv_volume.c -lpthread
   compile tv_volume_test -include freetvboxd/tests/pretend_time.h -Ifreetvboxd -Iui \
-    freetvboxd/tests/tv_volume_test.c freetvboxd/tests/pretend_time.c \
+    freetvboxd/tests/tv_volume_test.c freetvboxd/tests/pretend_time.c freetvboxd/volume.c \
     freetvboxd/cec_messages.c freetvboxd/bt_keymap.c freetvboxd/remote.c \
     freetvboxd/monotonic.c freetvboxd/tv_ask_plan.c freetvboxd/tv_follow.c \
-    freetvboxd/tv_power_report.c freetvboxd/tv_volume.c -lpthread
+    freetvboxd/tv_power_report.c freetvboxd/tv_volume.c freetvboxd/durable_save.c \
+    freetvboxd/durable_file.c -lpthread
+  compile volume_way_back_test -Ifreetvboxd -Iui freetvboxd/tests/volume_way_back_test.c \
+    freetvboxd/volume.c freetvboxd/monotonic.c freetvboxd/durable_save.c \
+    freetvboxd/durable_file.c -lpthread
   compile voice_sbc_test -Ifreetvboxd freetvboxd/tests/voice_sbc_test.c freetvboxd/voice_sbc.c \
     freetvboxd/sha256.c
   compile voice_clip_test -Ifreetvboxd freetvboxd/tests/voice_clip_test.c freetvboxd/voice_clip.c \
@@ -242,7 +263,18 @@ compile_tests() {
   compile voice_press_test -Ifreetvboxd freetvboxd/tests/voice_press_test.c \
     freetvboxd/voice_press.c
   compile voice_intent_test -Ifreetvboxd -Iui freetvboxd/tests/voice_intent_test.c \
-    freetvboxd/voice_intent.c
+    freetvboxd/voice_intent.c freetvboxd/voice_store.c
+  local voice_parts="freetvboxd/voice_rank.c freetvboxd/voice_catalogue.c \
+    freetvboxd/voice_intent.c freetvboxd/voice_sounds.c freetvboxd/voice_store.c \
+    $out/settings_rows_fixture.c"
+  compile voice_rank_test -Ifreetvboxd -Iui freetvboxd/tests/voice_rank_test.c \
+    freetvboxd/voice_rank_thread.c freetvboxd/voice_rank_box.c $voice_parts -lpthread -lm
+  compile voice_undo_test -Ifreetvboxd -Iui freetvboxd/tests/voice_undo_test.c \
+    freetvboxd/voice_undo.c
+  compile voice_use_test "-DVOICE_USE_TEST=\"$out/voice-use.txt\"" -Ifreetvboxd -Iui freetvboxd/tests/voice_use_test.c \
+    freetvboxd/voice_use.c freetvboxd/durable_save.c freetvboxd/durable_file.c \
+    freetvboxd/monotonic.c -lpthread
+  compile voice_clips_test -Ifreetvboxd -Iui freetvboxd/tests/voice_clips_test.c $voice_parts -lm
   compile ad_breaks_test -Ifreetvboxd freetvboxd/tests/ad_breaks_test.c freetvboxd/ad_breaks.c \
     freetvboxd/ad_scan_rules.c -lm
   compile scan_turns_test -Iweb-app/scan web-app/tests/scan_turns_test.c web-app/scan/scan_turns.c
@@ -327,11 +359,16 @@ compile_tests() {
     freetvbox-games/tests/golf_board_test.c freetvbox-games/golf_board.c \
     freetvbox-games/golf_effects.c ui/ui_golf_roll.c freetvbox-games/board_text.c \
     build/generated/fonts.c freetvbox-games/sprite_core.c freetvbox-games/sprite_sheet.c \
-    freetvbox-games/jpeg_decode.c ui/ui_golf_rules.c ui/ui_game_difficulty.c -lm -lpthread
+    freetvbox-games/jpeg_decode.c ui/ui_golf_rules.c ui/ui_golf_match.c ui/ui_game_players.c \
+    ui/ui_game_difficulty.c freetvbox-games/board_art.c freetvboxd/game_art_pack_files.c \
+    freetvboxd/sha256.c build/generated/game_art_pack_table.c build/generated/board_art_files.c \
+    -lm -lpthread
   compile board_art_test -Ifreetvbox-games -Ifreetvboxd -Iui -Ibuild/generated \
     freetvbox-games/tests/board_art_test.c freetvbox-games/board_art.c \
     freetvboxd/game_art_pack_files.c freetvboxd/sha256.c build/generated/game_art_pack_table.c \
     build/generated/board_art_files.c ui/ui_racer_look.c -lm
+  compile game_marks_test -Ifreetvboxd -Iui -Ithird-party/lvgl -Ithird-party \
+    -DLV_CONF_INCLUDE_SIMPLE freetvboxd/tests/game_marks_test.c ui/ui_game_marks.c -lm
   compile racer_art_test -Ifreetvbox-games -Ifreetvboxd -Iui -Ibuild/generated \
     freetvbox-games/tests/racer_art_test.c freetvbox-games/sprite_core.c \
     freetvbox-games/sprite_sheet.c freetvbox-games/jpeg_decode.c freetvbox-games/board_art.c \
@@ -391,6 +428,18 @@ compile_tests() {
     freetvboxd/recorder_question.c freetvboxd/monotonic.c -lpthread
   compile stream_silence_test -Ifreetvboxd freetvboxd/tests/stream_silence_test.c \
     freetvboxd/stream_silence.c
+  compile stream_identity_test -Ifreetvboxd freetvboxd/tests/stream_identity_test.c \
+    freetvboxd/stream_identity.c
+  compile stream_identity_switch_test "-DSWITCH_FILE=\"$out/foreign-stream.test\"" \
+    "-DFOREIGN_STREAM_TEST_FILE=\"$out/foreign-stream.test\"" -Ifreetvboxd \
+    freetvboxd/tests/stream_identity_switch_test.c freetvboxd/stream_identity.c
+  compile stream_identity_release_test "-DSWITCH_FILE=\"$out/foreign-stream-release.test\"" \
+    -Ifreetvboxd freetvboxd/tests/stream_identity_switch_test.c freetvboxd/stream_identity.c
+  compile foreign_stream_test "-DKEPT_FOREIGN_LOG=\"$out/foreign-stream.log\"" \
+    "-DOLDER_FOREIGN_LOG=\"$out/foreign-stream.older.log\"" -Ifreetvboxd/tests/linux_headers -Ifreetvboxd \
+    -Iui -Ithird-party/lvgl -Ithird-party \
+    freetvboxd/tests/foreign_stream_test.c freetvboxd/stream_identity.c freetvboxd/stream_silence.c \
+    freetvboxd/ts_errors.c -lpthread $strip_unused
   compile open_files_test -Ifreetvboxd freetvboxd/tests/open_files_test.c freetvboxd/open_files.c
   compile channel_scan_rules_test -Ifreetvboxd -Iui freetvboxd/tests/channel_scan_rules_test.c \
     freetvboxd/channel_scan_rules.c ui/ui_health.c -lm
@@ -430,6 +479,8 @@ compile_tests() {
   compile runner_ropes_test -Iui freetvboxd/tests/runner_ropes_test.c ui/ui_runner_rules.c \
     ui/ui_game_difficulty.c -lm
   compile wrap_rules_test -Iui freetvboxd/tests/wrap_rules_test.c ui/ui_wrap_rules.c
+  compile sound_sign_rules_test -Iui freetvboxd/tests/sound_sign_rules_test.c \
+    ui/ui_sound_sign_rules.c
   compile seek_picture_rules_test -Iui freetvboxd/tests/seek_picture_rules_test.c \
     ui/ui_seek_picture_rules.c
   compile player_tempo_test $player_switches -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui \
@@ -750,11 +801,13 @@ compile_tests() {
     freetvboxd/title_search.c
   compile search_everywhere_test -Ifreetvboxd -Iui freetvboxd/tests/search_everywhere_test.c \
     freetvboxd/search_everywhere.c freetvboxd/spoken_guess.c freetvboxd/title_search.c \
-    freetvboxd/voice_intent.c
+    freetvboxd/voice_intent.c freetvboxd/voice_store.c
   compile spoken_guess_test -Ifreetvboxd -Iui freetvboxd/tests/spoken_guess_test.c \
     freetvboxd/search_everywhere.c freetvboxd/spoken_guess.c freetvboxd/title_search.c \
-    freetvboxd/voice_intent.c
+    freetvboxd/voice_intent.c freetvboxd/voice_store.c
   compile recording_light_test -Ifreetvboxd freetvboxd/tests/recording_light_test.c \
+    freetvboxd/recording_light_rules.c
+  compile network_light_test -Ifreetvboxd -Iui freetvboxd/tests/network_light_test.c \
     freetvboxd/recording_light_rules.c
   compile sound_mix_test -Ifreetvboxd freetvboxd/tests/sound_mix_test.c freetvboxd/sound_mix.c \
     freetvboxd/sound_ring.c freetvboxd/sound_music.c freetvboxd/sound_engine.c \
@@ -809,11 +862,18 @@ compile_tests() {
     freetvboxd/cec_messages.c freetvboxd/durable_file.c -lpthread
   compile infrared_hold_test -Ifreetvboxd -Iui freetvboxd/tests/infrared_hold_test.c \
     freetvboxd/infrared_hold.c freetvboxd/bt_keymap.c
+  compile pad_players_test -Ifreetvboxd -Iui freetvboxd/tests/pad_players_test.c \
+    freetvboxd/pad_players.c
+  compile pads_test -Ifreetvboxd -Iui freetvboxd/tests/pads_test.c freetvboxd/pads.c \
+    freetvboxd/pad_players.c freetvboxd/game_screen.c freetvboxd/game_files.c \
+    freetvboxd/folder_reader.c
   compile game_hold_test -Ifreetvboxd -Iui freetvboxd/tests/game_hold_test.c \
     freetvboxd/game_hold.c freetvboxd/infrared_hold.c \
     freetvboxd/bt_keymap.c freetvboxd/remote.c freetvboxd/game_place.c freetvboxd/game_files.c \
     freetvboxd/game_screen.c freetvboxd/games_runner.c freetvboxd/child_limits.c \
     freetvboxd/apart.c freetvboxd/sha256.c freetvboxd/disk_flush.c freetvboxd/folder_reader.c -lpthread -lm
+  compile golf_match_test -Iui freetvboxd/tests/golf_match_test.c ui/ui_golf_match.c \
+    ui/ui_golf_rules.c ui/ui_game_players.c ui/ui_game_difficulty.c -lm -lpthread
   compile golf_aim_test -Ifreetvboxd -Iui freetvboxd/tests/golf_aim_test.c \
     freetvboxd/game_hold.c freetvboxd/infrared_hold.c freetvboxd/cec_messages.c \
     freetvboxd/bt_keymap.c freetvboxd/remote.c freetvboxd/monotonic.c ui/ui_golf_rules.c \

@@ -8,7 +8,6 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
-#include "bluetooth.h"
 #include "xbox_start.h"
 #include "board_switch.h"
 #include "display_output.h"
@@ -29,6 +28,7 @@
 #include "library.h"
 #include "monotonic.h"
 #include "outside_stream.h"
+#include "pads.h"
 #include "reset_now.h"
 #include "schedule.h"
 #include "settings.h"
@@ -62,11 +62,11 @@ static struct saved_score session_bests[SCORE_LIMIT];
 static int session_best_count;
 static pthread_mutex_t session_bests_lock = PTHREAD_MUTEX_INITIALIZER;
 static int shown_count = -1;
+static unsigned files_generation;
 static int64_t next_scan_ms;
 static int playing_file;
 static enum game_system playing_system;
 static int playing_paused;
-static uint32_t pad_buttons_from_menu, second_from_menu;
 static int playing_board;
 static struct ui_board_place board_place;
 static uint32_t board_events_seen;
@@ -92,6 +92,8 @@ static void hold_pad_buttons(void);
 static enum ui_game_place ui_place_of(enum game_place place);
 static int start_board(const char *game, const struct ui_board_place *place, int best,
   unsigned hints_seen);
+static int board_can_start(const char *game);
+static uint32_t board_difficulty(void);
 static void key_board(enum ui_key key, enum ui_board_key_change change, int sends_release);
 static int board_key_code(enum ui_key key);
 static void voice_skipped_board(void);
@@ -140,6 +142,7 @@ void games_start(void) {
     board_event, pause_board, quit_board, board_snapshot, next_stage_board,
     game_art_load_backdrop, voice_skipped_board};
   ui_set_board_handlers(&board_handlers);
+  ui_set_board_ready(board_can_start);
   ui_set_board_timing(board_timing);
   ui_set_game_cover_preloader(game_art_preload);
   ui_set_game_file_ready(game_session_drawn);
@@ -161,6 +164,7 @@ void games_start(void) {
   load_bests();
 }
 
+static int game_rate_pending;
 void games_poll(void) {
   ui_mt_tick();
   if (playing_file && game_session_failed()) {
@@ -169,6 +173,14 @@ void games_poll(void) {
     ui_game_file_failed("This game stopped. The file may not work on MightyBox");
   }
   check_board();
+  if (playing_file && game_rate_pending && game_session_drawn()) {
+    unsigned rate = game_session_mhz();
+    if (rate) {
+      game_rate_pending = 0;
+      display_output_set_game_rate(rate >= 49000 && rate <= 51000 ? 50 :
+        rate >= 59000 && rate <= 61000 ? 60 : -1);
+    }
+  }
   if (playing_file) hold_pad_buttons();
   if (playing_file) ui_game_set_place(ui_place_of(game_session_place()));
   if (playing_file) game_session_release_due();
@@ -190,6 +202,10 @@ void games_close(void) {
 int games_files(const struct ui_game_file **files) {
   *files = shown;
   return shown_count > 0 ? shown_count : 0;
+}
+
+unsigned games_files_generation(void) {
+  return files_generation;
 }
 
 int games_frame(struct game_frame *frame) {
@@ -241,9 +257,7 @@ static void play_file(const struct ui_game_file *file) {
   playing_file = 1;
   playing_system = system;
   playing_paused = 0;
-  pad_buttons_from_menu = bluetooth_pad_buttons();
-  second_from_menu = bluetooth_second_buttons();
-  display_output_set_game_rate(1);
+  game_rate_pending = 1;
 }
 
 static void pause_file(int paused) {
@@ -279,21 +293,16 @@ static void hold_pad_buttons(void) {
       if (!playing_paused) ui_show_message_for(labels[msg&255],1300);
     }
   }
-  const uint32_t pad_buttons = game_pad_buttons_since_menu(bluetooth_pad_buttons(),
-    ui_game_file_showing(), &pad_buttons_from_menu);
+  const uint32_t pad_buttons = pads_game_buttons(1);
   if (ui_game_file_showing() && xbox_options_pressed(pad_buttons)) {
-    pad_buttons_from_menu |= bluetooth_pad_buttons();
-    second_from_menu |= bluetooth_second_buttons();
-    game_session_hold(0);
-    game_session_second(0);
+    game_session_hold(0,0);
     ui_open_file_options();
     return;
   }
-  const uint32_t second = game_pad_buttons_since_menu(bluetooth_second_buttons(),
-    ui_game_file_showing(), &second_from_menu);
-  game_session_second(game_pad_buttons(playing_system, second));
   const unsigned controls = pad_buttons & 0x03f00000u;
-  game_session_hold(controls ? controls : game_pad_buttons(playing_system, pad_buttons));
+  const uint32_t second = game_system_second_player(playing_system) ? pads_game_buttons(2) : 0;
+  game_session_hold(controls ? controls : game_pad_buttons(playing_system, pad_buttons),
+    game_pad_buttons(playing_system, second));
 }
 
 static enum ui_game_place ui_place_of(enum game_place place) {
@@ -307,12 +316,11 @@ static int start_board(const char *game, const struct ui_board_place *place, int
     restart_board(best);
     return 0;
   }
-  if (reset_now_waiting() || playing_file || board_switch_lvgl_chosen(BOARD_SWITCH_FOLDER, game)) return 1;
-  if (!vsync_steady_50hz()) return 1;
+  if (reset_now_waiting() || playing_file || !board_can_start(game)) return 1;
   const char *art = game_art_pack_ready() ? game_art_pack_folder() : NULL;
   const uint32_t hints = (hints_seen & UI_BOARD_HINT_SHIFT ? GAME_BOARD_HINT_SHIFT : 0) |
     (hints_seen & UI_BOARD_ANNOUNCER ? GAME_BOARD_ANNOUNCER : 0);
-  const uint32_t difficulty = (uint32_t)settings_game_difficulty();
+  const uint32_t difficulty = board_difficulty();
   if (game_session_start_board(game, place->width, place->height, best, hints, difficulty, art)) {
     return 1;
   }
@@ -320,6 +328,16 @@ static int start_board(const char *game, const struct ui_board_place *place, int
   board_place = *place;
   board_events_seen = 0;
   return 0;
+}
+
+static int board_can_start(const char *game) {
+  return !board_switch_lvgl_chosen(BOARD_SWITCH_FOLDER, game) && vsync_steady_50hz();
+}
+
+static uint32_t board_difficulty(void) {
+  const struct game_players players = game_players();
+  if (players.count == GAME_PLAYERS_MOST) return game_players_pack(&players);
+  return (uint32_t)settings_game_difficulty();
 }
 
 static void key_board(enum ui_key key, enum ui_board_key_change change, int sends_release) {
@@ -362,7 +380,7 @@ static void pause_board(int paused) {
 static void restart_board(int best) {
   if (!playing_board) return;
   game_session_board_best(best);
-  game_session_board_difficulty((uint32_t)settings_game_difficulty());
+  game_session_board_difficulty(board_difficulty());
   board_events_seen = game_session_board_events_written();
   game_session_restart();
 }
@@ -555,6 +573,7 @@ static void scan(void) {
   if (!changed) return;
   memcpy(shown, files, sizeof files[0] * (size_t)count);
   shown_count = count;
+  files_generation++;
   printf("FREETVBOXD GAMES FILES COUNT=%d USB_FOLDERS=%d\n", count, usb_folders);
   ui_set_game_files(files, count);
 }

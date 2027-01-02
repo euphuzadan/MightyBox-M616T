@@ -10,7 +10,7 @@ class PreviewGuideTest(unittest.TestCase):
         groups = pdf.read_groups()
         chapters = {link: ElementTree.Element('div') for _, items in groups for _, link in items}
         document = pdf.page_of(groups, chapters)
-        self.assertIn('<title>MightyBox RC4 source preview</title>', document)
+        self.assertIn('<title>MightyBox RC5 source preview</title>', document)
         self.assertIn('@euphuzadan (MightyBox)', document)
         self.assertIn('James Furey (Freetvbox)', document)
         self.assertIn('Do not install this preview', document)

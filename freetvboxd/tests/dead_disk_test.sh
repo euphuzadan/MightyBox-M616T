@@ -171,6 +171,23 @@ test_disk_fails_at_every_step_of_an_update() {
   done
 }
 
+fail() {
+  failures=$((failures + 1))
+  echo "FAIL $1"
+  show_evidence
+}
+
+show_evidence() {
+  local file
+  for file in home/boot.log errors started; do
+    echo "--- $file"
+    cat $root/$file 2>&1
+  done
+  echo '--- table of the pretend drive'
+  dmsetup table $device 2>&1
+  echo '---'
+}
+
 boot_setup() {
   cut_setup
   rm $root/bin/mount
@@ -222,7 +239,10 @@ switch_disk() {
 
 unmount_disk() {
   ! grep -q " $root/disk " /proc/mounts || umount -D $root/disk || fail "$root/disk stays mounted"
+  [ ! -e /sys/fs/xfs/$(name_in_kernel) ] || fail "the kernel still uses the pretend drive after the unmount"
 }
+
+name_in_kernel() { echo dm-$(dmsetup info -c --noheadings -o minor $device); }
 
 mount_disk() {
   grep -q " $root/disk " /proc/mounts || mount -t xfs $root/dev/sda1 $root/disk

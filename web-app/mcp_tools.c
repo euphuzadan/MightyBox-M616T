@@ -185,8 +185,6 @@ static const struct field change_settings_fields[] = {
   {"menu_sounds", SWITCH, 0, 0, 0, NULL, NULL, "Play menu sounds."},
   {"four_three", CHOICE, 0, 0, 0, "bars|fill|stretch", NULL,
     "How a 4:3 programme fills the screen."},
-  {"pip_focus_border", SWITCH, 0, 0, 0, NULL, NULL,
-    "Show a teal border on the picture with the sound."},
   {"radio_menu", SWITCH, 0, 0, 0, NULL, NULL, "Show radio in the menu."},
   {"games_menu", SWITCH, 0, 0, 0, NULL, NULL, "Show games in the menu."},
 };
@@ -309,13 +307,17 @@ static const struct mcp_tool tools[] = {
     "person asked for it.",
     mcp_play_on_tv, 0, COUNTED(play_on_tv_fields)},
   {"control_playback", "Pause, skip and volume",
-    "Controls what plays now. \"skip\" takes seconds, negative to go back. Volume goes to the TV "
-    "over HDMI, in steps. The box cannot read the volume, so ask the person if it is right.",
+    "Controls what plays now. \"skip\" takes seconds, negative to go back. Volume and "
+    "mute go to the TV or amplifier over HDMI. If it does not take them, the box changes or mutes "
+    "its own sound. Volume buttons on the person's remote may work only the TV and cannot undo "
+    "that, so do not leave the box muted: \"mute\" again or \"volume_up\" brings the sound back. "
+    "You cannot read the volume, so ask the person if it is right.",
     mcp_control_playback, 0, COUNTED(control_playback_fields)},
   {"set_power", "Standby, wake and sleep timer",
     "Wakes the box or puts it in standby, together with the TV, or sets the sleep timer. "
-    "Recordings go on in standby. If someone uses the TV, a countdown of 60 seconds shows first "
-    "and any key on the remote stops it.",
+    "A wake plays the channel again that was on the screen at standby. If a recording was "
+    "playing, a wake opens the Recordings list on it. Recordings go on in standby. If someone uses "
+    "the TV, a countdown of 60 seconds shows first and any key on the remote stops it.",
     mcp_set_power, REPEATS, COUNTED(set_power_fields)},
   {"show_message", "Show a message on the TV",
     "Shows a short line of text on the TV for some seconds, with the name of the agent. It does "

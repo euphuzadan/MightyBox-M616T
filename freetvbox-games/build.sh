@@ -31,7 +31,7 @@ arm-linux-gnueabihf-gcc -std=gnu11 -Wall -Wextra -Werror -O2 -U_FORTIFY_SOURCE -
   /v/freetvbox-games/sprite_core.c \
   /v/freetvbox-games/sprite_sheet.c /v/freetvbox-games/jpeg_decode.c /v/ui/ui_runner_rules.c \
   /v/ui/ui_racer_rules.c /v/ui/ui_racer_look.c /v/freetvbox-games/tennis_board.c \
-  /v/ui/ui_tennis_rules.c /v/ui/ui_hold_rules.c /v/ui/ui_game_difficulty.c /v/ui/ui_golf_rules.c /v/ui/ui_golf_roll.c \
+  /v/ui/ui_tennis_rules.c /v/ui/ui_hold_rules.c /v/ui/ui_game_difficulty.c /v/ui/ui_golf_rules.c /v/ui/ui_golf_match.c /v/ui/ui_game_players.c /v/ui/ui_golf_roll.c \
   /v/freetvbox-games/board_art.c /v/freetvboxd/game_art_pack_files.c /v/freetvboxd/sha256.c \
   /v/build/generated/game_art_pack_table.c /v/build/generated/board_art_files.c \
   /v/build/arm/game-cores.a $C \

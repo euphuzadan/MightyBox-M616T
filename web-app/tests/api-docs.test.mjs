@@ -15,7 +15,7 @@ test('the API reference identifies both MightyBox services', () => {
   assert.equal(webApp.info.title, 'MightyBox web app API')
   assert.equal(daemon.info.title, 'MightyBox daemon API')
   for (const spec of [webApp, daemon]) {
-    assert.match(spec.info.description, /MightyBox RC4 source preview/)
+    assert.match(spec.info.description, /MightyBox RC5 source preview/)
   }
 })
 

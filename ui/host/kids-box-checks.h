@@ -6,6 +6,8 @@
 #include "voice.h"
 #include "voice_actions.h"
 #include "voice_kit.h"
+#include "volume.h"
+#include "voice-rank-by-hand.h"
 
 #define KIDS_OWN_GAME "/tmp/sda1/freetvbox/games/files/thwaite.nes"
 #define TEN_MINUTES_LEFT (SEVEN_PM + 60 * 20)
@@ -19,6 +21,13 @@ static int heard_waits;
 static int kids_pip_shown;
 static enum tv_volume_answer box_volume_answer = TV_VOLUME_NOT_REFUSED;
 static unsigned box_volume_presses;
+static enum volume_order box_volume_order;
+static unsigned box_volume_kept_at;
+
+static int box_voice_search = 1;
+static int box_subtitles;
+static int box_muted;
+static int box_level = 70;
 
 static struct ui_bluetooth box_bluetooth = {.connected = 1};
 
@@ -32,16 +41,30 @@ void bluetooth_set_message_handler(bluetooth_message_fn handler) {
 }
 
 int settings_voice_search(void) {
-  return 1;
+  return box_voice_search;
+}
+
+int settings_subtitles(void) {
+  return box_subtitles;
 }
 
 int sleep_timer_choice(int minutes) {
   return minutes;
 }
 
-unsigned tv_cec_press_tv_key(uint8_t code) {
-  (void)code;
+void volume_read(int *level, int *muted, int *silenced) {
+  *level = box_level;
+  *muted = box_muted;
+  *silenced = 0;
+}
+
+unsigned tv_cec_change_volume(enum volume_order order) {
+  box_volume_order = order;
   return ++box_volume_presses;
+}
+
+void tv_cec_keep_volume_from_box(void) {
+  box_volume_kept_at = box_volume_presses;
 }
 
 enum tv_volume_answer tv_cec_volume_answer(unsigned press) {
@@ -86,21 +109,32 @@ static int kids_voice_shows(void) {
   return ui_voice_busy() || ui_voice_showing_results();
 }
 
-static void kids_hear(enum voice_event_kind kind, const char *words) {
+static void kids_turn(void) {
   struct ui_channel channels[KIDS_CHANNELS];
   memcpy(channels, kids_channels, sizeof channels);
   const struct voice_sources sources = {.channels = channels, .channel_count = KIDS_CHANNELS,
     .recordings = kids_recordings, .recording_count = kids_recording_total};
+  voice_actions_apply(&sources, ui_kids_controls(kids_state.phase));
+}
+
+static void kids_hear_one(enum voice_event_kind kind, const char *words) {
   heard_event = (struct voice_event){.kind = kind};
   snprintf(heard_event.text, sizeof heard_event.text, "%s", words);
   heard_waits = 1;
-  voice_actions_apply(&sources, ui_kids_controls(kids_state.phase));
+  kids_turn();
+}
+
+static void kids_hear(enum voice_event_kind kind, const char *words) {
+  voice_actions_lists_changed();
+  if (kind != VOICE_EVENT_LISTENING) kids_hear_one(VOICE_EVENT_LISTENING, "");
+  if (kind == VOICE_EVENT_TEXT) kids_hear_one(VOICE_EVENT_WORKING, "");
+  kids_hear_one(kind, words);
   run_for(100);
 }
 
 static void check_kids_voice(void) {
   static const char *const words[] = {"open the guide", "open settings", "channel 2", "play golf",
-    "Gogglebox Australia", "go back", "stop", "record this"};
+    "golf", "Gogglebox Australia", "go back", "stop", "record this"};
   for (int place = 0; place < 8; place++) {
     for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
       to_kids_place(place);
@@ -143,9 +177,14 @@ static void type_search(const char *words) {
 
 static void check_kids_words_open(lv_display_t *display, const char *directory) {
   static const char *const words[] = {"kids", "kids menu", "open kids"};
+  voice_actions_start(&(struct voice_action_handlers){0}, NULL);
   for (int i = 0; i < 6; i++) {
     to_full_menu(i % 2);
     kids_hear(VOICE_EVENT_TEXT, words[i / 2]);
+    expect(ui_voice_list_showing() && !ui_kids_over_menu(),
+      "kids: the spoken word lists the Kids screen first");
+    press(UI_KEY_OK, 1);
+    kids_turn();
     expect(ui_kids_over_menu() && !ui_watching() && !ui_pin_showing(),
       "kids: the spoken word opens the Kids screen");
     to_full_menu(0);
@@ -165,6 +204,8 @@ static void check_kids_words_open(lv_display_t *display, const char *directory) 
   ui_pin_cancel();
   to_full_menu(0);
   kids_hear(VOICE_EVENT_TEXT, "kids settings");
+  press(UI_KEY_OK, 1);
+  kids_turn();
   expect(ui_pin_showing() && !ui_kids_in_use(), "kids: kids settings asks for the PIN");
   ui_pin_cancel();
   ui_set_kids_row(0);
@@ -176,6 +217,8 @@ static void check_kids_words_open(lv_display_t *display, const char *directory) 
     "kids: with Kids not in the menu the typed word finds only its settings");
   ui_pin_cancel();
   kids_hear(VOICE_EVENT_TEXT, "open kids");
+  press(UI_KEY_OK, 1);
+  kids_turn();
   expect(ui_pin_showing() && !ui_kids_in_use(),
     "kids: with Kids not in the menu the spoken word opens its settings, with the PIN");
   ui_pin_cancel();

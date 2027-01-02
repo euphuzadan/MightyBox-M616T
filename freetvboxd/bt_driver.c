@@ -35,6 +35,7 @@ static int read_buffers(struct bt_driver_buffers *buffers);
 static int is_full(const struct bt_driver_buffers *buffers);
 static int is_enough(const struct bt_driver_buffers *buffers);
 static enum bt_driver_result load_fresh(const struct bt_driver_paths *paths);
+static enum bt_driver_result result_of_load(void);
 static void wait_for_device_file(const char *path, int wanted);
 static int is_free_soon(void);
 static int read_users(void);
@@ -88,7 +89,7 @@ int bt_driver_is_away(const char *away_mark) {
 const char *bt_driver_result_name(enum bt_driver_result result) {
   static const char *const names[] = {
     "ready", "enough", "renewed", "unknown", "no_file", "in_use", "reset_failed", "unload_failed",
-    "unload_late", "load_failed", "still_short",
+    "unload_late", "load_failed", "still_short", "renewed_enough",
   };
   return names[result];
 }
@@ -138,9 +139,15 @@ static enum bt_driver_result load_fresh(const struct bt_driver_paths *paths) {
   if (unloaded) return BT_DRIVER_UNLOAD_FAILED;
   wait_for_device_file(paths->device, 0);
   if (load_again(paths->module)) return BT_DRIVER_LOAD_FAILED;
-  if (!is_full_soon()) return BT_DRIVER_STILL_SHORT;
-  wait_for_device_file(paths->device, 1);
-  return BT_DRIVER_RENEWED;
+  const enum bt_driver_result result = result_of_load();
+  if (result == BT_DRIVER_RENEWED) wait_for_device_file(paths->device, 1);
+  return result;
+}
+
+static enum bt_driver_result result_of_load(void) {
+  if (is_full_soon()) return BT_DRIVER_RENEWED;
+  struct bt_driver_buffers now;
+  return !read_buffers(&now) && is_enough(&now) ? BT_DRIVER_RENEWED_ENOUGH : BT_DRIVER_STILL_SHORT;
 }
 
 static void wait_for_device_file(const char *path, int wanted) {

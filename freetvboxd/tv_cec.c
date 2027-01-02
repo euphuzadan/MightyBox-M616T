@@ -15,6 +15,7 @@
 #include "tv_cec.h"
 #include "tv_follow.h"
 #include "tv_power_report.h"
+#include "volume.h"
 
 int yhw_vout_setHdmiCecInit(void);
 int yhw_vout_setHdmiCecDisable(void);
@@ -44,10 +45,10 @@ int NEXUS_Cec_GetStatus(void *cec, void *status);
 #define CEC_NAME_LIMIT 14
 #define CEC_OUTBOX_SIZE 16
 #define CEC_KEY_PAIR 2
+#define CEC_KEY_ATTEMPTS 3
 #define CEC_ANSWER_LOOK_US 20000
 #define CEC_KEY_FRAME_LIMIT 8
 #define CEC_ADDRESS_BYTES_BEFORE_OPCODE 2
-#define CEC_ABORT_WRONG_MODE 0x01
 #define CEC_DEVICE_FILE "/tmp/sda1/freetvbox/cec-device.txt"
 #define CEC_DEVICE_NAME_LIMIT 16
 #define CEC_TV_OFF_FILE "/tmp/sda1/freetvbox/tv-off.txt"
@@ -155,9 +156,21 @@ static void receive_message(const uint8_t *buffer, unsigned length, const uint8_
 static void log_frame(const struct cec_frame *frame);
 static void answer_frame(const struct cec_frame *frame, uint8_t logical);
 static void post_replies(const struct cec_reply *replies, int count);
+static int post_volume_key(uint8_t address, uint8_t code);
+static void settle_volume(void);
+static void post_volume_presses(void);
+static int take_new_press(struct volume_press *press);
+static void ask_amplifier(void);
+static uint8_t volume_address(enum volume_device device);
+static enum volume_device volume_device_at(uint8_t address);
+static int takes_turn_as_key(const struct cec_reply *reply);
+static int send_volume_press(const struct cec_reply *press);
+static void hear_volume_message(const struct cec_frame *frame);
+static void hear_volume_refusal(const struct cec_frame *frame);
+static void hear_amplifier(const struct cec_frame *frame);
+static void set_amplifier(int on);
+static void forget_volume(void);
 static int post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]);
-static void send_key_press(const struct cec_reply *press);
-static void note_key_refusal(const struct cec_frame *frame);
 static int key_pair_fits(void);
 static void add_to_outbox(const struct cec_reply *reply);
 static unsigned outbox_room(void);
@@ -246,34 +259,52 @@ int tv_cec_tv_busy_elsewhere(void) {
   return busy;
 }
 
-unsigned tv_cec_press_tv_key(uint8_t code) {
-  const struct cec_reply pair[CEC_KEY_PAIR] = {
-    {"USER_CONTROL_PRESSED", CEC_ADDRESS_TV, CEC_USER_CONTROL_PRESSED, {code}, 1},
-    {"USER_CONTROL_RELEASED", CEC_ADDRESS_TV, CEC_USER_CONTROL_RELEASED, {0}, 0},
-  };
+unsigned tv_cec_change_volume(enum volume_order order) {
+  const int asks = cec_wanted();
+  const int box_first = volume_box_first(order);
   pthread_mutex_lock(&reply_lock);
-  const unsigned press = tv_volume_press(&tv_volume, code, monotonic_ms());
+  const unsigned press = asks
+    ? tv_volume_press(&tv_volume, order, box_first, monotonic_ms())
+    : tv_volume_press_box_only(&tv_volume, order, monotonic_ms());
   pthread_mutex_unlock(&reply_lock);
-  const int reachable = ready;
-  if (reachable && post_key_pair(pair)) return press;
-  pthread_mutex_lock(&reply_lock);
-  tv_volume_drop(&tv_volume, press, reachable ? TV_VOLUME_NO_ROOM : TV_VOLUME_LOST);
-  pthread_mutex_unlock(&reply_lock);
+  post_volume_presses();
   return press;
 }
 
-enum tv_volume_answer tv_cec_volume_answer(unsigned press) {
+void tv_cec_let_box_change_volume(int can) {
   pthread_mutex_lock(&reply_lock);
-  const enum tv_volume_answer answer = tv_volume_answer(&tv_volume, press, monotonic_ms());
+  tv_volume_let_box(&tv_volume, can);
+  pthread_mutex_unlock(&reply_lock);
+}
+
+void tv_cec_keep_volume_from_box(void) {
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_keep_from_box(&tv_volume);
+  pthread_mutex_unlock(&reply_lock);
+}
+
+enum volume_order tv_cec_take_box_volume(void) {
+  settle_volume();
+  pthread_mutex_lock(&reply_lock);
+  const enum volume_order order = tv_volume_take_box_order(&tv_volume);
+  pthread_mutex_unlock(&reply_lock);
+  return order;
+}
+
+enum tv_volume_answer tv_cec_volume_answer(unsigned press) {
+  settle_volume();
+  pthread_mutex_lock(&reply_lock);
+  const enum tv_volume_answer answer = tv_volume_answer(&tv_volume, press);
   pthread_mutex_unlock(&reply_lock);
   return answer;
 }
 
 enum tv_volume_answer tv_cec_newest_volume_answer(void) {
   pthread_mutex_lock(&reply_lock);
-  const enum tv_volume_answer answer = tv_volume_recent_answer(&tv_volume, monotonic_ms());
+  const unsigned newest = tv_volume.last_id;
+  const int refused = tv_volume_refused_lately(&tv_volume, monotonic_ms());
   pthread_mutex_unlock(&reply_lock);
-  return answer;
+  return refused ? TV_VOLUME_REFUSED : tv_cec_volume_answer(newest);
 }
 
 enum tv_volume_answer tv_cec_await_volume_answer(unsigned press) {
@@ -316,6 +347,7 @@ void tv_cec_note_awake(void) {
   doubt_standby_report("wake");
   pthread_mutex_lock(&reply_lock);
   tv_ask_note_awake(&ask_plan, monotonic_ms());
+  tv_volume_keep_from_box(&tv_volume);
   pthread_mutex_unlock(&reply_lock);
 }
 
@@ -413,7 +445,16 @@ static void silence_bus(int started) {
   if (rc) printf("FREETVBOXD CEC QUIET_FAILED RC=%d\n", rc);
 }
 
+static void forget_volume(void) {
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_forget(&tv_volume);
+  const int amplifier_on = tv_volume.amplifier_on;
+  pthread_mutex_unlock(&reply_lock);
+  if (amplifier_on) ask_amplifier();
+}
+
 static void forget_tv(void) {
+  forget_volume();
   pthread_mutex_lock(&box_lock);
   outbox_tail = outbox_head;
   box.route_heard = 0;
@@ -549,21 +590,34 @@ static void *outbox_thread(void *argument) {
     const struct cec_reply reply = outbox[outbox_tail];
     outbox_tail = (outbox_tail + 1) % CEC_OUTBOX_SIZE;
     pthread_mutex_unlock(&box_lock);
-    if (reply.opcode == CEC_USER_CONTROL_PRESSED) send_key_press(&reply);
-    else send_reply(&reply);
+    if (takes_turn_as_key(&reply)) continue;
+    send_reply(&reply);
   }
   return NULL;
 }
 
-static void send_key_press(const struct cec_reply *press) {
+static int takes_turn_as_key(const struct cec_reply *reply) {
+  static int press_went_out;
+  if (reply->opcode == CEC_USER_CONTROL_RELEASED) return !press_went_out;
+  if (reply->opcode != CEC_USER_CONTROL_PRESSED) return 0;
+  press_went_out = send_volume_press(reply);
+  return 1;
+}
+
+static int send_volume_press(const struct cec_reply *press) {
+  const enum volume_device device = volume_device_at(press->destination);
   pthread_mutex_lock(&reply_lock);
-  tv_volume_note_sending(&tv_volume, press->operands[0]);
+  const int due = tv_volume_note_sending(&tv_volume, device, press->operands[0], monotonic_ms());
   pthread_mutex_unlock(&reply_lock);
-  const int rc = send_message(press->name, press->destination, press->opcode,
+  if (!due) return 0;
+  const int sent = !send_within(CEC_KEY_ATTEMPTS, press->name, press->destination, press->opcode,
     (int)press->operand_count + 1, press->operands);
   pthread_mutex_lock(&reply_lock);
-  tv_volume_note_sent(&tv_volume, rc == 0, monotonic_ms());
+  tv_volume_note_sent(&tv_volume, device, sent, monotonic_ms());
   pthread_mutex_unlock(&reply_lock);
+  if (!sent) printf("FREETVBOXD CEC VOLUME NO_ANSWER FROM=%x\n", press->destination);
+  post_volume_presses();
+  return sent;
 }
 
 static void *query_thread(void *argument) {
@@ -649,6 +703,7 @@ static void note_display_connection(void) {
   pthread_mutex_unlock(&reply_lock);
   if (!connected) note_control_down(0);
   if (!hotplug && connected == was_connected) return;
+  forget_volume();
   printf("FREETVBOXD CEC DISPLAY CONNECTED=%d HOTPLUG=%d\n", connected, hotplug);
 }
 
@@ -887,7 +942,7 @@ static int send_within(int attempts, const char *name, int destination, int opco
     if (rc == 0) break;
     usleep(CEC_RETRY_US);
   }
-  count_send(rc);
+  if (destination != CEC_ADDRESS_AMPLIFIER) count_send(rc);
   return rc;
 }
 
@@ -909,8 +964,13 @@ static void free_stuck_sends(void) {
 }
 
 static void send_reply(const struct cec_reply *reply) {
-  const int rc = send_message(reply->name, reply->destination, reply->opcode,
-    (int)reply->operand_count + 1, reply->operands);
+  const int to_amplifier = reply->destination == CEC_ADDRESS_AMPLIFIER;
+  pthread_mutex_lock(&reply_lock);
+  const int can_be_absent = to_amplifier && !tv_volume.amplifier_on;
+  pthread_mutex_unlock(&reply_lock);
+  const int rc = send_within(can_be_absent ? 1 : TV_ASK_SEND_ATTEMPTS, reply->name,
+    reply->destination, reply->opcode, (int)reply->operand_count + 1, reply->operands);
+  if (rc && to_amplifier) set_amplifier(0);
   if (rc == 0 && reply->opcode == CEC_VENDOR_COMMAND) set_capabilities_sent(1);
 }
 
@@ -987,7 +1047,7 @@ static void receive_message(const uint8_t *buffer, unsigned length, const uint8_
   }
   log_frame(&frame);
   read_reply(&frame);
-  note_key_refusal(&frame);
+  hear_volume_message(&frame);
   answer_frame(&frame, logical);
   handle_key_frame(&frame);
 }
@@ -1069,6 +1129,14 @@ static void post_replies(const struct cec_reply *replies, int count) {
   pthread_mutex_unlock(&box_lock);
 }
 
+static int post_volume_key(uint8_t address, uint8_t code) {
+  const struct cec_reply press[CEC_KEY_PAIR] = {
+    {"USER_CONTROL_PRESSED", address, CEC_USER_CONTROL_PRESSED, {code}, 1},
+    {"USER_CONTROL_RELEASED", address, CEC_USER_CONTROL_RELEASED, {0}, 0},
+  };
+  return post_key_pair(press);
+}
+
 static int post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]) {
   pthread_mutex_lock(&box_lock);
   const int fits = key_pair_fits();
@@ -1124,13 +1192,91 @@ static void handle_key_frame(const struct cec_frame *frame) {
   else remote_push_tv_still_down(hold.key);
 }
 
-static void note_key_refusal(const struct cec_frame *frame) {
-  const int refuses = frame->source == CEC_ADDRESS_TV && frame->opcode == CEC_FEATURE_ABORT &&
-    frame->operand_count >= 1 && frame->operands[0] == CEC_USER_CONTROL_PRESSED;
-  if (!refuses) return;
+static void hear_volume_message(const struct cec_frame *frame) {
+  if (frame->source == CEC_ADDRESS_AMPLIFIER) hear_amplifier(frame);
+  const int from_device = frame->source == CEC_ADDRESS_TV ||
+    frame->source == CEC_ADDRESS_AMPLIFIER;
+  const int refuses = from_device && frame->opcode == CEC_FEATURE_ABORT &&
+    frame->operand_count >= 1;
+  const int of_press = refuses && frame->operands[0] == CEC_USER_CONTROL_PRESSED;
+  const int of_release = refuses && frame->operands[0] == CEC_USER_CONTROL_RELEASED &&
+    frame->operand_count >= 2 && frame->operands[1] == CEC_ABORT_UNRECOGNISED;
+  if (of_press || of_release) hear_volume_refusal(frame);
+}
+
+static void hear_volume_refusal(const struct cec_frame *frame) {
+  const enum volume_device device = volume_device_at(frame->source);
+  const int of_release = frame->operands[0] == CEC_USER_CONTROL_RELEASED;
   pthread_mutex_lock(&reply_lock);
-  tv_volume_note_abort(&tv_volume, monotonic_ms());
+  const int refused = of_release
+    ? tv_volume_note_release_refusal(&tv_volume, device, monotonic_ms())
+    : tv_volume_note_refusal(&tv_volume, device, monotonic_ms());
   pthread_mutex_unlock(&reply_lock);
+  if (!refused) return;
+  printf("FREETVBOXD CEC VOLUME REFUSED FROM=%x OPCODE=%02x REASON=%d\n", frame->source,
+    frame->operands[0], frame->operand_count >= 2 ? frame->operands[1] : -1);
+  post_volume_presses();
+}
+
+static void hear_amplifier(const struct cec_frame *frame) {
+  const int tells_mode = frame->operand_count >= 1 &&
+    (frame->opcode == CEC_SET_SYSTEM_AUDIO_MODE || frame->opcode == CEC_SYSTEM_AUDIO_MODE_STATUS);
+  if (tells_mode) set_amplifier(frame->operands[0] == 1);
+  if (frame->opcode == CEC_STANDBY) set_amplifier(0);
+}
+
+static void set_amplifier(int on) {
+  pthread_mutex_lock(&reply_lock);
+  const int was_on = tv_volume.amplifier_on;
+  tv_volume_note_amplifier(&tv_volume, on);
+  pthread_mutex_unlock(&reply_lock);
+  if (on != was_on) printf("FREETVBOXD CEC VOLUME AMPLIFIER=%d\n", on);
+}
+
+static void settle_volume(void) {
+  pthread_mutex_lock(&reply_lock);
+  tv_volume_pass_time(&tv_volume, monotonic_ms());
+  pthread_mutex_unlock(&reply_lock);
+  post_volume_presses();
+}
+
+static void post_volume_presses(void) {
+  struct volume_press press;
+  while (take_new_press(&press)) {
+    const int reachable = ready;
+    if (reachable && post_volume_key(volume_address(press.device), tv_volume_code(press.order))) {
+      continue;
+    }
+    pthread_mutex_lock(&reply_lock);
+    if (reachable) tv_volume_note_no_room(&tv_volume, press.id);
+    else tv_volume_note_unreachable(&tv_volume, press.id, monotonic_ms());
+    pthread_mutex_unlock(&reply_lock);
+  }
+  pthread_mutex_lock(&reply_lock);
+  const int asks = tv_volume_take_amplifier_question(&tv_volume);
+  pthread_mutex_unlock(&reply_lock);
+  if (asks) ask_amplifier();
+}
+
+static int take_new_press(struct volume_press *press) {
+  pthread_mutex_lock(&reply_lock);
+  const int found = tv_volume_take_new(&tv_volume, press);
+  pthread_mutex_unlock(&reply_lock);
+  return found;
+}
+
+static void ask_amplifier(void) {
+  const struct cec_reply question = {"GIVE_SYSTEM_AUDIO_MODE_STATUS", CEC_ADDRESS_AMPLIFIER,
+    CEC_GIVE_SYSTEM_AUDIO_MODE_STATUS, {0}, 0};
+  if (ready) post_replies(&question, 1);
+}
+
+static enum volume_device volume_device_at(uint8_t address) {
+  return address == CEC_ADDRESS_AMPLIFIER ? VOLUME_DEVICE_AMPLIFIER : VOLUME_DEVICE_TV;
+}
+
+static uint8_t volume_address(enum volume_device device) {
+  return device == VOLUME_DEVICE_AMPLIFIER ? CEC_ADDRESS_AMPLIFIER : CEC_ADDRESS_TV;
 }
 
 static void read_reply(const struct cec_frame *frame) {

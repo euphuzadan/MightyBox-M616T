@@ -1,8 +1,21 @@
-# MightyBox RC4 source preview
+# MightyBox RC5 source preview
 
-**For code review only. Keep your current installation in place.** MightyBox is an independent fork of Freetvbox v1.0.16 for the Fetch Mighty M616T. RC4 has no supported installer or online update channel. The device version is `1.0.16-mighty`, so record the Git commit with each test result.
+**For code review only. Keep your current installation in place.** MightyBox is an independent fork of Freetvbox v1.0.17 for the Fetch Mighty M616T. RC5 has no supported installer or online update channel. The device version is `1.0.17-mighty`, so record the Git commit with each test result.
 
-## What was verified
+## RC5 verification
+
+On one M616T running factory firmware `1.0.2622`, we verified a rollback backup and upgraded a private RC4 installation to RC5. The daemon, games runner and web companion matched the staged binaries after reboot. The recorder, media helper and startup scripts stayed in place. Channel mappings, scheduled recordings, controller pairings and saves passed the post-boot comparison.
+
+| Check | RC5 result |
+| --- | --- |
+| Native and ARM | 303 native test programs completed and the ARM suite passed. The optional Bluetooth scan and native second-disk mount were skipped. |
+| Web companion | All 728 tests passed on the development build before the final source-preview label changes. |
+| Retro games | Synthetic two-player and save compatibility tests passed on NES, SNES, Mega Drive, Master System and Atari 2600. |
+| Display | Simulated 1080p rate switching and 50 cycles of 4K switching and restoration passed. |
+
+The private build included locally imported cheats. The repository excludes those codes, credentials and device settings. Physical pad reconnection, real-game HDMI switching on RC5 and a fresh installation still need hardware verification.
+
+## Earlier RC4 results
 
 On 2 January 2027 we upgraded one M616T running factory firmware `1.0.2622` with a private RC4 build. The upgrade replaced the daemon, web companion, games runner and recorder. The startup scripts, media helper and factory firmware stayed in place. This repository excludes device settings, credentials and the private cheat catalogue.
 
@@ -72,7 +85,7 @@ Build the ARM games runner and media helper before building the daemon from the 
 
 ## Before sharing source
 
-- Start with a fresh upstream v1.0.16 base and only the reviewed source changes. Check the entire outgoing history and archive for private data, credentials, binaries and local catalogue content.
+- Start with a fresh upstream v1.0.17 base and only the reviewed source changes. Check the entire outgoing history and archive for private data, credentials, binaries and local catalogue content.
 - Verify attribution, the source offer, licences and dependency provenance. Confirm branch protection, private reporting and read-only automation on the intended destination before announcing it.
 
 ## Before distributing a device build
@@ -81,6 +94,6 @@ Build the ARM games runner and media helper before building the daemon from the 
 - On disposable media, verify clean installation and removal on partitioned and whole-disk XFS. Exercise a dirty log, missing and symlinked PVR directories, interrupted operations, manual rollback, offline repair and return to stock. Test a restore and compare recording and save checksums. Back up recordings separately from the application.
 - Record a programme from start to finish. While it is still recording, watch over HDMI past the previous end. Check that playback continues from the expected position and the final seconds play. Repeat with Pause and Resume at the boundary, then with Stop. Confirm playback stays stopped and replay the completed recording.
 - After a full boot, verify the TV and web companion names, the default DLNA name `MightyBox` and model `MightyBox M616T`. Rename the box during a stream and check continuity. After reboot, verify the new name and unchanged device ID.
-- Reconnect two physical [controllers](controllers.md) together, play a two-player game and confirm Player 2 cannot control menus. Save and reload progress in a game. Check audio, cheats, rewind, PiP and display recovery. Picture controls require verified M616T firmware `1.0.2622`.
+- Reconnect two physical [controllers](controllers.md) together, play a two-player game and confirm both players can navigate menus and Yellow swaps players. Save and reload progress in a game. Check audio, cheats, rewind, PiP and display recovery. Picture controls require verified M616T firmware `1.0.2622`.
 - Test [network save migration](network-saves.md), unsuccessful and successful SMB login, mode changes, interrupted downloads, forget, reset, backup and restore with disposable credentials. Reboot the server and test before desktop sign-in. Verify HTTPS certificate renewal and game compatibility independently.
 - Test [relay routes](relay.md) with the secondary service offline, duplicate routes, shared streams and scheduled recordings. Confirm no false capacity with an empty file. Check discovery and playback in the Plex client.

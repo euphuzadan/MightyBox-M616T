@@ -924,6 +924,14 @@ unsigned player_live_picture_size(unsigned *width, unsigned request_id) {
   return video[VIDEO_STATUS_HEIGHT];
 }
 
+enum ui_sound_path player_sound_path(void) {
+  pthread_mutex_lock(&player_lock);
+  const int active = playing;
+  pthread_mutex_unlock(&player_lock);
+  if (!active) return UI_SOUND_PATH_STARTING;
+  return maker_word(MAKER_PASSTHROUGH_ACTIVE) ? UI_SOUND_PATH_BITSTREAM : UI_SOUND_PATH_BOX_VOLUME;
+}
+
 void player_set_audio_track(int index) {
   pthread_mutex_lock(&player_lock);
   wanted_audio_track = index;

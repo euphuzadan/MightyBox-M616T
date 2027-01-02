@@ -34,7 +34,6 @@ static void test_defaults(const char *path) {
   expect(settings_network_symbol_always(), "defaults: the network symbol always shows");
   expect(settings_kids_intro() && settings_kids_intro_music(), "defaults: Kids has intro and music");
   expect(settings_pip_corner() == UI_PIP_DEFAULT_CORNER, "defaults: window top right");
-  expect(settings_pip_focus_border(), "defaults: the window border shows");
 }
 
 static void test_round_trip(const char *path) {
@@ -47,13 +46,8 @@ static void test_round_trip(const char *path) {
   settings_set_kids_intro(0, 0);
   settings_set_radio_favourites_only(1);
   settings_set_pip_corner(3);
-  settings_set_pip_focus_border(0);
   settings_load(path);
   expect(settings_pip_corner() == 3, "saved: window bottom left");
-  expect(!settings_pip_focus_border(), "saved: no window border");
-  settings_set_pip_focus_border(1);
-  settings_load(path);
-  expect(settings_pip_focus_border(), "saved: the window border is back");
   expect(settings_radio_move() == UI_RADIO_MOVE_EVERY_15_MINUTES, "saved: every 15 minutes");
   expect(settings_radio_dim() == UI_RADIO_DIM_NEVER, "saved: never dim");
   expect(settings_radio_black() == UI_RADIO_BLACK_60_MINUTES, "saved: black after an hour");
@@ -67,6 +61,17 @@ static void test_round_trip(const char *path) {
   settings_load(path);
   expect(settings_kids_intro() && !settings_kids_intro_music(), "saved: the intro with no music");
   expect(settings_clock_24_hour(), "saved: the clock is kept");
+}
+
+static void test_switch_of_an_older_version(const char *path) {
+  write_settings(path, "clock=24\npip_focus_border=0\npip_corner=3\nradio_menu=0\n");
+  settings_load(path);
+  expect(settings_clock_24_hour() && settings_pip_corner() == 3 && !settings_radio_menu(),
+    "older file: the settings around the removed border switch load");
+  settings_set_radio_menu(1);
+  settings_load(path);
+  expect(settings_clock_24_hour() && settings_pip_corner() == 3 && settings_radio_menu(),
+    "older file: they stay after the next change");
 }
 
 static void test_bad_values(const char *path) {
@@ -87,6 +92,7 @@ int main(void) {
   close(descriptor);
   test_defaults(path);
   test_round_trip(path);
+  test_switch_of_an_older_version(path);
   test_bad_values(path);
   durable_save_flush();
   unlink(path);

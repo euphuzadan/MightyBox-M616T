@@ -322,6 +322,12 @@ lv_obj_t *ui_inline_chip(lv_obj_t *parent, const char *text) {
   return chip;
 }
 
+lv_obj_t *ui_glyph_chip(lv_obj_t *parent, enum ui_glyph kind) {
+  lv_obj_t *chip = build_hint_chip(parent);
+  ui_glyph_set(ui_glyph_create(chip, HINT_GLYPH_SIZE), kind, 0);
+  return chip;
+}
+
 lv_obj_t *ui_glyph_hint(lv_obj_t *bar, enum ui_glyph first, enum ui_glyph second,
   const char *text) {
   lv_obj_t *hint = build_flex_row(bar, HINT_PART_GAP);

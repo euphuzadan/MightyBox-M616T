@@ -26,7 +26,7 @@ struct surface {
 };
 
 static struct surface frames[2];
-static int next_frame;
+static int next_frame, native_failed;
 static struct surface backdrop_surface;
 static struct surface notice_columns[NOTICE_COLUMNS];
 static unsigned notice_version;
@@ -54,6 +54,25 @@ static int fail(const char *step, int rc);
 int game_picture_show(const struct game_picture_target *target, const struct game_frame *frame,
   const struct game_rect *shown, int with_backdrop) {
   if (failed) return 1;
+  /* Retain the existing two graphics surfaces and edge painting.
+     If the device rejects the ratio, retry the old path immediately. */
+  if (!native_failed && !with_backdrop && shown->factor &&
+      frame->width > 0 && frame->height > 0 && frame->width <= 640 && frame->height <= 576) {
+    struct surface *src = &frames[next_frame];
+    if (!fit_surface(src,frame->width,frame->height)) {
+      for (int y=0;y<frame->height;y++)
+        memcpy(src->memory+(size_t)y*src->pitch,frame->pixels+(size_t)y*frame->width,
+               (size_t)frame->width*4);
+      if (paint_edges(target,frame,shown,0)) return 1;
+      if (!ygp_layer_copySurface(target->layer,shown->x,shown->y,shown->width,shown->height,
+                                  src->handle,0,0,frame->width,frame->height)) {
+        next_frame = !next_frame;
+        return 0;
+      }
+    }
+    native_failed = 1;
+    edges_stale = 1;
+  }
   const struct game_rect prescale = game_screen_prescale(shown, frame->width, frame->height);
   if (!prescale.factor) return 1;
   struct surface *surface = &frames[next_frame];

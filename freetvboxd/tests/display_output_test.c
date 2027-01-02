@@ -143,13 +143,27 @@ static void start(enum ui_resolution resolution, enum ui_picture_rate rate);
 static void wait_ms(int64_t duration_ms);
 static void expect(int condition, const char *test, const char *what);
 
+static void test_rate50(void) {
+  start(UI_RESOLUTION_1080P,UI_PICTURE_RATE_60);
+  display_output_set_game_rate(50);
+  expect(hd_system==TV_SYSTEM_1080P_50 && display_output_shown_hertz()==50,"PAL","switch");
+  display_output_set_game_rate(0);
+  expect(hd_system==TV_SYSTEM_1080P_60 && display_output_shown_hertz()==60,"PAL","restore");
+  start(UI_RESOLUTION_2160P, UI_PICTURE_RATE_50);
+  for (int i=0;i<50;i++) {
+    display_output_set_game_rate(60);
+    expect(hd_system==TV_SYSTEM_2160P_60 && display_output_shown_hertz()==60,"UHD","switch");
+    display_output_set_game_rate(0);
+    expect(hd_system==TV_SYSTEM_2160P_50 && display_output_shown_hertz()==50,"UHD","restore");
+  }
+}
 int main(int count, char **words) {
   if (count > 1 && !strcmp(words[1], "runs")) {
     for (int group = 0; group < RUN_GROUPS; group++) fprintf(stderr, "0x%08xu,\n", hash_of_runs(group));
     return 0;
   }
   static void (*const tests[])(void) = {
-    test_kept, test_timeout, test_timeout_with_a_failing_restore, test_restart,
+    test_rate50, test_kept, test_timeout, test_timeout_with_a_failing_restore, test_restart,
     test_refused_format, test_standby, test_standby_during_a_failing_restore,
     test_sixty_at_start, test_resolution_keeps_rate, test_late_tv_without_a_choice,
     test_late_tv_on_automatic, test_late_tv_with_a_slow_list, test_same_tv_again, test_other_tv,

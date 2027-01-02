@@ -25,10 +25,10 @@ static int watched_bond_write(const char *path, const struct bt_bond *bond);
 #define bt_bond_write watched_bond_write
 #include "../bt_service.c"
 
-int bsa_sizes_fit(enum bsa_part part) { return part >= BSA_PART_CORE; }
 #undef bt_bond_write
 #undef execv
 #include "fake_bsa.h"
+#include "fake_bt_box.h"
 
 static int failures;
 static int restarts;
@@ -504,7 +504,7 @@ static void test_old_link_and_held_key(void) {
   hold_key();
   handle_command("cancel");
   expect(bt.connected && bt.handle == old_handle, test, "the old remote stays connected");
-  expect(bt.held == UI_KEY_NONE, test, "Cancel lets go of a held key");
+  expect(bt.held[FROM_REMOTE].key == UI_KEY_NONE, test, "Cancel lets go of a held key");
   find_remote();
   send_keys(remote);
   fake_link_opens(remote);
@@ -516,7 +516,7 @@ static void test_old_link_and_held_key(void) {
   pair_remote();
   hold_key();
   handle_command("forget");
-  expect(bt.held == UI_KEY_NONE, test, "Forget lets go of a held key");
+  expect(bt.held[FROM_REMOTE].key == UI_KEY_NONE, test, "Forget lets go of a held key");
 }
 
 static void test_lost_link_releases_every_key(void) {
@@ -752,6 +752,7 @@ static void pair_low_energy_pad(void) {
   found.device_type = BT_DEVICE_TYPE_BLE;
   bt_pad_command("pad-search", 1, 0);
   fake.scan_callback(BSA_DISC_NEW_EVT, &found);
+  fake_search_ends();
   pair_pad();
 }
 
@@ -761,8 +762,8 @@ static void pair_pad(void) {
 }
 
 static void hold_key(void) {
-  change_key(UI_KEY_DOWN, 1, 0);
-  if (bt.held != UI_KEY_DOWN) expect(0, "held key", "Down repeats");
+  change_key(UI_KEY_DOWN, 1, FROM_REMOTE);
+  if (bt.held[FROM_REMOTE].key != UI_KEY_DOWN) expect(0, "held key", "Down repeats");
 }
 
 static void cancel_now(void) {
@@ -802,7 +803,6 @@ static void begin(void) {
   bt_pad_init(run_directory, data_directory, remote_owns_link, &sinks);
   bt = (struct service){
     .lock = PTHREAD_MUTEX_INITIALIZER, .available = 1, .result = "none", .battery = -1,
-    .held = UI_KEY_NONE,
   };
 }
 
@@ -872,31 +872,4 @@ static void expect(int condition, const char *test, const char *what) {
   if (condition) return;
   failures++;
   printf("bt_pairing_test: %s: %s\n", test, what);
-}
-
-void bt_audio_init(const char *run, const char *data) {
-  (void)run;
-  (void)data;
-}
-
-int bt_audio_is_command(const char *command) {
-  return !strncmp(command, "audio-", 6);
-}
-
-void bt_audio_command(const char *command, int ready) {
-  (void)command;
-  (void)ready;
-}
-
-int bt_audio_owns_address(const uint8_t address[BT_ADDRESS_BYTES]) {
-  return !address;
-}
-
-uint8_t UIPC_Open(uint8_t channel, bsa_report_fn *callback) {
-  (void)channel;
-  return callback != NULL;
-}
-
-void GKI_freebuf(void *buffer) {
-  (void)buffer;
 }

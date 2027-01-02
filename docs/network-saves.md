@@ -1,6 +1,6 @@
 # Moving network game saves
 
-> **MightyBox RC4 is a [source preview](preview.md).** Review the migration on an offline copy. Keep your original saves and current installation intact.
+> **MightyBox RC5 is a [source preview](preview.md).** Review the migration on an offline copy. Keep your original saves and current installation intact.
 
 Network games now save under `games/network-saves/<SHA-256 of the ROM>/<original filename>.<suffix>`.
 Different ROMs with the same filename get separate folders. Identical copies with the

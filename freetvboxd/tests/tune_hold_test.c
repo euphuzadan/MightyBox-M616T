@@ -1,8 +1,9 @@
 #define _GNU_SOURCE
-#define main static __attribute__((unused)) freetvboxd_main
+#define main freetvboxd_main
 #include <time.h>
 static int pretend_nanosleep(const struct timespec *wait, struct timespec *left);
 #define nanosleep pretend_nanosleep
+static int freetvboxd_main(int argc, char **argv) __attribute__((unused));
 #include "freetvboxd.c"
 #undef main
 
@@ -142,6 +143,7 @@ uint32_t tuner_layout_tuner_address(const uint32_t *module) { return (void)modul
 int tuner_layout_uses_lock_call(const uint32_t *module, uint32_t lock_call) {
   return (void)module, (void)lock_call, 0;
 }
+int DTV_frontend_ExitStandby(word *module) { return (void)module, 0; }
 int MXL101SF_HY_LockStatus(word *module) { return (void)module, 0; }
 int HY_MXL101SF_HY_setAddInfo(word bus, word demodulator, word tuner) {
   return (void)bus, (void)demodulator, (void)tuner, 0;

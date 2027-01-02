@@ -26,11 +26,11 @@ for (const [source, name] of [
   const notice = fs.readFileSync(source)
   if (![...files.values()].some((text) => text.equals(notice))) files.set(name, notice)
 }
-files.set('SOURCE-OFFER.txt', Buffer.from(`MightyBox RC4 (device version ${version})
-Modified by @euphuzadan on 31 December 2026 from James Furey's Freetvbox v1.0.16.
+files.set('SOURCE-OFFER.txt', Buffer.from(`MightyBox RC5 (device version ${version})
+Modified by @euphuzadan on 2 January 2027 from James Furey's Freetvbox v1.0.17.
 See LICENSE for GPLv3 and the additional permission under section 7.
 
-RC4 is a source-only preview. There is no supported MightyBox binary release.
+RC5 is a source-only preview. There is no supported MightyBox binary release.
 The review archive freetvbox-${version}.tar.gz contains the fork source.
 Its companion file freetvbox-${version}.ref.txt identifies the Git commit.
 The upstream Freetvbox release does not include MightyBox changes.

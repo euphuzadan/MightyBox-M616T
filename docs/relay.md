@@ -1,6 +1,6 @@
 # Optional tuner relay
 
-> **MightyBox RC4 is a [source preview](preview.md).** This page describes the routing code and checks for a test environment. Sixteen simultaneous streams have not been verified on this revision. Keep guest sharing on a trusted home network. Allowed clients can use it without a password.
+> **MightyBox RC5 is a [source preview](preview.md).** This page describes the routing code and checks for a test environment. Sixteen simultaneous streams have not been verified on this revision. Keep guest sharing on a trusted home network. Allowed clients can use it without a password.
 
 Tuner sharing starts off. When enabled without `/tmp/sda1/freetvbox/relay-routes.conf`, it routes streams locally and uses the selected count of 1–4. Only guest tuner requests use the routes file. The relay does not install a second TVHeadend instance or add physical tuners.
 

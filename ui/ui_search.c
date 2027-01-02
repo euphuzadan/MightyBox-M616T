@@ -80,6 +80,10 @@ int ui_search_showing(void) {
   return page && !lv_obj_has_flag(page, LV_OBJ_FLAG_HIDDEN);
 }
 
+int ui_search_on_results(void) {
+  return ui_search_showing() && in_results;
+}
+
 int ui_search_typing(void) {
   return ui_search_showing();
 }

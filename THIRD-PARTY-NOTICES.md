@@ -1,6 +1,6 @@
 # Third-party notices
 
-MightyBox RC4 is a source-only preview. @euphuzadan modified James Furey's Freetvbox v1.0.16 on 31 December 2026. See `LICENSE` for GPLv3 and the additional permission under section 7. References below to published releases and bundled software describe the upstream project.
+MightyBox RC5 is a source-only preview. @euphuzadan modified James Furey's Freetvbox v1.0.17 on 2 January 2027. See `LICENSE` for GPLv3 and the additional permission under section 7. References below to published releases and bundled software describe the upstream project.
 
 Freetvbox includes or ports code and fonts from the projects below. Each keeps its own licence.
 
@@ -161,7 +161,7 @@ subject to the following conditions:
 
 ## MightyBox dependencies
 
-The optional SMB helper uses Samba's `libsmbclient`. RC4 includes the helper source in `alpine/mighty-smb.c` and instructions in `alpine/mighty-smb.md`. The installer obtains the library separately from Alpine on the device.
+The optional SMB helper uses Samba's `libsmbclient`. RC5 includes the helper source in `alpine/mighty-smb.c` and instructions in `alpine/mighty-smb.md`. The installer obtains the library separately from Alpine on the device.
 
 The daemon links to Broadcom and Fetch libraries from the device firmware. See the additional permission in `LICENSE`. Keep vendor binaries out of source and release archives.
 
@@ -186,7 +186,7 @@ Licence notes:
 - ClownMDEmu is under the GNU Affero General Public License 3.0. Section 13 of GPL-3.0 allows a GPL-3.0 work to be combined with it. The AGPL network clause covers the ClownMDEmu part of `freetvbox-games`; Freetvbox does not modify that code.
 - Stella's `license.txt` is the GPL version 2 text, and its source files point to it. The Stella core in this copy is Stella `3.9.3`, and the `debian/copyright` file of Stella's own `release-3.9.3` tag grants "version 2 of the License, or (at your option) any later version".
 - PCSX ReARMed is built for ARM with its own dynamic recompiler and NEON graphics. Every file built carries a GPL-2.0-or-later grant, or a choice of GPL-2.0-or-later and LGPL-2.1-or-later. Its CHD support uses libchdr (BSD-3-Clause), zstd (BSD), LZMA (public domain) and miniz (MIT).
-- Gearsystem's Yamaha YM2413 FM sound file (`src/audio/emu2413/`) comes from Genesis Plus GX and does not state a licence that allows this use. The ARM game build replaces it with `freetvbox-games/cores/silent-fm/`, which has no sound output. The RC4 review archive includes this replacement and omits the downloaded Gearsystem tree. Master System games that use the Japanese FM sound unit play without that music. The standard sound chip plays as usual.
+- Gearsystem's Yamaha YM2413 FM sound file (`src/audio/emu2413/`) comes from Genesis Plus GX and does not state a licence that allows this use. The ARM game build replaces it with `freetvbox-games/cores/silent-fm/`, which has no sound output. The RC5 review archive includes this replacement and omits the downloaded Gearsystem tree. Master System games that use the Japanese FM sound unit play without that music. The standard sound chip plays as usual.
 - The C++ cores link GCC's `libstdc++` and `libgcc_eh` statically, under the GCC Runtime Library Exception.
 
 ## stb_image

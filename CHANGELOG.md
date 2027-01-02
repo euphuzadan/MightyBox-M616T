@@ -1,5 +1,14 @@
 # MightyBox changelog
 
+## 1.0.17-mighty RC5 · Source preview
+
+- Merge Freetvbox v1.0.17 with MightyBox controller shortcuts, rewind, saves, network libraries, tuner recovery and firmware-specific playback handling.
+- Allow both gamepads to navigate menus, swap players with Yellow and keep the RC4 second pairing filename. Reserve Xbox quick actions for Player 1.
+- Add two-player Mini golf, voice search updates, volume feedback, clearer picture-in-picture focus and last-channel recovery.
+- Use the hardware scaler for supported Fill frames. Select 50 or 60 Hz from the game rate and publish the active rate on switch and restore.
+- Update the shared game layout and its compatibility marker. Keep the daemon and games runner together.
+- Include display, controller, volume, startup, standby and two-player regression tests. See [verification notes](docs/preview.md) for results and limitations.
+
 ## 1.0.16-mighty RC4 · Source preview
 
 - Integrate Freetvbox v1.0.16, including recorder guide retries, playback of growing recordings, game colour restoration and web settings changes.

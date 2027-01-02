@@ -28,14 +28,13 @@ void tv_cec_note_screensaver(void);
 void tv_cec_note_hotplug(void);
 void tv_cec_answer_tv_wake(void);
 void tv_cec_note_own_key(void);
-unsigned tv_cec_press_tv_key(uint8_t code);
+unsigned tv_cec_change_volume(enum volume_order order);
+void tv_cec_let_box_change_volume(int can);
+void tv_cec_keep_volume_from_box(void);
+enum volume_order tv_cec_take_box_volume(void);
 enum tv_volume_answer tv_cec_volume_answer(unsigned press);
 enum tv_volume_answer tv_cec_await_volume_answer(unsigned press);
 enum tv_volume_answer tv_cec_newest_volume_answer(void);
-
-#define TV_CEC_VOLUME_UP 0x41
-#define TV_CEC_VOLUME_DOWN 0x42
-#define TV_CEC_MUTE 0x43
 long tv_cec_down_seconds(void);
 void tv_cec_copy_reply(enum ui_cec_reply *reply, char *name, size_t size);
 

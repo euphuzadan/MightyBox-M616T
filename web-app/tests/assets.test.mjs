@@ -61,7 +61,7 @@ test('About distinguishes the source preview and credits the original project', 
   assert.match(about, /Fork by @euphuzadan/)
   assert.match(about, /Based on Freetvbox by James Furey/)
   assert.match(about, /href="https:\/\/github\.com\/furey\/freetvbox"/)
-  assert.match(about, />RC4 source preview only\. No signed installer or automatic updates are available\./)
+  assert.match(about, />RC5 source preview only\. No signed installer or automatic updates are available\./)
   assert.match(about, /GPL-3\.0/)
 })
 

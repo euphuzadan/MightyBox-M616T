@@ -527,7 +527,11 @@ static void fill_weak_signal(struct ui_signal *signal) {
 
 static void expect(int passed, const char *check);
 static void check_volume_words(lv_display_t *display, const char *directory);
+static void check_sound_sign(lv_display_t *display, const char *directory);
 static int capture_volume_words(lv_display_t *display, const char *directory);
+static int check_voice_rows(lv_display_t *display, const char *directory);
+static int check_voice_acts(lv_display_t *display, const char *directory);
+static int capture_sound_sign(lv_display_t *display, const char *directory);
 static int text_shown(lv_obj_t *object, const char *text);
 static int words_shown(const char *text);
 
@@ -709,6 +713,7 @@ static void go_to_status_list(void);
 static void expect_page_title(const char *title);
 static void check_voice_built_in_over_unlocked_page(void);
 static void pass_game_intro(void);
+static void pass_players_card(void);
 static void show_golf_mock_hole(struct golf_game *game, int hole, const struct golf_hole *course);
 static void wait_for_art(void);
 static unsigned char *read_whole_file(const char *path, size_t *size);
@@ -1096,6 +1101,7 @@ static void check_key_guard(void);
 static void check_pages_over_games(lv_display_t *display, const char *directory);
 static int check_game_start(lv_display_t *display, const char *directory);
 static int check_play_again(const char *directory);
+static int check_golf_two(lv_display_t *display, const char *directory);
 static void check_updating_over_game(void);
 static void check_still_there(lv_display_t *display, const char *directory);
 static void check_still_there_in_kids(void);
@@ -1103,9 +1109,10 @@ static void check_update_over_question(void);
 static void check_tv_over_games(void);
 static void check_phone_under_pip(void);
 static void check_live_button(void);
-static void check_pip_focus_border(lv_display_t *display, const char *directory);
-static int capture_pip_focus_border(lv_display_t *display, const char *directory);
+static void check_pip_marks(void);
+static int capture_pip_marks(lv_display_t *display, const char *directory);
 static void check_interrupted(void);
+static void check_standby_return(void);
 static void capture_qr_boxes(lv_display_t *display, const char *directory);
 static void check_library_size(lv_display_t *display, const char *directory);
 static void raise_sample_notice(enum ui_notice_kind kind, const char *title, const char *detail,
@@ -1169,7 +1176,7 @@ enum developer_row { ROW_SSH_ACCESS, ROW_MCP_SERVER, ROW_HTTP_API };
 enum restart_row { ROW_RESTART, ROW_RESET };
 enum radio_row { ROW_RADIO_MENU, ROW_FAVOURITE_STATIONS, ROW_SHOWN_STATIONS, ROW_RADIO_SCREEN };
 enum picture_row {
-  ROW_RESOLUTION, ROW_FOUR_THREE, ROW_PICTURE_RATE, ROW_PICTURE_ADJUSTMENTS, ROW_PIP_FOCUS_BORDER
+  ROW_RESOLUTION, ROW_FOUR_THREE, ROW_PICTURE_RATE, ROW_PICTURE_ADJUSTMENTS
 };
 enum sound_row { ROW_SURROUND_SOUND };
 enum disk_space_row { ROW_MAKE_ROOM, ROW_AUTO_DELETE, ROW_KEEP_DELETED };
@@ -1819,6 +1826,23 @@ static int capture_game_cues(lv_display_t *display, const char *directory) {
   return failures - failures_before;
 }
 
+static void check_ok_pauses(void) {
+  static const enum ui_place games[] = {UI_PLACE_SNAKE, UI_PLACE_TENNIS, UI_PLACE_BRICKS,
+    UI_PLACE_RUNNER, UI_PLACE_GOLF, UI_PLACE_RACER};
+  int pausing = 0;
+  for (size_t i = 0; i < sizeof games / sizeof games[0]; i++) {
+    ui_open_place(games[i]);
+    pass_game_intro();
+    const int pauses = ui_game_ok_pauses();
+    pausing += pauses;
+    press(UI_KEY_OK, 1);
+    expect(ui_game_paused() == pauses, "games: OK pauses the games that say so");
+    expect(!ui_game_ok_pauses(), "games: OK does not pause a paused game");
+    press(UI_KEY_EXIT, 1);
+  }
+  expect(pausing == 2, "games: OK pauses Snake and Bricks");
+}
+
 static int capture_game_music(lv_display_t *display, const char *directory) {
   const struct ui_games_handlers handlers = {ignore_game_file, ignore_game_pause,
     ignore_game_action, ignore_game_action, ignore_game_key, ignore_game_best, ignore_game_sound,
@@ -1861,6 +1885,7 @@ static int capture_game_music(lv_display_t *display, const char *directory) {
   capture(display, directory, "50o-game-music-golf-hint");
   expect(hint_shown(lv_screen_active(), "Text", "Music"), "music: Mini golf shows Text for music");
   press(UI_KEY_EXIT, 1);
+  check_ok_pauses();
   set_music(0, 1);
   ui_set_games_menu(0);
   ui_set_settings_handlers(&(struct ui_settings_handlers){0});
@@ -3049,6 +3074,13 @@ static void pass_game_intro(void) {
   if (ui_games_intro_open() && !ui_game_intro_showing()) wait_for_art();
   if (!ui_games_intro_open()) return;
   if (!ui_game_intro_takes_ok()) run_for(COVER_OK_GUARD_MS);
+  press(UI_KEY_OK, 1);
+  pass_players_card();
+}
+
+static void pass_players_card(void) {
+  if (!ui_game_players_showing()) return;
+  run_for(COVER_OK_GUARD_MS);
   press(UI_KEY_OK, 1);
 }
 
@@ -4811,9 +4843,14 @@ static void capture_bluetooth(lv_display_t *display, const char *directory) {
   press(UI_KEY_UP, 1);
 }
 
+#define FIRST_PAD "e4:17:d8:00:00:f1"
+#define SECOND_PAD "e4:17:d8:00:00:f2"
+
 static int game_pad_searches;
 static int game_pad_cancels;
 static int game_pad_forgets;
+static int game_pad_swaps;
+static char game_pad_forgotten_address[UI_ADDRESS_TEXT];
 static char game_pad_paired_address[UI_ADDRESS_TEXT];
 
 static void note_game_pad_search(void) {
@@ -4828,8 +4865,21 @@ static void note_game_pad_cancel(void) {
   game_pad_cancels++;
 }
 
-static void note_game_pad_forget(void) {
+static void note_game_pad_forget(const char *address) {
   game_pad_forgets++;
+  snprintf(game_pad_forgotten_address, sizeof game_pad_forgotten_address, "%s", address);
+}
+
+static void note_game_pads_swap(void) {
+  game_pad_swaps++;
+}
+
+static void save_pad(struct ui_game_pad *pad, int row, const char *address) {
+  struct ui_saved_game_pad *saved = &pad->pads[row];
+  *saved = (struct ui_saved_game_pad){.connected = 1};
+  snprintf(saved->address, sizeof saved->address, "%s", address);
+  snprintf(saved->name, sizeof saved->name, "Pro Controller");
+  if (pad->saved <= row) pad->saved = row + 1;
 }
 
 static void add_found_pad(struct ui_game_pad *pad, const char *address, const char *name) {
@@ -4869,12 +4919,12 @@ static void capture_game_pad_results(lv_display_t *display, const char *director
   press(UI_KEY_OK, 1);
   expect(game_pad_searches == 2, "game pad: Scan again starts a new scan");
   pad->searching = 0;
-  add_found_pad(pad, "e4:17:d8:00:00:f1", "Pro Controller");
+  add_found_pad(pad, FIRST_PAD, "Pro Controller");
   add_found_pad(pad, "a0:5a:5d:12:34:56", "Wireless Controller");
   ui_set_game_pad(pad);
   capture(display, directory, "08gpg-game-pad-found");
   press(UI_KEY_OK, 1);
-  expect(!strcmp(game_pad_paired_address, "e4:17:d8:00:00:f1"),
+  expect(!strcmp(game_pad_paired_address, FIRST_PAD),
     "game pad: OK pairs the focused pad");
   pad->pairing = 1;
   ui_set_game_pad(pad);
@@ -4898,6 +4948,63 @@ static void capture_game_pad_results(lv_display_t *display, const char *director
   expect(text_starts_shown(lv_screen_active(), "Can't pair Pro"), "game pad: failed");
 }
 
+static void capture_two_game_pads(lv_display_t *display, const char *directory,
+  struct ui_game_pad *pad) {
+  run_for(4000);
+  press(UI_KEY_YELLOW, 1);
+  expect(!game_pad_swaps, "two game pads: one pad has no swap");
+  press(UI_KEY_GREEN, 1);
+  expect_page_title("Pair a game pad");
+  pad->result = UI_GAME_PAD_RESULT_NONE;
+  pad->found_count = 0;
+  add_found_pad(pad, SECOND_PAD, "Pro Controller");
+  ui_set_game_pad(pad);
+  press(UI_KEY_OK, 1);
+  save_pad(pad, 1, SECOND_PAD);
+  pad->found_count = 0;
+  pad->result = UI_GAME_PAD_RESULT_PAIRED;
+  ui_set_game_pad(pad);
+  capture(display, directory, "08gpp-second-game-pad-paired");
+  expect(text_starts_shown(lv_screen_active(), "Paired as Player 2."),
+    "two game pads: the page names the player");
+  press(UI_KEY_OK, 1);
+  expect_page_title("Game pad");
+  capture(display, directory, "08gpq-two-game-pads");
+  expect(text_shown(lv_screen_active(), "Player 1 · Connected") &&
+    text_shown(lv_screen_active(), "Player 2 · Connected"), "two game pads: both rows");
+  expect(text_shown(lv_screen_active(), "Swap players") &&
+    !text_shown(lv_screen_active(), "Pair a second game pad"), "two game pads: the hints");
+  const int searches = game_pad_searches;
+  press(UI_KEY_GREEN, 1);
+  press(UI_KEY_OK, 1);
+  expect(game_pad_searches == searches, "two game pads: a third pad is not offered");
+  pad->pads[1].pressed = 1;
+  ui_set_game_pad(pad);
+  capture(display, directory, "08gpr-two-game-pads-pressed");
+  expect(text_shown(lv_screen_active(), "Player 2 · Button pressed"),
+    "two game pads: a press shows on its row");
+  pad->pads[1].pressed = 0;
+  press(UI_KEY_YELLOW, 1);
+  expect(game_pad_swaps == 1, "two game pads: Yellow swaps the players");
+  press(UI_KEY_DOWN, 1);
+  pad->pads[1].connected = 0;
+  ui_set_game_pad(pad);
+  capture(display, directory, "08gps-two-game-pads-one-off");
+  expect(words_shown("Player 2 game pad disconnected"), "two game pads: the notice");
+  run_for(4000);
+  capture(display, directory, "08gpt-two-game-pads-second-row");
+  press(UI_KEY_RED, 1);
+  expect_page_title("Forget Player 2 game pad?");
+  capture(display, directory, "08gpu-forget-second-game-pad");
+  press(UI_KEY_DOWN, 1);
+  press(UI_KEY_OK, 1);
+  expect(game_pad_forgets == 1 && !strcmp(game_pad_forgotten_address, SECOND_PAD),
+    "two game pads: Forget takes the row in focus");
+  expect_page_title("Game pad");
+  expect(!text_shown(lv_screen_active(), "Player 1 · Connected"),
+    "two game pads: a pad on its own has no number");
+}
+
 static void capture_game_pad(lv_display_t *display, const char *directory) {
   struct ui_game_pad pad = {0};
   const struct ui_bluetooth available = {.running = 1, .available = 1, .battery = -1};
@@ -4916,32 +5023,35 @@ static void capture_game_pad(lv_display_t *display, const char *directory) {
   expect(text_shown(lv_screen_active(), "Xbox"), "game pad: the steps list shows common pads");
   capture_game_pad_results(display, directory, &pad);
   pad.result = UI_GAME_PAD_RESULT_PAIRED;
-  pad.saved = 1;
-  pad.connected = 1;
-  snprintf(pad.name, sizeof pad.name, "Pro Controller");
+  save_pad(&pad, 0, FIRST_PAD);
   ui_set_game_pad(&pad);
   capture(display, directory, "08gpj-game-pad-paired");
   expect(text_starts_shown(lv_screen_active(), "Paired."), "game pad: paired page");
   press(UI_KEY_OK, 1);
   expect_page_title("Game pad");
   capture(display, directory, "08gpk-game-pad-connected");
-  pad.connected = 0;
+  expect(text_shown(lv_screen_active(), "Pair a second game pad"),
+    "game pad: one pad offers a second");
+  pad.pads[0].connected = 0;
   ui_set_game_pad(&pad);
   capture(display, directory, "08gpl-game-pad-not-connected");
   expect(text_contains_shown(lv_screen_active(), "disconnected"), "game pad: disconnect notice");
-  pad.connected = 1;
+  pad.pads[0].connected = 1;
   ui_set_game_pad(&pad);
   capture(display, directory, "08gplb-game-pad-connected-notice");
   expect(text_contains_shown(lv_screen_active(), "pad\xc2\xa0" "connected") ||
     text_contains_shown(lv_screen_active(), "pad connected"), "game pad: connect notice");
-  pad.connected = 0;
+  capture_two_game_pads(display, directory, &pad);
+  pad.saved = 1;
+  pad.pads[0].connected = 0;
   ui_set_game_pad(&pad);
   press(UI_KEY_RED, 1);
   expect_page_title("Forget Pro Controller?");
   capture(display, directory, "08gpm-game-pad-forget");
   press(UI_KEY_DOWN, 1);
   press(UI_KEY_OK, 1);
-  expect(game_pad_forgets == 1, "game pad: Forget forgets the pad");
+  expect(game_pad_forgets == 2 && !strcmp(game_pad_forgotten_address, FIRST_PAD),
+    "game pad: Forget forgets the pad");
   expect_page_title("Game pad");
   pad = (struct ui_game_pad){0};
   ui_set_game_pad(&pad);
@@ -5097,6 +5207,7 @@ static void capture_settings(lv_display_t *display, const char *directory) {
   handlers.pair_game_pad = note_game_pad_pair;
   handlers.cancel_game_pad_search = note_game_pad_cancel;
   handlers.forget_game_pad = note_game_pad_forget;
+  handlers.swap_game_pads = note_game_pads_swap;
   ui_set_settings_handlers(&handlers);
   ui_set_online_info(1, 1);
   press(UI_KEY_RIGHT, 1);
@@ -7517,7 +7628,7 @@ static void report_pip_edges(struct ui_pip_edge big, struct ui_pip_edge window) 
     big.width == window.width;
   printf("PIP EDGES BIG=%06x/%d/%d WINDOW=%06x/%d/%d%s\n", (unsigned)big.colour, big.opacity,
     big.width, (unsigned)window.colour, window.opacity, window.width, same ? "" : " FAIL");
-  expect(same, "pip: the big picture edge and the window edge look the same");
+  expect(same, "pip: the big picture edge and the window edge have the same colour and width");
 }
 
 static void pip_rest_frames(lv_display_t *display, const char *directory) {
@@ -7531,24 +7642,6 @@ static void pip_rest_frames(lv_display_t *display, const char *directory) {
   run_for(200);
   capture(display, directory, "pv2-02b-bottom-left-four-three");
   ui_pip_set_window_bars(0);
-}
-
-static void pip_mark_frames(lv_display_t *display, const char *directory) {
-  static const char *const names[] = {"a", "b", "c"};
-  static const enum ui_pip_mark marks[] = {UI_PIP_MARK_OUTLINE_SPEAKER, UI_PIP_MARK_OUTLINE,
-    UI_PIP_MARK_SPEAKER_ALWAYS};
-  char name[64];
-  for (int option = 0; option < 3; option++) {
-    for (int focused = 1; focused >= 0; focused--) {
-      struct ui_pip_view view = pip_window_at(UI_PIP_BOTTOM_RIGHT, focused);
-      view.mark = marks[option];
-      ui_pip_show(&view);
-      run_for(200);
-      snprintf(name, sizeof name, "pv2-03-mark-%s-%s", names[option],
-        focused ? "window" : "big");
-      capture(display, directory, name);
-    }
-  }
 }
 
 static void pip_focus_frames(lv_display_t *display, const char *directory) {
@@ -7573,8 +7666,8 @@ static void pip_focus_frames(lv_display_t *display, const char *directory) {
 
 static void pip_label_frames(lv_display_t *display, const char *directory) {
   static const char *const pairs[][3] = {
-    {"a", "Swap sizes", "Focus other"}, {"b", "Make big", "Select"}, {"c", "Swap", "Listen"},
-    {"d", "Bigger", "Use this"}, {"e", "Make big", "Focus other"},
+    {"a", "Swap sizes", "Swap focus"}, {"b", "Make big", "Select"}, {"c", "Swap", "Listen"},
+    {"d", "Bigger", "Use this"}, {"e", "Make big", "Swap focus"},
   };
   char name[64];
   for (size_t i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
@@ -7585,7 +7678,7 @@ static void pip_label_frames(lv_display_t *display, const char *directory) {
     capture(display, directory, name);
     pip_rest();
   }
-  ui_pip_set_hint_words("Swap sizes", "Focus other");
+  ui_pip_set_hint_words("Swap sizes", "Swap focus");
 }
 
 static void pip_banner_frames(lv_display_t *display, const char *directory) {
@@ -7835,7 +7928,6 @@ static int capture_pip_v2(lv_display_t *display, const char *directory) {
   }
   pip_rest_frames(display, directory);
   pip_focus_frames(display, directory);
-  pip_mark_frames(display, directory);
   pip_banner_frames(display, directory);
   pip_details_frames(display, directory);
   pip_top_frames(display, directory);
@@ -8054,7 +8146,13 @@ static void capture_voice_mockups(lv_display_t *display, const char *directory) 
     {"Junior MasterChef Australia", "Sunday 6:30pm · 10 Peach", 2723, -1, 0, PROGRAMME_RESULT},
     {"MasterChef Australia", "Recorded Tuesday 9 December", 0, 0, 0, PROGRAMME_RESULT},
   };
-  ui_voice_show_results("masterchef", results, 4);
+  static const struct ui_voice_list_row rows[] = {
+    {"MasterChef Australia", "Today 7:30pm · 10 HD", 0},
+    {"MasterChef Australia", "6 recordings", 0},
+    {"Junior MasterChef Australia", "Sunday 6:30pm · 10 Peach", 0},
+    {"Master Mind", "Tomorrow 6pm · SBS", 0},
+  };
+  ui_voice_list_open("masterchef", rows, 4);
   capture(display, directory, "v10-search-results");
   ui_voice_show_results("show me the quick brown fox jumping over the lazy dog and the band "
     "plays", results, 4);
@@ -8597,7 +8695,6 @@ static int check_every_place_by_hand(lv_display_t *display) {
     {{SETTINGS_PICTURE_AND_SOUND, ROW_SUBTITLES_AND_AUDIO, HAND_PATH_END}, UI_PLACE_SUBTITLES},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_PICTURE, ROW_RESOLUTION}, UI_PLACE_RESOLUTION},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_PICTURE, HAND_PATH_END}, UI_PLACE_PICTURE},
-    {{SETTINGS_PICTURE_AND_SOUND, ROW_PICTURE, ROW_PIP_FOCUS_BORDER}, UI_PLACE_PIP_FOCUS_BORDER},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_SOUND, HAND_PATH_END}, UI_PLACE_SOUND},
     {{SETTINGS_PICTURE_AND_SOUND, ROW_SOUND, ROW_SURROUND_SOUND}, UI_PLACE_SURROUND_SOUND},
     {{SETTINGS_CHANNELS, ROW_RADIO, HAND_PATH_END}, UI_PLACE_RADIO_SETTINGS},
@@ -15944,7 +16041,8 @@ static void capture_racer_road(lv_display_t *display, const char *directory, con
 static int capture_mode_thumbs(lv_display_t *display, const char *directory);
 
 static void set_game_choices(int game, enum game_difficulty difficulty, int simple, int music) {
-  const struct ui_game_choices choices = {difficulty, simple, UI_GAME_VOICE_AUSTRALIAN, music};
+  const struct ui_game_choices choices = {difficulty, simple, UI_GAME_VOICE_AUSTRALIAN, music,
+    GAME_FOR_ONE};
   ui_set_game_choices(game, &choices);
 }
 
@@ -17137,6 +17235,7 @@ static void capture_runner_art_moments(lv_display_t *display, const char *direct
   press(UI_KEY_OK, 1);
   wait_for_runner(v3_bounced, 2000);
   capture_runner_art_moment(display, directory, look, "bounce", 60);
+  capture_mock_rope(display, directory, game);
 }
 
 static void report_runner_death_cost(lv_display_t *display, struct runner_game *game,
@@ -17263,6 +17362,7 @@ static void play_again_from_card(void) {
   run_for(COVER_OK_GUARD_MS);
   expect(ui_games_intro_open(), "play again: OK on the end card opens the intro");
   press(UI_KEY_OK, 1);
+  pass_players_card();
   wait_for_art();
   run_for(300);
 }
@@ -17573,6 +17673,14 @@ static void capture_runner_lives_marks(lv_display_t *display, const char *direct
   game->shields = RUNNER_MOST_SHIELDS;
   refresh_runner_header(game);
   capture_after(display, directory, "runner-lives-below", 300);
+  for (int lives = RUNNER_START_LIVES; lives > 0; lives--) {
+    char name[32];
+    stage_runner(game, 300);
+    game->lives = lives;
+    refresh_runner_header(game);
+    snprintf(name, sizeof name, "runner-lives-%d", lives);
+    capture_after(display, directory, name, LIFE_POP_SETTLE_MS);
+  }
 }
 
 static int capture_runner_shield_marks(lv_display_t *display, const char *directory) {
@@ -20188,7 +20296,7 @@ struct power_board {
   uint32_t state_refresh;
   uint32_t state_keys;
   int in_child;
-  struct golf_game state;
+  struct golf_match state;
 };
 
 static struct power_board power_board;
@@ -20220,7 +20328,7 @@ static void step_power_child(int refreshes) {
     sprite_board.game->key(sprite_board.keys[sprite_board.keys_read++ % SPRITE_BOARD_EVENTS]);
   }
   if (refreshes) golf_board_advance(refreshes * SPRITE_REFRESH_MS);
-  power_board.state = *golf_board_game();
+  power_board.state = *golf_board_match();
   power_board.state_refresh = power_board.refresh;
   power_board.state_keys = sprite_board.keys_read;
 }
@@ -21813,7 +21921,10 @@ int main(int argc, char **argv) {
   if (getenv("FREETVBOX_NO_CHANNELS")) return check_no_channels(display, directory);
   if (getenv("FREETVBOX_SECOND_REGION")) return check_second_region(display, directory);
   if (getenv("FREETVBOX_SETTINGS_WORDS")) return check_settings_words(display, directory) != 0;
+  if (getenv("FREETVBOX_SOUND_SIGN")) return capture_sound_sign(display, directory);
   if (getenv("FREETVBOX_VOLUME_WORDS")) return capture_volume_words(display, directory);
+  if (getenv("FREETVBOX_VOICE_ROWS")) return check_voice_rows(display, directory);
+  if (getenv("FREETVBOX_VOICE_ACTS")) return check_voice_acts(display, directory);
   if (getenv("FREETVBOX_PIP_V2")) return capture_pip_v2(display, directory);
   if (getenv("FREETVBOX_PAUSE_HIDE")) return capture_pause_and_hide(display, directory);
   if (getenv("FREETVBOX_LIVE_INFO_ONLY")) return check_live_info(display, directory);
@@ -21842,6 +21953,9 @@ int main(int argc, char **argv) {
   if (getenv("FREETVBOX_GAME_LOAD")) return capture_game_load(display, directory);
   if (getenv("FREETVBOX_TENNIS_LVGL_CLIP")) return capture_tennis_lvgl_clip(display, directory);
   if (getenv("FREETVBOX_GOLF_SPRITES")) return capture_golf_sprites(display, directory);
+  if (getenv("FREETVBOX_GOLF_TWO") || getenv("FREETVBOX_GOLF_TWO_SIMPLE")) {
+    return check_golf_two(display, directory);
+  }
   if (getenv("FREETVBOX_GOLF_LVGL_CLIP")) return capture_golf_lvgl_clip(display, directory);
   if (getenv("FREETVBOX_SNAKE_SPRITES")) return capture_snake_sprites(display, directory);
   if (getenv("FREETVBOX_SNAKE_FENCE")) return capture_snake_fence(display, directory);
@@ -21966,13 +22080,17 @@ int main(int argc, char **argv) {
     check_live_button();
     return failures ? 1 : 0;
   }
-  if (getenv("FREETVBOX_PIP_FOCUS_BORDER")) return capture_pip_focus_border(display, directory);
+  if (getenv("FREETVBOX_PIP_MARKS")) return capture_pip_marks(display, directory);
   if (getenv("FREETVBOX_LIBRARY_SIZE")) {
     check_library_size(display, directory);
     return failures ? 1 : 0;
   }
   if (getenv("FREETVBOX_INTERRUPTED")) {
     check_interrupted();
+    return failures ? 1 : 0;
+  }
+  if (getenv("FREETVBOX_STANDBY_RETURN")) {
+    check_standby_return();
     return failures ? 1 : 0;
   }
   if (getenv("FREETVBOX_KIDS")) {
@@ -22091,6 +22209,7 @@ int main(int argc, char **argv) {
   ui_show_volume(45, 0);
   capture(display, directory, "05b-volume");
   check_volume_words(display, directory);
+  check_sound_sign(display, directory);
   capture_pair(display, directory, "05c-pair");
   ui_handle_key(UI_KEY_BACK);
   expect_pair_closed("Back over live TV must close it and keep watching");
@@ -22210,13 +22329,14 @@ int main(int argc, char **argv) {
   check_pages_over_games(display, directory);
   check_phone_under_pip();
   check_live_button();
-  check_pip_focus_border(display, directory);
+  check_pip_marks();
   check_tv_over_games();
   check_still_there(display, directory);
   check_agents(display, directory);
   capture_settings_run(display, directory);
   check_remote_pages(display, directory);
   check_interrupted();
+  check_standby_return();
   capture_qr_boxes(display, directory);
   check_library_size(display, directory);
   check_hint_order();
@@ -23336,6 +23456,8 @@ static void check_rail_hint_gap(lv_display_t *display, const char *directory) {
 #include "game-page-checks.h"
 #include "game-start-checks.h"
 #include "play-again-checks.h"
+#include "golf-two-checks.h"
+#include "golf-two-state-checks.h"
 #include "welcome-checks.h"
 #include "still-there-checks.h"
 #include "remote-pages-checks.h"
@@ -23344,7 +23466,11 @@ static void check_rail_hint_gap(lv_display_t *display, const char *directory) {
 #include "pip-border-checks.h"
 #include "record-checks.h"
 #include "interrupted-checks.h"
+#include "standby-return-checks.h"
 #include "library-size-checks.h"
 #include "remote-setup-checks.h"
 #include "qr-checks.h"
 #include "volume-words-checks.h"
+#include "voice-rows-checks.h"
+#include "voice-acts-checks.h"
+#include "sound-sign-checks.h"

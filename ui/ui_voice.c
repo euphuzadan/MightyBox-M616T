@@ -43,11 +43,15 @@
 #define RESULTS_ROW_STEP (RESULTS_ROW_HEIGHT + RESULTS_ROW_GAP)
 #define RESULTS_ROW_PAD ui_px(20)
 #define RESULT_HIDE_MS 3500
+#define UNDO_HIDE_MS 6000
+#define UNDO_WATCH_MS 100
+#define HINTED_PILL_WIDEST ui_px(900)
+#define UNDO_CHIP_GAP ui_px(40)
 #define WAITING_HIDE_MS 20000
 #define CONFIRM_CHOICES 3
 #define PLACE_CHOICES 2
 
-enum mode { MODE_NONE, MODE_PILL, MODE_CONFIRM, MODE_RESULTS };
+enum mode { MODE_NONE, MODE_PILL, MODE_CONFIRM, MODE_RESULTS, MODE_UNDO };
 enum confirm_choice { CONFIRM_RECORD, CONFIRM_SERIES, CONFIRM_CANCEL };
 enum place_choice { PLACE_OPEN, PLACE_CANCEL };
 
@@ -149,13 +153,52 @@ static const struct place_name place_names[UI_PLACE_COUNT] = {
   [UI_PLACE_MENU_TITLE_FADE] = {"Fade to grey", "Settings › Picture and sound › Menu title"},
   [UI_PLACE_RADIO_SETTINGS] = {"Radio", "Settings › Channels"},
   [UI_PLACE_PICTURE] = {"Picture", "Settings › Picture and sound"},
-  [UI_PLACE_PIP_FOCUS_BORDER] = {"Show picture in picture focus border",
-    "Settings › Picture and sound › Picture"},
   [UI_PLACE_SOUND] = {"Sound", "Settings › Picture and sound"},
   [UI_PLACE_RECORDING_SPACE] = {"Disk space", "Settings › Recordings"},
   [UI_PLACE_PLAYBACK] = {"Playback", "Settings › Recordings"},
   [UI_PLACE_SKIP_LENGTH] = {"Skip length", "Settings › Recordings › Playback"},
   [UI_PLACE_LIVE_PAUSE] = {"Pause and rewind live TV", "Settings › Recordings › Playback"},
+  [UI_PLACE_PARENTAL_CONTROLS] = {"Parental controls", "Settings › System"},
+  [UI_PLACE_HIDE_CHANNELS] = {"Hide channels", "Settings › Channels"},
+  [UI_PLACE_ADD_CHANNELS] = {"Add channels", "Settings › Channels"},
+  [UI_PLACE_SHARE_RECORDINGS] = {"Share recordings and live TV", "Settings › Recordings"},
+  [UI_PLACE_SCROLL_BARS] = {"Scroll bars", "Settings › Picture and sound"},
+  [UI_PLACE_AWAY_FROM_HOME] = {"Away from home", "Settings › Network"},
+  [UI_PLACE_PAIRED_COMPUTERS] = {"Paired computers", "Settings › Network"},
+  [UI_PLACE_KIDS_SHOW] = {"Show Kids in the menu", "Settings › Kids"},
+  [UI_PLACE_KIDS_CHANNELS] = {"Channels", "Settings › Kids"},
+  [UI_PLACE_KIDS_RECORDINGS] = {"Recordings", "Settings › Kids"},
+  [UI_PLACE_KIDS_GAMES] = {"Games", "Settings › Kids"},
+  [UI_PLACE_KIDS_LIMIT] = {"Kids menu rating limit", "Settings › Kids"},
+  [UI_PLACE_KIDS_LOCK] = {"Lock the kids menu", "Settings › Kids"},
+  [UI_PLACE_KIDS_BUTTONS] = {"Buttons to leave Kids", "Settings › Kids"},
+  [UI_PLACE_KIDS_BEDTIME] = {"Bedtime", "Settings › Kids"},
+  [UI_PLACE_KIDS_INTRO] = {"Intro", "Settings › Kids"},
+  [UI_PLACE_APP_LOGIN] = {"Let other apps use recordings",
+    "Settings › Recordings › Share recordings and live TV"},
+  [UI_PLACE_TUNER_SHARING] = {"Let Plex and Jellyfin use the tuners",
+    "Settings › Recordings › Share recordings and live TV"},
+  [UI_PLACE_RADIO_MOVE] = {"Move the details", "Settings › Channels › Radio › Radio screen"},
+  [UI_PLACE_RADIO_DIM] = {"Dim the details", "Settings › Channels › Radio › Radio screen"},
+  [UI_PLACE_RADIO_BLACK] = {"Turn the screen black", "Settings › Channels › Radio › Radio screen"},
+  [UI_PLACE_RATING_LIMIT] = {"Rating limit", "Settings › System › Parental controls"},
+  [UI_PLACE_BLOCKED_CHANNELS] = {"Blocked channels", "Settings › System › Parental controls"},
+  [UI_PLACE_UNRATED] = {"Programmes with no rating", "Settings › System › Parental controls"},
+  [UI_PLACE_PIN_WHEN] = {"When the PIN is needed", "Settings › System › Parental controls"},
+  [UI_PLACE_UNLOCK_DURATION] = {"Unlock duration", "Settings › System › Parental controls"},
+  [UI_PLACE_SETTINGS_LOCK] = {"Lock Settings with a PIN", "Settings › System › Parental controls"},
+  [UI_PLACE_RESTART_NOW] = {"Restart Freetvbox", "Settings › System › Restart and reset"},
+  [UI_PLACE_RESET_SETTINGS] = {"Reset settings", "Settings › System › Restart and reset"},
+  [UI_PLACE_RADIO_MENU] = {"Show radio in the menu", "Settings › Channels › Radio"},
+  [UI_PLACE_FOUR_THREE] = {"4:3 programmes", "Settings › Picture and sound › Picture"},
+  [UI_PLACE_PICTURE_RATE] = {"Picture rate", "Settings › Picture and sound › Picture"},
+  [UI_PLACE_CHANNEL_SCAN] = {"Scan for channels", "Settings › Channels › Add channels"},
+  [UI_PLACE_OWN_STREAMS] = {"Your streams", "Settings › Channels › Add channels"},
+  [UI_PLACE_MAKE_ROOM] = {"Make room for new recordings", "Settings › Recordings › Disk space"},
+  [UI_PLACE_AUTO_DELETE] = {"Auto-delete watched recordings", "Settings › Recordings › Disk space"},
+  [UI_PLACE_KEEP_DELETED] = {"Keep deleted recordings", "Settings › Recordings › Disk space"},
+  [UI_PLACE_PLAY_NEXT] = {"Play the next episode automatically",
+    "Settings › Recordings › Playback"},
 };
 
 static lv_obj_t *layer;
@@ -204,6 +247,12 @@ struct result_frame {
 
 static struct result_frame frame;
 
+static lv_timer_t *undo_timer;
+static uint32_t undo_since;
+static int undo_beside_picture;
+static char undo_done[UI_LONG_TEXT];
+static const char no_match_hint[] = "Hold the mic button and say a channel, show or command";
+
 static int voice_in_field;
 static const char not_paired_title[] = "Pair the remote to use voice search";
 static const char not_connected_title[] = "Hold the mic button again";
@@ -231,6 +280,17 @@ static void hide_later(int ms);
 static void hide_now(lv_timer_t *timer);
 static void clear(void);
 static lv_obj_t *pill(void);
+static lv_obj_t *pill_of_width(int width);
+static void render_undo(void);
+static void watch_undo(lv_timer_t *timer);
+static void end_undo(void);
+static void raise_above_banner(void);
+static int take_undo_key(enum ui_key key);
+static void no_match_title(char *out, size_t size);
+static int no_match_width(void);
+static int width_of_lines(const char *title, const char *detail);
+static int widest_pill(void);
+static int text_natural_width(const lv_font_t *font, const char *text);
 static lv_obj_t *badge(lv_obj_t *parent, int lit);
 static void draw_mic(lv_obj_t *parent, uint32_t colour);
 static lv_obj_t *line_text(lv_obj_t *parent, const lv_font_t *font, uint32_t colour,
@@ -291,7 +351,7 @@ static int offer_has_no_place(void) {
 static int text_field_active(void) {
   struct ui_text_field field;
   ui_text_field_current(&field);
-  return field.active;
+  return field.active && !ui_search_on_results();
 }
 
 void ui_set_voice_handlers(const struct ui_voice_handlers *fresh) {
@@ -377,13 +437,6 @@ void ui_voice_show_results(const char *heard, const struct ui_voice_result *foun
   open_results();
 }
 
-void ui_voice_open_winner(const char *heard, const struct ui_voice_result *found, int count,
-  int winner) {
-  ui_voice_show_results(heard, found, count);
-  results_focus = winner < result_count ? winner : 0;
-  open_result();
-}
-
 void ui_voice_show_help(void) {
   ui_help_show(UI_HELP_VOICE, 0);
 }
@@ -395,11 +448,83 @@ void ui_voice_reopen_results(void) {
 }
 
 int ui_voice_busy(void) {
-  return mode == MODE_PILL || mode == MODE_CONFIRM;
+  return mode == MODE_PILL || mode == MODE_CONFIRM || mode == MODE_UNDO;
+}
+
+int ui_voice_undo_showing(void) {
+  return mode == MODE_UNDO;
+}
+
+int ui_voice_listening(void) {
+  return mode == MODE_PILL && shown_view.state == UI_VOICE_LISTENING;
+}
+
+int ui_voice_in_field(void) {
+  return voice_in_field;
+}
+
+int ui_voice_working(void) {
+  return mode == MODE_PILL && shown_view.state == UI_VOICE_WORKING;
 }
 
 int ui_voice_showing_results(void) {
-  return mode == MODE_RESULTS;
+  return mode == MODE_RESULTS || ui_voice_list_showing();
+}
+
+void ui_voice_show_undo(const char *done) {
+  clear();
+  hide_later(0);
+  snprintf(undo_done, sizeof undo_done, "%s", done);
+  undo_since = lv_tick_get();
+  undo_beside_picture = ui_pip_open();
+  mode = MODE_UNDO;
+  render_undo();
+  undo_timer = lv_timer_create(watch_undo, UNDO_WATCH_MS, NULL);
+}
+
+static void watch_undo(lv_timer_t *timer) {
+  (void)timer;
+  const int over = lv_tick_elaps(undo_since) >= UNDO_HIDE_MS || ui_voice_undo_covered() ||
+    ui_pip_open() != undo_beside_picture;
+  if (over) ui_voice_hide();
+  else raise_above_banner();
+}
+
+static void raise_above_banner(void) {
+  lv_area_t banner;
+  lv_area_t panel;
+  if (!ui_banner_area(&banner) || !ui_voice_pill_area(&panel)) return;
+  if (panel.y2 < banner.y1) return;
+  lv_obj_align(lv_obj_get_child(layer, 0), LV_ALIGN_BOTTOM_MID, ui_pip_span_shift(1),
+    banner.y1 - GAP - SCREEN_HEIGHT);
+}
+
+static void end_undo(void) {
+  if (undo_timer) lv_timer_delete(undo_timer);
+  undo_timer = NULL;
+}
+
+int ui_voice_take_key(enum ui_key key) {
+  if (ui_voice_listening() || ui_voice_working()) {
+    ui_voice_hide();
+    return key == UI_KEY_BACK || key == UI_KEY_EXIT;
+  }
+  return mode == MODE_UNDO ? take_undo_key(key) : ui_voice_list_take_key(key);
+}
+
+static int take_undo_key(enum ui_key key) {
+  const int undoes = key == UI_KEY_BACK && !ui_voice_undo_covered();
+  ui_voice_hide();
+  if (undoes) ui_voice_list_undo();
+  return undoes;
+}
+
+void ui_voice_place_detail(enum ui_place place, char *out, size_t size) {
+  const char *title;
+  const char *path;
+  ui_place_name(place, &title, &path);
+  const char *value = ui_settings_pin_waits(place) ? "" : ui_settings_place_value(place);
+  snprintf(out, size, "%s%s%s", value, value[0] ? " \xc2\xb7 " : "", path);
 }
 
 void ui_voice_hide(void) {
@@ -452,6 +577,7 @@ static void render_pill(void) {
   clear();
   const struct ui_voice_view *view = &shown_view;
   if (view->state == UI_VOICE_HIDDEN) return;
+  lv_obj_move_foreground(layer);
   lv_obj_t *box = pill();
   const int lit = view->state == UI_VOICE_LISTENING;
   lv_obj_t *circle = badge(box, lit);
@@ -489,10 +615,9 @@ static void render_pill(void) {
     case UI_VOICE_NO_MATCH: {
       draw_mic(circle, COLOUR_TEXT_2);
       char title[UI_LONG_TEXT];
-      snprintf(title, sizeof title, "No match for %s", quoted);
+      no_match_title(title, sizeof title);
       line_text(box, ui_fonts.title, COLOUR_TEXT_1, title, -2);
-      line_text(box, ui_fonts.body, COLOUR_TEXT_2, "Hold the mic button and say a channel or show",
-        34);
+      line_text(box, ui_fonts.body, COLOUR_TEXT_2, no_match_hint, 34);
       return;
     }
     case UI_VOICE_DOWNLOADING: {
@@ -614,16 +739,7 @@ static void render_results(void) {
   lv_obj_set_style_bg_color(page, lv_color_hex(COLOUR_BG), 0);
   lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
   lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *label = ui_text(page, ui_fonts.meta, COLOUR_PRIMARY, "Voice search");
-  lv_obj_set_pos(label, RESULTS_X + RESULTS_MIC_HEIGHT + RESULTS_MIC_GAP, RESULTS_TOP);
-  draw_results_mic(page, RESULTS_TOP, lv_font_get_line_height(ui_fonts.meta));
-  char quoted[UI_LONG_TEXT];
-  snprintf(quoted, sizeof quoted, "\xe2\x80\x9c%s\xe2\x80\x9d", results_heard);
-  lv_obj_t *title = ui_text(page, ui_fonts.display, COLOUR_TEXT_1, quoted);
-  lv_obj_set_width(title, RESULTS_WIDTH);
-  lv_obj_set_height(title, lv_font_get_line_height(ui_fonts.display));
-  lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(title, RESULTS_X, RESULTS_TOP + RESULTS_TITLE_OFFSET);
+  ui_voice_quote(ui_voice_heading(page), results_heard);
   lv_obj_t *bar = ui_hint_bar(page, RESULTS_WIDTH, SCREEN_HEIGHT - ui_px(70));
   lv_obj_set_x(bar, RESULTS_X);
   if (!result_count) {
@@ -643,6 +759,24 @@ static void render_results(void) {
   ui_key_hint(bar, "OK", open_verb(&results[results_focus]));
   if (results_paged()) ui_page_hint(bar, 1, 0);
   ui_key_hint(bar, "Back", "Close");
+}
+
+lv_obj_t *ui_voice_heading(lv_obj_t *page) {
+  lv_obj_t *label = ui_text(page, ui_fonts.meta, COLOUR_PRIMARY, "Voice search");
+  lv_obj_set_pos(label, RESULTS_X + RESULTS_MIC_HEIGHT + RESULTS_MIC_GAP, RESULTS_TOP);
+  draw_results_mic(page, RESULTS_TOP, lv_font_get_line_height(ui_fonts.meta));
+  lv_obj_t *title = ui_text(page, ui_fonts.display, COLOUR_TEXT_1, "");
+  lv_obj_set_width(title, RESULTS_WIDTH);
+  lv_obj_set_height(title, lv_font_get_line_height(ui_fonts.display));
+  lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(title, RESULTS_X, RESULTS_TOP + RESULTS_TITLE_OFFSET);
+  return title;
+}
+
+void ui_voice_quote(lv_obj_t *title, const char *heard) {
+  char quoted[UI_LONG_TEXT + 8];
+  snprintf(quoted, sizeof quoted, "\xe2\x80\x9c%s\xe2\x80\x9d", heard);
+  lv_label_set_text(title, quoted);
 }
 
 static void remember_results_scroll(void) {
@@ -796,7 +930,7 @@ static void open_place_result(const struct ui_voice_result *result) {
     return;
   }
   if (result->kind == UI_VOICE_RESULT_GAME && result->place == UI_PLACE_NONE) {
-    ui_games_play_path(result->target);
+    ui_play_game_file(result->target);
     return;
   }
   ui_open_place(result->place);
@@ -910,6 +1044,8 @@ static void clear(void) {
     lv_obj_set_size(layer, SCREEN_WIDTH, SCREEN_HEIGHT);
     lv_obj_remove_flag(layer, LV_OBJ_FLAG_SCROLLABLE);
   }
+  end_undo();
+  ui_voice_list_close();
   if (results_list) remember_results_scroll();
   results_list = NULL;
   lv_obj_clean(layer);
@@ -919,8 +1055,31 @@ int ui_voice_pill_area(lv_area_t *area) {
   return layer && lv_obj_get_child_count(layer) && ui_object_area(lv_obj_get_child(layer, 0), area);
 }
 
+static void render_undo(void) {
+  const int room = PILL_INSET + TEXT_X + UNDO_CHIP_GAP + PILL_END_GAP;
+  const int keys = ui_px(8) + text_natural_width(ui_fonts.meta, "Back") + 2 * ui_px(8) +
+    text_natural_width(ui_fonts.meta, "Undo");
+  const int wants = text_natural_width(ui_fonts.title, undo_done);
+  const int width = LV_MIN(wants, widest_pill() - room - keys);
+  lv_obj_t *box = pill_of_width(room + width + keys);
+  draw_mic(badge(box, 0), COLOUR_TEXT_2);
+  lv_obj_t *done = ui_text(box, ui_fonts.title, COLOUR_TEXT_1, undo_done);
+  lv_obj_set_size(done, width, lv_font_get_line_height(ui_fonts.title));
+  lv_label_set_long_mode(done, LV_LABEL_LONG_DOT);
+  lv_obj_align(done, LV_ALIGN_LEFT_MID, TEXT_X, 0);
+  lv_obj_t *chip = ui_inline_chip(box, "Back");
+  lv_obj_align(chip, LV_ALIGN_LEFT_MID, TEXT_X + width + UNDO_CHIP_GAP, 0);
+  lv_obj_t *undo = ui_text(box, ui_fonts.meta, COLOUR_TEXT_2, "Undo");
+  lv_obj_align_to(undo, chip, LV_ALIGN_OUT_RIGHT_MID, ui_px(8), 0);
+  raise_above_banner();
+}
+
 static lv_obj_t *pill(void) {
-  lv_obj_t *box = ui_card(layer, pill_width(shown_view.state), PILL_HEIGHT);
+  return pill_of_width(pill_width(shown_view.state));
+}
+
+static lv_obj_t *pill_of_width(int width) {
+  lv_obj_t *box = ui_card(layer, width, PILL_HEIGHT);
   lv_obj_set_style_radius(box, PILL_HEIGHT / 2, 0);
   lv_obj_set_style_pad_left(box, PILL_INSET, 0);
   lv_obj_align(box, LV_ALIGN_BOTTOM_MID, ui_pip_span_shift(1), -PILL_BOTTOM);
@@ -1026,13 +1185,40 @@ static int pill_width(enum ui_voice_state state) {
   if (state == UI_VOICE_NOT_PAIRED) return width_around(not_paired_title);
   if (state == UI_VOICE_NOT_CONNECTED) return width_around(not_connected_title);
   if (state == UI_VOICE_NO_BLUETOOTH) return width_around(no_bluetooth_title);
+  if (state == UI_VOICE_NO_MATCH) return no_match_width();
+  if (state == UI_VOICE_PROBLEM) return LV_MAX(PILL_WIDTH, width_of_lines(shown_view.heard,
+    shown_view.detail));
   return state == UI_VOICE_WORKING ? WORKING_WIDTH : PILL_WIDTH;
 }
 
 static int width_around(const char *title) {
+  return PILL_INSET + TEXT_X + text_natural_width(ui_fonts.title, title) + PILL_END_GAP;
+}
+
+static int no_match_width(void) {
+  char title[UI_LONG_TEXT];
+  no_match_title(title, sizeof title);
+  return width_of_lines(title, no_match_hint);
+}
+
+static int width_of_lines(const char *title, const char *detail) {
+  const int words = LV_MAX(text_natural_width(ui_fonts.title, title),
+    text_natural_width(ui_fonts.body, detail));
+  return LV_MIN(PILL_INSET + TEXT_X + words + PILL_END_GAP, widest_pill());
+}
+
+static void no_match_title(char *out, size_t size) {
+  snprintf(out, size, "No match for \xe2\x80\x9c%s\xe2\x80\x9d", shown_view.heard);
+}
+
+static int widest_pill(void) {
+  return ui_pip_side(1) ? LV_MIN(HINTED_PILL_WIDEST, ui_pip_span_width()) : HINTED_PILL_WIDEST;
+}
+
+static int text_natural_width(const lv_font_t *font, const char *text) {
   lv_point_t size;
-  lv_text_get_size(&size, title, ui_fonts.title, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  return PILL_INSET + TEXT_X + size.x + ui_px(4) + PILL_END_GAP;
+  lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return size.x + ui_px(4);
 }
 
 static int listening_long(void) {

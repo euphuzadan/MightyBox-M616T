@@ -240,7 +240,7 @@ test('box_status leaves out names, addresses and keys', async () => {
   assert.equal(status.disk.healthy, true)
   assert.ok(status.problems.some((text) => text === 'The signal is weak on SBS.'))
   assert.equal(status.signal.length, 6)
-  assert.equal(Object.keys(status.settings).length, 26)
+  assert.equal(Object.keys(status.settings).length, 25)
   assert.ok(!('developer_access' in status.settings))
   assert.ok(!('settings' in await mcp.call('box_status')))
   assert.deepEqual(Object.keys(await mcp.call('box_status', {include: ['signal']})).sort(),
@@ -283,9 +283,6 @@ test('change_settings changes everyday settings and refuses the rest', async () 
   assert.deepEqual([changed.settings.clock, changed.settings.subtitles], [24, true])
   assertNoSecrets(changed)
   await mcp.call('change_settings', {clock: 12, subtitles: false})
-  const borderless = await mcp.call('change_settings', {pip_focus_border: false})
-  assert.equal(borderless.settings.pip_focus_border, false)
-  await mcp.call('change_settings', {pip_focus_border: true})
   for (const name of ['keep_deleted_recordings', 'auto_delete_watched', 'keep_episodes',
     'share_tuners', 'share_tuner_count', 'dlna_sharing', 'app_login', 'away_from_home',
     'developer_access',

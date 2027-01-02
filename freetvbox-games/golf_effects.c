@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ui_golf_look.h"
 #include "ui_golf_roll.h"
 
 #define PI_F 3.14159265f
@@ -17,6 +18,10 @@
 #define HIGHLIGHT_REACH 24.0f
 #define RIM_FADE 2.5f
 #define BALL_WHITE 0xf2f5f7U
+#define TINT_FULL_FROM 235.0f
+#define TINT_SHINE_FROM 240.0f
+#define TINT_SHINE_REACH 15.0f
+#define TINT_SHINE 0.75f
 #define GROOVE_HALF 5.0f
 #define RIDGE_REACH 8.5f
 #define GROOVE_CODE 100
@@ -99,18 +104,23 @@ struct puff {
   uint32_t seed;
 };
 
-struct effects {
-  struct golf_effects_view view;
+struct ball_look {
   struct golf_roll roll;
-  struct golf_spot ball_at;
-  struct golf_spot ball_before;
   struct sprite_image base;
   struct sprite_image ball;
   struct sprite_image rolled;
+  int dirty;
+};
+
+struct effects {
+  struct golf_effects_view view;
+  struct ball_look looks[GAME_PLAYERS_MOST];
+  int used;
+  struct golf_spot ball_at;
+  struct golf_spot ball_before;
   struct sprite_image sink[SINK_FRAMES];
   struct sprite_image shadow;
   int rolls;
-  int ball_dirty;
   uint8_t *groove;
   struct sprite_rect groove_area;
   int grooved;
@@ -136,8 +146,12 @@ struct seg {
 static const float sink_shares[SINK_FRAMES] = {0.3f, 0.55f, 0.8f};
 static const float drop_shares[SINK_FRAMES] = {0.2f, 0.4f, 0.55f};
 static struct effects fx = {.water_ms = -1};
+static struct ball_look *look = &fx.looks[0];
 
-static int make_base(void);
+static int make_looks(void);
+static int make_look(const struct sprite_image *painted);
+static void tint_base(uint32_t colour);
+static uint32_t tinted(uint32_t pixel, uint32_t colour);
 static int make_plain_base(int size);
 static int copy_painted_base(const struct sprite_image *painted);
 static void render_ball(void);
@@ -187,11 +201,20 @@ static float hashed(uint32_t seed, int index);
 int golf_effects_start(const struct golf_effects_view *view, const struct golf_hole *hole) {
   golf_effects_stop();
   fx.view = *view;
-  golf_roll_reset(&fx.roll);
   fx.water_ms = -1;
-  if (make_base() || start_groove(hole)) return 1;
-  fx.ball_dirty = 1;
-  return 0;
+  return make_looks() || start_groove(hole);
+}
+
+void golf_effects_use_ball(int ball) {
+  look = &fx.looks[ball];
+}
+
+void golf_effects_draw_resting(const struct sprite_frame *frame, int ball, float x, float y) {
+  struct ball_look *used = look;
+  golf_effects_use_ball(ball);
+  golf_effects_draw_shadow(frame, x, y, 1);
+  golf_effects_draw_ball(frame, x, y, 1, SPRITE_FULL_OPACITY);
+  look = used;
 }
 
 void golf_effects_hit(const struct golf_game *game) {
@@ -217,7 +240,7 @@ void golf_effects_splash(const struct golf_game *game) {
 
 void golf_effects_draw_shadow(const struct sprite_frame *frame, float x, float y, float scale) {
   if (!fx.shadow.pixels) return;
-  const float radius = (float)fx.ball.width / 2 * scale;
+  const float radius = (float)look->ball.width / 2 * scale;
   const struct sprite_turn turn = {x + radius * SHADOW_ACROSS, y + radius * SHADOW_DOWN, scale,
     0};
   sprite_draw_turned(frame, &fx.shadow, turn, SPRITE_FULL_OPACITY);
@@ -243,39 +266,72 @@ void golf_effects_draw_air(const struct sprite_frame *frame) {
 
 void golf_effects_draw_ball(const struct sprite_frame *frame, float x, float y, float scale,
   int opacity) {
-  if (!fx.ball.pixels) return;
-  if (fx.ball_dirty) render_ball();
+  if (!look->ball.pixels) return;
+  if (look->dirty) render_ball();
   if (scale == 1.0f) {
-    sprite_draw(frame, &fx.ball, (int)lroundf(x - (float)fx.ball.width / 2),
-      (int)lroundf(y - (float)fx.ball.height / 2), opacity);
+    sprite_draw(frame, &look->ball, (int)lroundf(x - (float)look->ball.width / 2),
+      (int)lroundf(y - (float)look->ball.height / 2), opacity);
     return;
   }
-  sprite_draw_turned(frame, &fx.ball, (struct sprite_turn){x, y, scale, 0}, opacity);
+  sprite_draw_turned(frame, &look->ball, (struct sprite_turn){x, y, scale, 0}, opacity);
 }
 
 void golf_effects_stop(void) {
-  sprite_image_free(&fx.base);
-  sprite_image_free(&fx.ball);
-  sprite_image_free(&fx.rolled);
+  for (int ball = 0; ball < GAME_PLAYERS_MOST; ball++) {
+    sprite_image_free(&fx.looks[ball].base);
+    sprite_image_free(&fx.looks[ball].ball);
+    sprite_image_free(&fx.looks[ball].rolled);
+  }
   sprite_image_free(&fx.shadow);
   free_sink_frames();
   free(fx.groove);
   memset(&fx, 0, sizeof fx);
+  look = &fx.looks[0];
   fx.water_ms = -1;
 }
 
-static int make_base(void) {
+static int make_looks(void) {
   const struct sprite_image *smooth = cell("ball-smooth");
   const struct sprite_image *painted = smooth ? smooth : cell("ball");
   fx.rolls = !fx.view.sheet || smooth;
+  int failed = 0;
+  for (int ball = 0; ball < fx.view.balls && !failed; ball++) {
+    look = &fx.looks[ball];
+    failed = make_look(painted);
+    if (!failed && ball) tint_base(GOLF_SECOND_BALL_COLOUR);
+  }
+  look = &fx.looks[0];
+  return failed || make_shadow();
+}
+
+static int make_look(const struct sprite_image *painted) {
   const int size = (int)lroundf(field_at(2 * GOLF_BALL_RADIUS));
   const int failed = painted ? copy_painted_base(painted) : make_plain_base(size);
-  return failed || sprite_image_make(&fx.ball, fx.base.width, fx.base.height) ||
-    sprite_image_make(&fx.rolled, fx.base.width, fx.base.height) || make_shadow();
+  golf_roll_reset(&look->roll);
+  look->dirty = 1;
+  return failed || sprite_image_make(&look->ball, look->base.width, look->base.height) ||
+    sprite_image_make(&look->rolled, look->base.width, look->base.height);
+}
+
+static void tint_base(uint32_t colour) {
+  const int count = look->base.width * look->base.height;
+  for (int i = 0; i < count; i++) look->base.pixels[i] = tinted(look->base.pixels[i], colour);
+}
+
+static uint32_t tinted(uint32_t pixel, uint32_t colour) {
+  if (!fx.view.sheet) return (pixel & 0xff000000U) | colour;
+  const float bright = (float)((pixel >> 16 & 0xffU) + (pixel >> 8 & 0xffU) + (pixel & 0xffU)) / 3;
+  const float shine = fminf(1.0f, fmaxf(0.0f, (bright - TINT_SHINE_FROM) / TINT_SHINE_REACH));
+  uint32_t out = pixel & 0xff000000U;
+  for (int shift = 0; shift <= 16; shift += 8) {
+    const float channel = (float)(colour >> shift & 0xffU) * fminf(1.0f, bright / TINT_FULL_FROM);
+    out |= (uint32_t)lroundf(channel + (255 - channel) * shine * TINT_SHINE) << shift;
+  }
+  return out;
 }
 
 static int make_shadow(void) {
-  const int size = (int)lroundf((float)fx.base.width * SHADOW_SIZE);
+  const int size = (int)lroundf((float)look->base.width * SHADOW_SIZE);
   if (sprite_image_make(&fx.shadow, size, size)) return 1;
   const float radius = (float)size / 2;
   for (int y = 0; y < size; y++) {
@@ -302,14 +358,14 @@ void golf_effects_draw_dropped(const struct sprite_frame *frame, float x, float 
 
 static void make_sink_frames(uint32_t colour, const float *shares) {
   free_sink_frames();
-  if (!fx.rolled.pixels) return;
-  if (fx.ball_dirty) render_ball();
-  const size_t count = (size_t)fx.rolled.width * (size_t)fx.rolled.height;
+  if (!look->rolled.pixels) return;
+  if (look->dirty) render_ball();
+  const size_t count = (size_t)look->rolled.width * (size_t)look->rolled.height;
   for (int i = 0; i < SINK_FRAMES; i++) {
-    if (sprite_image_make(&fx.sink[i], fx.rolled.width, fx.rolled.height)) return;
+    if (sprite_image_make(&fx.sink[i], look->rolled.width, look->rolled.height)) return;
     const int share = (int)lroundf(shares[i] * SPRITE_FULL_OPACITY);
     for (size_t p = 0; p < count; p++) {
-      const uint32_t pixel = fx.rolled.pixels[p];
+      const uint32_t pixel = look->rolled.pixels[p];
       fx.sink[i].pixels[p] = sprite_mix_colour(pixel, colour, share) | (pixel & 0xff000000U);
     }
     sprite_image_prepare(&fx.sink[i]);
@@ -321,20 +377,20 @@ static void free_sink_frames(void) {
 }
 
 static int make_plain_base(int size) {
-  if (sprite_image_make(&fx.base, size, size)) return 1;
+  if (sprite_image_make(&look->base, size, size)) return 1;
   const float radius = (float)size / 2;
   for (int y = 0; y < size; y++) {
     for (int x = 0; x < size; x++) {
       const float away = hypotf((float)x + 0.5f - radius, (float)y + 0.5f - radius);
       const float cover = fminf(1.0f, fmaxf(0.0f, radius - away + 0.5f));
-      fx.base.pixels[y * size + x] = BALL_WHITE | (uint32_t)lroundf(cover * 255) << 24;
+      look->base.pixels[y * size + x] = BALL_WHITE | (uint32_t)lroundf(cover * 255) << 24;
     }
   }
   return 0;
 }
 
 static int copy_painted_base(const struct sprite_image *painted) {
-  if (sprite_image_make(&fx.base, painted->width, painted->height)) return 1;
+  if (sprite_image_make(&look->base, painted->width, painted->height)) return 1;
   const int count = painted->width * painted->height;
   for (int i = 0; i < count; i++) {
     const uint32_t pixel = painted->pixels[i];
@@ -344,32 +400,32 @@ static int copy_painted_base(const struct sprite_image *painted) {
       const uint32_t channel = (pixel >> shift & 0xffU) * 255 / alpha;
       straight |= (channel > 255 ? 255 : channel) << shift;
     }
-    fx.base.pixels[i] = straight | alpha << 24;
+    look->base.pixels[i] = straight | alpha << 24;
   }
   return 0;
 }
 
 static void render_ball(void) {
-  fx.ball_dirty = 0;
-  const int width = fx.base.width;
-  const int height = fx.base.height;
+  look->dirty = 0;
+  const int width = look->base.width;
+  const int height = look->base.height;
   const float half_x = (float)width / 2;
   const float half_y = (float)height / 2;
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
-      const uint32_t pixel = fx.base.pixels[y * width + x];
+      const uint32_t pixel = look->base.pixels[y * width + x];
       const float u = ((float)x + 0.5f - half_x) / (half_x * BALL_INSET);
       const float v = ((float)y + 0.5f - half_y) / (half_y * BALL_INSET);
       const uint32_t rolled = pixel >> 24 && fx.rolls ? dimpled(pixel, u, v) : pixel;
-      fx.ball.pixels[y * width + x] = rolled;
-      fx.rolled.pixels[y * width + x] = rolled;
+      look->ball.pixels[y * width + x] = rolled;
+      look->rolled.pixels[y * width + x] = rolled;
     }
   }
-  sprite_image_prepare(&fx.ball);
+  sprite_image_prepare(&look->ball);
 }
 
 static uint32_t dimpled(uint32_t pixel, float u, float v) {
-  const struct golf_dimple dimple = golf_roll_dimple(&fx.roll, u, v);
+  const struct golf_dimple dimple = golf_roll_dimple(&look->roll, u, v);
   if (dimple.depth <= 0) return pixel;
   const float facing = fminf(1.0f, sqrtf(fmaxf(0.0f, 1 - u * u - v * v)) * RIM_FADE);
   if (!fx.view.sheet) {
@@ -426,8 +482,8 @@ static int zone_at(struct golf_spot spot) {
 static void roll_ball(const struct golf_game *game, int elapsed_ms, int rolling) {
   if (!rolling) return;
   const float frames = (float)elapsed_ms / GOLF_FRAME_MS;
-  golf_roll_turn(&fx.roll, game->speed_x * frames, game->speed_y * frames);
-  fx.ball_dirty = fx.rolls;
+  golf_roll_turn(&look->roll, game->speed_x * frames, game->speed_y * frames);
+  look->dirty = fx.rolls;
 }
 
 static void track_sand(const struct golf_game *game, int elapsed_ms, int rolling) {

@@ -49,7 +49,7 @@ void ui_about_create(lv_obj_t *page, int top) {
 }
 
 void ui_about_set_version(const char *version) {
-  lv_label_set_text_fmt(version_label, "Version %s (RC4)", version);
+  lv_label_set_text_fmt(version_label, "Version %s (RC5)", version);
 }
 
 static int build_product(lv_obj_t *page, int y) {

@@ -201,12 +201,11 @@ void settings_screen_start(void) {
     settings_set_play_next_episode, settings_set_radio_move, settings_set_radio_dim,
     settings_set_radio_black, settings_set_radio_menu,
     bluetooth_search_game_pads, bluetooth_pair_game_pad, bluetooth_cancel_game_pad_search,
-    bluetooth_forget_game_pad, bluetooth_select_pad, settings_set_game_tips_seen,
+    bluetooth_forget_game_pad, bluetooth_swap_game_pads, settings_set_game_tips_seen,
     settings_set_game_choices, settings_set_playing_game, settings_set_games_free_play,
     set_button_choice, set_pin_hours, set_unlock_minutes, settings_set_keep_deleted,
     add_button, remove_button,
     settings_set_follow_late_programmes, settings_set_network_symbol_always,
-    settings_set_pip_focus_border,
   };
   ui_set_settings_handlers(&handlers);
   ui_set_mcp_handlers(&(struct ui_mcp_handlers){set_agent_access, set_agent_delete, remove_agent});
@@ -232,7 +231,6 @@ void settings_screen_start(void) {
   ui_set_shared_channels_handler(settings_set_share_tuner_count);
   ui_set_shared_channels(settings_share_tuner_count());
   ui_set_four_three(settings_four_three());
-  ui_set_pip_focus_border(settings_pip_focus_border());
   const struct ui_uninstall_handlers uninstall_handlers = {
     uninstall_open, uninstall_confirm, uninstall_close,
   };
@@ -336,7 +334,6 @@ static void fill_screen_values(int *values) {
   values[SETTING_NETWORK_SYMBOL_ALWAYS] = settings_network_symbol_always();
   values[SETTING_SURROUND_SOUND] = settings_surround_sound();
   values[SETTING_FOUR_THREE] = settings_four_three();
-  values[SETTING_PIP_FOCUS_BORDER] = settings_pip_focus_border();
   values[SETTING_HIDE_SCROLL_BARS] = settings_hide_scroll_bars();
   values[SETTING_RADIO_MOVE] = settings_radio_move();
   values[SETTING_RADIO_DIM] = settings_radio_dim();
@@ -538,10 +535,6 @@ static void apply_screen_field(enum settings_field field, int value) {
     set_four_three((enum ui_four_three)value);
     ui_set_four_three(settings_four_three());
   }
-  if (field == SETTING_PIP_FOCUS_BORDER) {
-    settings_set_pip_focus_border(value);
-    ui_set_pip_focus_border(value);
-  }
   if (field == SETTING_RADIO_MOVE) {
     settings_set_radio_move(value);
     ui_set_radio_move(settings_radio_move());
@@ -697,8 +690,12 @@ static void show_game_picture(void) {
 static void apply_game_pad(void) {
   struct ui_game_pad pad;
   const unsigned generation = bluetooth_game_pad_copy(&pad);
-  if (generation == game_pad_shown_generation) return;
+  static int pressed_shown;
+  const int pressed = pad.pads[0].pressed | pad.pads[1].pressed << 1;
+  const int press_changes = ui_settings_on_game_pad() && pressed != pressed_shown;
+  if (generation == game_pad_shown_generation && !press_changes) return;
   game_pad_shown_generation = generation;
+  pressed_shown = pressed;
   ui_set_game_pad(&pad);
 }
 

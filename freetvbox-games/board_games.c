@@ -15,7 +15,7 @@ _Static_assert(sizeof(struct runner_game) <= GAME_BOARD_STATE_BYTES, "Runner sta
 _Static_assert(sizeof(struct racer_game) <= GAME_BOARD_STATE_BYTES, "Racer state fits the board");
 _Static_assert(sizeof(struct tennis_board_state) <= GAME_BOARD_STATE_BYTES,
   "Tennis state fits the board");
-_Static_assert(sizeof(struct golf_game) <= GAME_BOARD_STATE_BYTES,
+_Static_assert(sizeof(struct golf_match) <= GAME_BOARD_STATE_BYTES,
   "Mini golf state fits the board");
 _Static_assert(sizeof(struct snake_game) <= GAME_BOARD_STATE_BYTES, "Snake state fits the board");
 _Static_assert(sizeof(struct bricks_game) <= GAME_BOARD_STATE_BYTES, "Bricks state fits the board");
@@ -58,7 +58,7 @@ static const struct board_game games[] = {
   {"tennis", "game:tennis-sprites", sizeof(struct tennis_board_state), start_tennis,
     restart_tennis, key_tennis, tennis_board_let_go, tennis_board_advance, tennis_board_draw,
     tennis_state, tennis_board_has_art, tennis_board_stop, tennis_board_next_match},
-  {"golf", "game:golf-sprites", sizeof(struct golf_game), start_golf, restart_golf, key_golf,
+  {"golf", "game:golf-sprites", sizeof(struct golf_match), start_golf, restart_golf, key_golf,
     golf_board_end_turn, golf_board_advance, golf_board_draw, golf_state, golf_board_has_art,
     golf_board_stop, NULL},
   {"snake", "game:snake-sprites", sizeof(struct snake_game), start_snake, restart_snake,
@@ -209,7 +209,7 @@ static float golf_step_of(uint32_t code) {
 }
 
 static const void *golf_state(void) {
-  return golf_board_game();
+  return golf_board_match();
 }
 
 static int start_snake(const struct board_start *start) {

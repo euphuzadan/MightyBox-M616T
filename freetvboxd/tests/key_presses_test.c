@@ -99,21 +99,21 @@ static void test_other_remote(void) {
 static void test_bluetooth(void) {
   begin();
   for (int turn = 0; turn < 2; turn++) {
-    remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, 0);
+    remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, REMOTE_NO_PAD);
     pass(80);
-    remote_push_bluetooth_key(UI_KEY_NETFLIX, 1, 0);
+    remote_push_bluetooth_key(UI_KEY_NETFLIX, 1, REMOTE_NO_PAD);
     pass(120);
   }
   expect(press_count, 2, "two Bluetooth presses in 0.2 s");
   begin();
   for (int at = 0; at < 2000; at += 100) {
-    remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, 0);
+    remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, REMOTE_NO_PAD);
     pass(100);
   }
-  remote_push_bluetooth_key(UI_KEY_NETFLIX, 1, 0);
+  remote_push_bluetooth_key(UI_KEY_NETFLIX, 1, REMOTE_NO_PAD);
   pass(100);
   expect(press_count, 1, "a Bluetooth button held for 2 s");
-  remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, REMOTE_NO_PAD);
   pass(100);
   expect(press_count, 2, "a Bluetooth press after it");
 }
@@ -162,9 +162,9 @@ static void test_two_sources(void) {
   begin();
   remote_push_input(NETFLIX_CODE, FETCH_RAW, 0);
   pass(60);
-  remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, 0);
+  remote_push_bluetooth_key(UI_KEY_NETFLIX, 0, REMOTE_NO_PAD);
   pass(60);
-  remote_push_bluetooth_key(UI_KEY_NETFLIX, 1, 0);
+  remote_push_bluetooth_key(UI_KEY_NETFLIX, 1, REMOTE_NO_PAD);
   pass(300);
   expect(press_count, 1, "one press that arrives by infrared and Bluetooth");
 }

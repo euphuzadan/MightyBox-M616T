@@ -243,7 +243,7 @@ static void test_settings_off_later(void) {
   tv_cec_turn_off(TV_CEC_OFF_BEFORE_MUTE);
   tv_cec_note_own_key();
   tv_cec_ask_input();
-  tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
+  tv_cec_change_volume(VOLUME_ORDER_UP);
   tv_cec_note_hotplug();
   tv_cec_note_standby(STANDBY_CAUSE_BOX);
   pretend_sleep_ms(6 * 60 * MINUTE_MS);
@@ -448,6 +448,7 @@ int maker_can(enum maker_feature feature) {
 int nexus_size_fits(enum nexus_size size, void *handle) { return (int)size >= 0 && handle; }
 int settings_tv_control(void) { return settings_on; }
 int settings_tv_remote(void) { return settings_on || remote_only; }
+int volume_box_first(enum volume_order order) { return !order; }
 int settings_follow_tv(void) { return settings_on; }
 void display_request_tv_off_standby(void) {}
 void display_request_tv_wake(void) {}

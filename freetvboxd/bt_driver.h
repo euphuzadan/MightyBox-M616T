@@ -20,6 +20,7 @@ enum bt_driver_result {
   BT_DRIVER_UNLOAD_LATE,
   BT_DRIVER_LOAD_FAILED,
   BT_DRIVER_STILL_SHORT,
+  BT_DRIVER_RENEWED_ENOUGH,
 };
 
 struct bt_driver_paths {

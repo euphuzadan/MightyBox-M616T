@@ -97,7 +97,7 @@ On the same page, Auto-delete watched recordings deletes each one 7 days after y
 
 ### Old Fetch recordings
 
-> **MightyBox RC4 is a [source preview](preview.md).** The preview CLI refuses recording deletion. The installer steps and command below are historical Freetvbox references. Do not use them on a MightyBox device. Deletion is permanent.
+> **MightyBox RC5 is a [source preview](preview.md).** The preview CLI refuses recording deletion. The installer steps and command below are historical Freetvbox references. Do not use them on a MightyBox device. Deletion is permanent.
 
 Recordings made by the Fetch software can remain on the drive even if they never appear on the TV. On a second-hand box they may belong to someone else.
 

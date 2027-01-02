@@ -12,6 +12,7 @@
 #include "ui_digit_groups.h"
 #include "ui_game_look.h"
 #include "ui_golf_look.h"
+#include "ui_golf_match.h"
 #include "ui_golf_roll.h"
 #include "ui_golf_rules.h"
 #include "ui_internal.h"
@@ -227,6 +228,10 @@ static const char *const built_in_details[BUILT_IN_COUNT] = {
 };
 static const uint8_t ok_is_action[BUILT_IN_COUNT] = {
   [GAME_TENNIS] = 1, [GAME_RUNNER] = 1, [GAME_GOLF] = 1, [GAME_RACER] = 1,
+};
+static const uint8_t offers_two_players[BUILT_IN_COUNT] = {[GAME_GOLF] = 1};
+static const uint32_t player_colours[BUILT_IN_COUNT][GAME_PLAYERS_MOST] = {
+  [GAME_GOLF] = {GOLF_FIRST_PLAYER_COLOUR, GOLF_SECOND_PLAYER_COLOUR},
 };
 static const uint8_t lower_score_wins[BUILT_IN_COUNT] = {[GAME_GOLF] = 1};
 static const char *const add_row_name = "Add your own games";
@@ -502,6 +507,9 @@ static uint32_t load_cover_at;
 static lv_image_dsc_t board_still;
 static lv_image_dsc_t bezel_image;
 static struct ui_board_handlers board_handlers;
+static int (*board_ready)(const char *game);
+static struct game_players wanted_players = {.count = 1};
+static int press_player;
 static void (*board_timing)(struct ui_board_timing *timing);
 static lv_obj_t *runner_far[RUNNER_FAR_SLOTS];
 static lv_obj_t *runner_ground[RUNNER_GROUND_SLOTS];
@@ -606,11 +614,11 @@ enum runner_art_part {
   RUNNER_ART_HERO_WHITE = RUNNER_ART_SHOCK + RUNNER_EFFECT_FRAMES,
   RUNNER_ART_DEBRIS = RUNNER_ART_HERO_WHITE + RUNNER_WHITE_FRAMES,
   RUNNER_ART_SPARK = RUNNER_ART_DEBRIS + RUNNER_DEBRIS_KINDS * RUNNER_TURNS,
-  RUNNER_ART_SHIELD_MARK = RUNNER_ART_SPARK + RUNNER_TURNS,
+  RUNNER_ART_HERO_HANG = RUNNER_ART_SPARK + RUNNER_TURNS,
+  RUNNER_ART_SHIELD_MARK,
   RUNNER_ART_LIFE,
   RUNNER_ART_LIFE_LOST,
   RUNNER_ART_UNLIMITED,
-  RUNNER_ART_HERO_HANG,
   RUNNER_ART_PARTS,
 };
 
@@ -702,6 +710,7 @@ static int shield_leave_ms;
 static int shield_leaving;
 
 static struct golf_game golf;
+static struct golf_match golf_match = {.players = 1};
 static struct golf_turn golf_turn;
 static lv_obj_t *golf_meta;
 static lv_obj_t *golf_power_box;
@@ -710,6 +719,8 @@ static lv_obj_t *golf_power_fill;
 static lv_obj_t *golf_power_mark;
 static lv_obj_t *golf_course;
 static lv_obj_t *golf_ball;
+static lv_obj_t *golf_pole;
+static lv_obj_t *golf_flag;
 static lv_obj_t *golf_aim_dots[GOLF_AIM_DOTS];
 static lv_obj_t *golf_splash;
 static lv_obj_t *golf_blockers[GOLF_BLOCKERS];
@@ -807,6 +818,13 @@ static int handle_tip_key(enum ui_key key);
 static void open_options(void);
 static void close_options(void);
 static struct ui_game_choices playing_choices(void);
+static int two_players_offered(void);
+static void ask_players(void);
+static void answer_players(enum ui_key key);
+static void start_with_players(void);
+static int for_two(void);
+static void show_player_pills(void);
+static uint32_t player_colour(int player);
 static void build_hud_scrims(void);
 static void show_tile(void);
 static void forget_tile(void);
@@ -986,7 +1004,6 @@ static int place_kill_piece(int used, lv_point_t centre, int size, uint32_t colo
 static int life_slots(void);
 static void build_score_header(void);
 static void build_stage_pill(void);
-static lv_obj_t *build_pill(void);
 static void build_level_row(void);
 static void show_level_row(void);
 static int describe_level_best(char *out, size_t size);
@@ -1104,7 +1121,6 @@ static void advance_racer_child(void);
 static void start_golf_in_child(void);
 static void advance_golf_child(void);
 static void release_golf_card(void);
-static int golf_state_fits(const struct golf_game *state);
 static int racer_state_fits(const struct racer_game *state);
 static void play_racer_sounds(unsigned events);
 static void settle_racer_events(unsigned events);
@@ -1287,6 +1303,8 @@ static void place_golf_line(lv_obj_t *line, const struct golf_wall *wall);
 static struct golf_wall golf_blocker_sweep(const struct golf_blocker *blocker);
 static void place_golf_circle(lv_obj_t *object, float x, float y, float radius);
 static void draw_golf_flag(lv_event_t *event);
+static void draw_golf_flag_over_ball(lv_event_t *event);
+static void draw_golf_cloth(lv_layer_t *layer, lv_area_t area);
 static void place_golf_power(void);
 static void draw_golf_power_fill(lv_event_t *event);
 static void draw_golf_power_band(lv_layer_t *layer, const struct golf_band *band);
@@ -1340,6 +1358,13 @@ static int golf_row_middle(int top, int row);
 static int digit_ink_middle(const lv_font_t *font);
 static int digit_ink_shift(const lv_font_t *font, char digit);
 static void show_golf_header(void);
+static int golf_par_now(void);
+static void take_golf_match(const struct golf_match *state);
+static void describe_golf_match_over(struct ui_game_over *over);
+static void build_golf_match_grid(lv_obj_t *block);
+static void add_golf_match_row(lv_obj_t *card, struct golf_match_row row, int middle);
+static void add_golf_match_label(lv_obj_t *card, struct golf_match_row row, int middle);
+static void refuse_two_players(void);
 static void build_racer(void);
 static void racer_sound(unsigned events);
 static void show_racer_score(void);
@@ -1422,6 +1447,7 @@ void ui_games_create_stage(lv_obj_t *screen) {
   ui_game_intro_build(screen);
   build_sheet(screen);
   ui_game_options_build(screen);
+  ui_game_players_build(screen);
   ui_game_tip_build(screen);
 }
 
@@ -1653,7 +1679,7 @@ static int level_of_best_name(const char *saved_name, char *game, size_t size) {
 }
 
 static void save_level_best(const char *game, int best) {
-  if (!handlers.save_best || game_difficulty_free_play()) return;
+  if (!handlers.save_best || game_difficulty_free_play() || for_two()) return;
   const int level = current_level();
   if (level == GAME_DIFFICULTY_NORMAL) {
     handlers.save_best(game, best);
@@ -1750,6 +1776,15 @@ int ui_game_file_showing(void) {
   return mode == MODE_FILE && !paused && !ui_game_load_showing();
 }
 
+int ui_game_paused(void) {
+  return mode != MODE_NONE && paused;
+}
+
+int ui_game_ok_pauses(void) {
+  const int ends = playing == GAME_SNAKE && ending_ms;
+  return ui_game_built_in_showing() && !ok_is_action[playing] && !ends;
+}
+
 int ui_game_board_showing(void) {
   return board_in_child && ui_game_built_in_showing();
 }
@@ -1809,6 +1844,26 @@ int ui_games_golf_marks_shown(void) {
 
 void ui_set_board_handlers(const struct ui_board_handlers *fresh) {
   board_handlers = *fresh;
+}
+
+void ui_set_board_ready(int (*ready)(const char *game)) {
+  board_ready = ready;
+}
+
+void ui_games_note_press_player(int player) {
+  press_player = player;
+}
+
+void ui_games_note_pads(int two_pads) {
+  ui_game_players_note_pads(two_pads);
+}
+
+int ui_game_for_two(void) {
+  return !intro_open && for_two();
+}
+
+int ui_game_player_to_play(void) {
+  return ui_game_for_two() && playing == GAME_GOLF ? golf_match_player_to_play(&golf_match) : 0;
 }
 
 void ui_set_board_timing(void (*read)(struct ui_board_timing *timing)) {
@@ -2320,8 +2375,7 @@ int ui_games_handle_play_key(enum ui_key key) {
     if (snake_burst_skippable()) skip_snake_burst();
     return 1;
   }
-  const int ok_pauses = mode == MODE_FILE || !ok_is_action[playing];
-  const int pause_key = key == UI_KEY_PLAY_PAUSE || (key == UI_KEY_OK && ok_pauses);
+  const int pause_key = key == UI_KEY_PLAY_PAUSE || (key == UI_KEY_OK && ui_game_ok_pauses());
   if (mode != MODE_FILE && !finished && pause_key) {
     open_sheet();
     return 1;
@@ -3094,6 +3148,8 @@ static void show_stage(const char *title) {
 
 static void hide_stage(void) {
   keep_best();
+  const struct game_players one = {1, {game_difficulty(), game_difficulty()}};
+  game_players_set(&one);
   ui_still_there_game_closed();
   ui_game_load_drop();
   hide_pause_options();
@@ -3116,6 +3172,7 @@ static void hide_stage(void) {
 static void start_built_in(enum built_in game) {
   if (game_gate && !game_gate(game_tunes[game])) return;
   enter_built_in(game);
+  wanted_players.count = 1;
   intro_open = 1;
   if (!ui_settings_game_tip_seen((int)game)) {
     show_tip();
@@ -3205,6 +3262,10 @@ static int handle_intro_key(enum ui_key key) {
     else play_chosen_music();
     return 1;
   }
+  if (ui_game_players_showing()) {
+    answer_players(key);
+    return 1;
+  }
   if (cover_state != COVER_NONE) {
     if (key == UI_KEY_BACK || key == UI_KEY_MENU || key == UI_KEY_EXIT) quit_game();
     return 1;
@@ -3220,7 +3281,8 @@ static int handle_intro_key(enum ui_key key) {
   if (key == UI_KEY_OK && !ui_game_intro_try_ok()) return 1;
   if (key == UI_KEY_OK) {
     ui_play_menu_sound("select");
-    begin_built_in(playing);
+    if (two_players_offered()) ask_players();
+    else begin_built_in(playing);
   } else if (key == UI_KEY_BACK || key == UI_KEY_MENU || key == UI_KEY_EXIT) {
     ui_play_menu_sound("back");
     quit_game();
@@ -3228,6 +3290,49 @@ static int handle_intro_key(enum ui_key key) {
     toggle_music();
   }
   return 1;
+}
+
+static int two_players_offered(void) {
+  return offers_two_players[playing] && board_handlers.start_board &&
+    (!board_ready || board_ready(game_tunes[playing]));
+}
+
+static void ask_players(void) {
+  struct ui_game_players_card card = {.title = built_in_names[playing],
+    .chosen = playing_choices().players,
+    .free_play_offered = playing != GAME_GOLF && ui_settings_free_play_allowed()};
+  for (int player = 0; player < GAME_PLAYERS_MOST; player++) {
+    card.colours[player] = player_colour(player + 1);
+  }
+  ui_game_players_show(&card);
+}
+
+static void answer_players(enum ui_key key) {
+  const enum ui_players_answer answer = ui_game_players_handle_key(key, press_player);
+  if (answer == UI_PLAYERS_WAIT) return;
+  ui_play_menu_sound(answer == UI_PLAYERS_START ? "select" : "back");
+  if (answer == UI_PLAYERS_START) {
+    start_with_players();
+    return;
+  }
+  ui_game_players_hide();
+  ui_game_intro_hold_ok();
+}
+
+static void start_with_players(void) {
+  struct ui_game_choices choices = playing_choices();
+  choices.players = ui_game_players_chosen();
+  ui_settings_save_game_choices((int)playing, &choices);
+  wanted_players = playing_choices().players;
+  begin_built_in(playing);
+}
+
+static int for_two(void) {
+  return mode == MODE_BUILT_IN && game_players().count == GAME_PLAYERS_MOST;
+}
+
+static uint32_t player_colour(int player) {
+  return player_colours[playing][player - 1];
 }
 
 static void show_tip(void) {
@@ -3311,6 +3416,7 @@ static void close_intro(void) {
   cover_state = COVER_NONE;
   ui_game_tip_hide();
   ui_game_options_hide();
+  ui_game_players_hide();
   ui_game_intro_hide();
   if (handlers.drop_art) handlers.drop_art(UI_GAME_ART_COVER);
 }
@@ -3372,7 +3478,9 @@ static void forget_tile(void) {
 }
 
 static void begin_built_in(enum built_in game) {
-  game_difficulty_set(playing_choices().difficulty);
+  const enum game_difficulty level = playing_choices().difficulty;
+  const struct game_players one = {1, {level, level}};
+  game_players_set(wanted_players.count == GAME_PLAYERS_MOST ? &wanted_players : &one);
   close_intro();
   ui_prepare_for_game();
   mode = MODE_BUILT_IN;
@@ -3390,7 +3498,13 @@ static void begin_built_in(enum built_in game) {
   if (game == GAME_TENNIS && !start_board_child()) build_tennis();
   if (game == GAME_BRICKS && !start_board_child()) build_bricks();
   if (game == GAME_RUNNER && !start_board_child()) build_runner();
-  if (game == GAME_GOLF && !start_board_child()) build_golf();
+  if (game == GAME_GOLF && !start_board_child()) {
+    if (for_two()) {
+      refuse_two_players();
+      return;
+    }
+    build_golf();
+  }
   if (game == GAME_RACER && !start_board_child()) build_racer();
   show_play_hints();
   update_score();
@@ -3399,6 +3513,11 @@ static void begin_built_in(enum built_in game) {
   if (!play_load_done()) {
     ui_game_load_show(&(struct ui_game_load){play_load_done, NULL, note_chips, begin_loaded_play, 0});
   }
+}
+
+static void refuse_two_players(void) {
+  quit_game();
+  ui_show_refusal("The game for two players didn't start");
 }
 
 static int play_load_done(void) {
@@ -3626,10 +3745,11 @@ static void open_pause_options(void) {
   struct ui_game_thumbs thumbs;
   load_game_thumbs(&thumbs);
   struct ui_game_choices running = playing_choices();
-  running.difficulty = game_difficulty();
+  if (!for_two()) running.difficulty = game_difficulty();
   const int free_play_offered = playing != GAME_GOLF && ui_settings_free_play_allowed();
   lv_obj_add_flag(tint, LV_OBJ_FLAG_HIDDEN);
   ui_game_options_show_in_game(built_in_names[playing], &running, &thumbs, free_play_offered);
+  if (for_two()) ui_game_options_leave_out_difficulty();
   pause_options_open = 1;
 }
 
@@ -3861,6 +3981,12 @@ static void advance_on_lvgl(int elapsed_ms) {
 static void end_after(int beat_ms, int won, int score) {
   stop_music();
   ending_ms = beat_ms;
+  if (for_two()) {
+    ending_won = 0;
+    best_before = 0;
+    best_beaten = 0;
+    return;
+  }
   ending_won = won;
   if (!best_kept) best_before = level_bests[current_level()][playing];
   best_kept = 0;
@@ -3871,7 +3997,7 @@ static void end_after(int beat_ms, int won, int score) {
 }
 
 static void keep_best(void) {
-  if (mode != MODE_BUILT_IN || intro_open || game_difficulty_free_play()) return;
+  if (mode != MODE_BUILT_IN || intro_open || game_difficulty_free_play() || for_two()) return;
   const int score = score_so_far();
   const int best = level_bests[current_level()][playing];
   if (score && beats(score, best)) {
@@ -4002,7 +4128,7 @@ static void cue_golf_event(enum golf_event event) {
 static int cue_golf_holed(void) {
   if (!golf.course || golf.hole < 0 || golf.hole >= GOLF_HOLES) return 0;
   const int strokes = golf.strokes[golf.hole];
-  const int under_par = golf_par(golf.hole) - strokes;
+  const int under_par = golf_par_now() - strokes;
   int called = 0;
   if (strokes == 1) called = play_big_cue("v-hole-in-one");
   else if (under_par >= 2) called = play_big_cue("v-great-shot");
@@ -4142,32 +4268,15 @@ static void update_game_score(void) {
   }
 }
 
-static lv_obj_t *build_pill(void) {
-  lv_obj_t *pill = lv_obj_create(stage);
-  lv_obj_remove_style_all(pill);
-  lv_obj_remove_flag(pill, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_color(pill, lv_color_hex(COLOUR_SURFACE_2), 0);
-  lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(pill, ui_px(8), 0);
-  lv_obj_set_style_pad_hor(pill, ui_px(10), 0);
-  lv_obj_set_style_pad_ver(pill, ui_px(3), 0);
-  lv_obj_set_style_pad_column(pill, ui_px(6), 0);
-  lv_obj_set_flex_flow(pill, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_add_flag(pill, LV_OBJ_FLAG_HIDDEN);
-  return pill;
-}
-
 static void build_level_row(void) {
-  level_pill = build_pill();
+  level_pill = ui_game_pill(stage);
   level_pill_label = ui_text(level_pill, ui_fonts.meta, COLOUR_TEXT_1, "");
   level_best = ui_text(stage, ui_fonts.meta, COLOUR_TEXT_2, "");
   lv_obj_add_flag(level_best, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void build_stage_pill(void) {
-  stage_pill = build_pill();
+  stage_pill = ui_game_pill(stage);
   stage_pill_label = ui_text(stage_pill, ui_fonts.meta, COLOUR_TEXT_2, "");
   lv_obj_set_style_margin_right(stage_pill_label, ui_px(4), 0);
   for (int i = 0; i < PILL_CHIPS; i++) {
@@ -4177,9 +4286,21 @@ static void build_stage_pill(void) {
   stage_pill_extra = ui_text(stage_pill, ui_fonts.meta, COLOUR_TEXT_1, "");
 }
 
+static void show_player_pills(void) {
+  const struct game_players players = game_players();
+  const uint32_t *colours = player_colours[playing];
+  const int player = ui_game_player_to_play();
+  const int centre = lv_obj_get_x(board) + lv_obj_get_width(board) / 2;
+  ui_game_player_pills_show(&players, colours, SCREEN_PAD, hud_row_middle());
+  ui_game_player_pills_show_turn(player, player ? player_colour(player) : 0, centre,
+    hud_row_middle());
+}
+
 static void show_level_row(void) {
   const int shown = mode == MODE_BUILT_IN && !lv_obj_has_flag(stage_title, LV_OBJ_FLAG_HIDDEN);
-  if (!shown) {
+  if (shown && for_two()) show_player_pills();
+  else ui_game_player_pills_hide();
+  if (!shown || for_two()) {
     lv_obj_add_flag(level_pill, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(level_best, LV_OBJ_FLAG_HIDDEN);
     return;
@@ -4309,6 +4430,7 @@ static void build_score_header(void) {
   ui_text(life_pop, ui_fonts.meta, COLOUR_ON_PRIMARY, "+1");
   build_stage_pill();
   build_level_row();
+  ui_game_player_pills_build(stage);
   reset_score_header();
 }
 
@@ -4342,6 +4464,7 @@ static void reset_score_header(void) {
   lv_obj_add_flag(stage_pill, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(level_pill, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(level_best, LV_OBJ_FLAG_HIDDEN);
+  ui_game_player_pills_hide();
   life_pop_ms = 0;
   lv_obj_add_flag(life_pop, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(golf_meta, LV_OBJ_FLAG_HIDDEN);
@@ -8264,7 +8387,8 @@ static int beats(int score, int best) {
 
 static void set_sheet_detail(void) {
   char paused[UI_TEXT] = "Paused";
-  const int marked = mode == MODE_BUILT_IN && game_difficulty() != GAME_DIFFICULTY_NORMAL;
+  const int marked = mode == MODE_BUILT_IN && !for_two() &&
+    game_difficulty() != GAME_DIFFICULTY_NORMAL;
   if (marked) snprintf(paused, sizeof paused, "Paused · %s", difficulty_names[game_difficulty()]);
   if (mode == MODE_FILE && file_place == UI_GAME_PLACE_LOST) {
     lv_label_set_text(sheet_detail, "Paused\n" UI_PLACE_LOST_TEXT);
@@ -8272,6 +8396,16 @@ static void set_sheet_detail(void) {
   }
   if (mode != MODE_BUILT_IN || playing != GAME_GOLF) {
     lv_label_set_text(sheet_detail, paused);
+    return;
+  }
+  const int player = ui_game_player_to_play();
+  if (for_two()) {
+    if (player) {
+      lv_label_set_text_fmt(sheet_detail, "Paused · hole %d · Player %d's turn", golf.hole + 1,
+        player);
+    } else {
+      lv_label_set_text_fmt(sheet_detail, "Paused · hole %d", golf.hole + 1);
+    }
     return;
   }
   const int strokes = golf_strokes_between(&golf, 0, GOLF_HOLES);
@@ -8333,6 +8467,7 @@ static void build_golf(void) {
   golf_start(&golf);
   golf_ball = chip(board, COLOUR_TEXT_1, LV_RADIUS_CIRCLE);
   lv_obj_add_event_cb(golf_ball, draw_golf_dimples, LV_EVENT_DRAW_MAIN_END, NULL);
+  lv_obj_add_event_cb(golf_ball, draw_golf_flag_over_ball, LV_EVENT_DRAW_MAIN_END, NULL);
   lv_obj_set_style_shadow_color(golf_ball, lv_color_hex(0x000000), 0);
   lv_obj_set_style_shadow_opa(golf_ball, GOLF_SHADOW_OPA, 0);
   lv_obj_set_style_shadow_width(golf_ball, field_px(GOLF_SHADOW_SOFT), 0);
@@ -8567,14 +8702,14 @@ static void build_golf_cup(const struct golf_hole *hole) {
   lv_obj_set_style_bg_opa(cup, LV_OPA_COVER, 0);
   place_golf_circle(cup, hole->cup.x, hole->cup.y, golf_cup_radius(golf.hole));
   lv_obj_remove_flag(cup, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_t *pole = golf_chip(COLOUR_TEXT_3, hole->cup.x - 2, hole->cup.y - GOLF_POLE_HEIGHT, 4,
+  golf_pole = golf_chip(COLOUR_TEXT_3, hole->cup.x - 2, hole->cup.y - GOLF_POLE_HEIGHT, 4,
     GOLF_POLE_HEIGHT);
-  lv_obj_set_style_radius(pole, ui_px(1), 0);
-  lv_obj_t *flag = lv_obj_create(golf_course);
-  lv_obj_remove_style_all(flag);
-  place(flag, field_px(hole->cup.x + 2), field_px(hole->cup.y - GOLF_POLE_HEIGHT),
+  lv_obj_set_style_radius(golf_pole, ui_px(1), 0);
+  golf_flag = lv_obj_create(golf_course);
+  lv_obj_remove_style_all(golf_flag);
+  place(golf_flag, field_px(hole->cup.x + 2), field_px(hole->cup.y - GOLF_POLE_HEIGHT),
     field_px(GOLF_FLAG_WIDTH), field_px(GOLF_FLAG_HEIGHT));
-  lv_obj_add_event_cb(flag, draw_golf_flag, LV_EVENT_DRAW_MAIN, NULL);
+  lv_obj_add_event_cb(golf_flag, draw_golf_flag, LV_EVENT_DRAW_MAIN, NULL);
 }
 
 static lv_obj_t *golf_sketch(float x, float y, float width, float height, lv_event_cb_t draw,
@@ -8681,6 +8816,8 @@ static void forget_golf_objects(void) {
 
 static void forget_golf_course(void) {
   golf_course = NULL;
+  golf_pole = NULL;
+  golf_flag = NULL;
   memset(golf_aim_dots, 0, sizeof golf_aim_dots);
   golf_splash = NULL;
   memset(golf_blockers, 0, sizeof golf_blockers);
@@ -8777,13 +8914,32 @@ static void place_golf_circle(lv_obj_t *object, float x, float y, float radius) 
 static void draw_golf_flag(lv_event_t *event) {
   lv_area_t area;
   lv_obj_get_coords(lv_event_get_target_obj(event), &area);
+  draw_golf_cloth(lv_event_get_layer(event), area);
+}
+
+static void draw_golf_flag_over_ball(lv_event_t *event) {
+  const float touch = (golf.tip_ms > 0 ? golf.tip_from.y : golf.ball_y) + GOLF_BALL_RADIUS;
+  if (!golf_pole || touch >= golf.course->cup.y) return;
+  lv_area_t pole;
+  lv_area_t cloth;
+  lv_obj_get_coords(golf_pole, &pole);
+  lv_obj_get_coords(golf_flag, &cloth);
+  lv_draw_rect_dsc_t rect;
+  lv_draw_rect_dsc_init(&rect);
+  rect.bg_color = lv_color_hex(COLOUR_TEXT_3);
+  rect.radius = ui_px(1);
+  lv_draw_rect(lv_event_get_layer(event), &rect, &pole);
+  draw_golf_cloth(lv_event_get_layer(event), cloth);
+}
+
+static void draw_golf_cloth(lv_layer_t *layer, lv_area_t area) {
   lv_draw_triangle_dsc_t triangle;
   lv_draw_triangle_dsc_init(&triangle);
   triangle.color = lv_color_hex(COLOUR_RECORD);
   triangle.p[0] = (lv_point_precise_t){(float)area.x1, (float)area.y1};
   triangle.p[1] = (lv_point_precise_t){(float)area.x2 + 1, (float)(area.y1 + area.y2 + 1) / 2};
   triangle.p[2] = (lv_point_precise_t){(float)area.x1, (float)area.y2 + 1};
-  lv_draw_triangle(lv_event_get_layer(event), &triangle);
+  lv_draw_triangle(layer, &triangle);
 }
 
 static void place_golf_power(void) {
@@ -9159,7 +9315,7 @@ static void add_golf_card_stars(lv_obj_t *card, int stars) {
 static enum ui_end_title golf_hole_title(void) {
   static const enum ui_end_title names[] = {UI_END_EAGLE, UI_END_BIRDIE, UI_END_PAR, UI_END_BOGEY};
   const int strokes = golf.strokes[golf.hole];
-  const int difference = strokes - golf_par(golf.hole);
+  const int difference = strokes - golf_par_now();
   if (golf.dropped && strokes == 1) return UI_END_HOLE_IN_ONE;
   if (difference >= -2 && difference <= 1) return names[difference + 2];
   return UI_END_TITLE_COUNT;
@@ -9168,7 +9324,7 @@ static enum ui_end_title golf_hole_title(void) {
 static void name_golf_hole(char *title, char *detail) {
   static const char *const names[] = {"Eagle", "Birdie", "Par", "Bogey"};
   const int strokes = golf.strokes[golf.hole];
-  const int difference = strokes - golf_par(golf.hole);
+  const int difference = strokes - golf_par_now();
   if (golf.dropped && strokes == 1) snprintf(title, TEXT_LIMIT, "Hole in one");
   else if (difference >= -2 && difference <= 1) snprintf(title, TEXT_LIMIT, "%s", names[difference + 2]);
   else snprintf(title, TEXT_LIMIT, "%+d", difference);
@@ -9184,6 +9340,11 @@ static void describe_par(int difference, char *text) {
 }
 
 static void end_golf_round(void) {
+  if (for_two()) {
+    play_sound("win");
+    end_after(LAST_BALL_END_MS, 0, 0);
+    return;
+  }
   const int total = golf_strokes_between(&golf, 0, GOLF_HOLES);
   const int was = best_kept ? best_before : level_bests[current_level()][GAME_GOLF];
   const int new_best = golf_new_best(total, was);
@@ -9193,6 +9354,7 @@ static void end_golf_round(void) {
 }
 
 static void save_golf_stars(void) {
+  if (for_two()) return;
   int changed = 0;
   for (int hole = 0; hole < GOLF_HOLES; hole++) {
     const int stars = golf_hole_stars(&golf, hole);
@@ -9221,6 +9383,7 @@ static void clear_golf_course(void) {
 
 static void hide_golf_hud(void) {
   lv_obj_add_flag(stage_title, LV_OBJ_FLAG_HIDDEN);
+  ui_game_player_pills_hide();
   lv_obj_add_flag(level_pill, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(level_best, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(stage_score, LV_OBJ_FLAG_HIDDEN);
@@ -9438,22 +9601,26 @@ static int digit_ink_shift(const lv_font_t *font, char digit) {
   return ((int)glyph.adv_w - 2 * glyph.ofs_x - glyph.box_w) / 2;
 }
 
+static int golf_par_now(void) {
+  return for_two() ? golf_match_par(&golf_match, golf_match.turn, golf.hole) : golf_par(golf.hole);
+}
+
 static void show_golf_header(void) {
   const int total = golf_strokes_between(&golf, 0, GOLF_HOLES);
-  if (golf.phase == GOLF_OVER) {
+  if (golf.phase == GOLF_OVER && !for_two()) {
     lv_label_set_text_fmt(stage_score, "%d", total);
     lv_label_set_text_fmt(golf_meta, "%s · Best round: %d · %d of %d stars",
       difficulty_names[current_level()], level_bests[current_level()][GAME_GOLF],
       golf_star_total(golf_stars_bests[current_level()]), GOLF_HOLES * GOLF_STAR_MOST);
   } else {
     lv_label_set_text_fmt(stage_score, "Hole %d", golf.hole + 1);
-    lv_label_set_text_fmt(golf_meta, "Par %d · Strokes %d", golf_par(golf.hole),
+    lv_label_set_text_fmt(golf_meta, "Par %d · Strokes %d", golf_par_now(),
       golf.strokes[golf.hole]);
   }
   lv_obj_align(stage_score, LV_ALIGN_TOP_RIGHT, -SCREEN_PAD, SCORE_Y);
   const int meta_y = ui_top_on_baseline(ui_fonts.meta, ui_fonts.title, SCORE_Y) + GOLF_META_DROP;
   lv_obj_align(golf_meta, LV_ALIGN_TOP_RIGHT, -SCREEN_PAD, meta_y);
-  lv_obj_remove_flag(golf_meta, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_flag(golf_meta, LV_OBJ_FLAG_HIDDEN, for_two() && !ui_game_player_to_play());
 }
 
 static void show_game_over(void) {
@@ -9537,7 +9704,28 @@ static void describe_runner_over(struct ui_game_over *over, char stats[][TEXT_LI
   for (int i = 0; i < 3; i++) over->stats[i] = stats[i];
 }
 
+static void describe_golf_match_over(struct ui_game_over *over) {
+  static const char *const titles[] = {"DRAW", "PLAYER 1 WINS", "PLAYER 2 WINS"};
+  static char result[UI_TEXT];
+  char pars[GAME_PLAYERS_MOST][TEXT_LIMIT];
+  for (int player = 0; player < GAME_PLAYERS_MOST; player++) {
+    describe_par(golf_match_over_par(&golf_match, player, GOLF_MATCH_HOLES), pars[player]);
+    pars[player][0] = (char)tolower((unsigned char)pars[player][0]);
+  }
+  snprintf(result, sizeof result, "Player 1: %.30s · Player 2: %.30s", pars[0], pars[1]);
+  struct golf_match_row rows[GOLF_MATCH_ROWS];
+  over->title_words = titles[golf_match_leader(&golf_match, GOLF_MATCH_HOLES)];
+  over->result = result;
+  over->build_extra = build_golf_match_grid;
+  over->extra_width = GOLF_CARD_WIDTH;
+  over->extra_height = golf_match_rows(&golf_match, rows) * GOLF_MATCH_ROW;
+}
+
 static void describe_golf_over(struct ui_game_over *over, char stats[][TEXT_LIMIT], char *best) {
+  if (for_two()) {
+    describe_golf_match_over(over);
+    return;
+  }
   const int total = golf_strokes_between(&golf, 0, GOLF_HOLES);
   over->end_title = UI_END_ROUND_OVER;
   over->score = total;
@@ -9594,6 +9782,68 @@ static void format_metres(int value, char *text, size_t size) {
 static void build_golf_grid(lv_obj_t *block) {
   add_golf_nine(block, 0, 0);
   add_golf_nine(block, GOLF_FRONT_NINE, GOLF_BACK_TOP - GOLF_FRONT_TOP);
+}
+
+static void build_golf_match_grid(lv_obj_t *block) {
+  struct golf_match_row rows[GOLF_MATCH_ROWS];
+  const int count = golf_match_rows(&golf_match, rows);
+  for (int row = 0; row < count; row++) {
+    const int top = row * GOLF_MATCH_ROW;
+    add_golf_match_row(block, rows[row], top + GOLF_MATCH_ROW_MIDDLE);
+    if (row + 1 == count) continue;
+    place(chip(block, COLOUR_SURFACE_2, 0), GOLF_LABEL_RIGHT + ui_px(12),
+      top + GOLF_MATCH_RULE_DROP, GOLF_TOTAL_COLUMN + ui_px(36) - GOLF_LABEL_RIGHT - ui_px(12),
+      ui_px(1));
+  }
+}
+
+static void add_golf_match_row(lv_obj_t *card, struct golf_match_row row, int middle) {
+  const uint32_t dim = row.kind == GOLF_ROW_HOLES ? COLOUR_TEXT_3 : COLOUR_TEXT_2;
+  int total = 0;
+  add_golf_match_label(card, row, middle);
+  for (int hole = 0; hole < GOLF_MATCH_HOLES; hole++) {
+    const int x = GOLF_FIRST_COLUMN + hole * GOLF_COLUMN;
+    const int par = golf_match_par(&golf_match, row.player, hole);
+    if (row.kind == GOLF_ROW_STROKES) {
+      add_golf_strokes(card, golf_match.games[row.player].strokes[hole], par, x, middle);
+      continue;
+    }
+    total += par;
+    lv_label_set_text_fmt(golf_cell(card, ui_fonts.meta, dim, x, middle), "%d",
+      row.kind == GOLF_ROW_HOLES ? hole + 1 : par);
+  }
+  if (row.kind == GOLF_ROW_HOLES) {
+    lv_label_set_text(golf_cell(card, ui_fonts.meta, dim, GOLF_SUM_COLUMN, middle), "Total");
+    lv_label_set_text(golf_cell(card, ui_fonts.meta, dim, GOLF_TOTAL_COLUMN, middle), "To par");
+    return;
+  }
+  if (row.kind == GOLF_ROW_PARS) {
+    lv_label_set_text_fmt(golf_cell(card, ui_fonts.meta, dim, GOLF_SUM_COLUMN, middle), "%d",
+      total);
+    return;
+  }
+  lv_label_set_text_fmt(golf_cell(card, ui_fonts.section, COLOUR_TEXT_1, GOLF_SUM_COLUMN, middle),
+    "%d", golf_match_strokes(&golf_match, row.player, GOLF_MATCH_HOLES));
+  char over_par[TEXT_LIMIT];
+  golf_match_describe_over_par(golf_match_over_par(&golf_match, row.player, GOLF_MATCH_HOLES),
+    over_par, sizeof over_par);
+  const int leads = golf_match_leader(&golf_match, GOLF_MATCH_HOLES) == row.player + 1;
+  lv_label_set_text(golf_cell(card, ui_fonts.section, leads ? COLOUR_PRIMARY : COLOUR_TEXT_1,
+    GOLF_TOTAL_COLUMN, middle), over_par);
+}
+
+static void add_golf_match_label(lv_obj_t *card, struct golf_match_row row, int middle) {
+  const int played = row.kind == GOLF_ROW_STROKES;
+  lv_obj_t *name = ui_text(card, ui_fonts.meta, played ? COLOUR_TEXT_1 : COLOUR_TEXT_3,
+    row.kind == GOLF_ROW_HOLES ? "Hole" : "Par");
+  if (played) lv_label_set_text_fmt(name, "Player %d", row.player + 1);
+  lv_obj_update_layout(name);
+  const int left = GOLF_LABEL_RIGHT - lv_obj_get_width(name);
+  lv_obj_set_pos(name, left, middle - digit_ink_middle(ui_fonts.meta));
+  if (!played) return;
+  place(chip(card, player_colour(row.player + 1), GOLF_MATCH_SQUARE_RADIUS),
+    left - GOLF_MATCH_SQUARE_GAP - GOLF_MATCH_SQUARE, middle - GOLF_MATCH_SQUARE / 2,
+    GOLF_MATCH_SQUARE, GOLF_MATCH_SQUARE);
 }
 
 static int start_board_child(void) {
@@ -9738,7 +9988,9 @@ static void release_board_paddle(void) {
 }
 
 static void start_golf_in_child(void) {
-  golf_start(&golf);
+  const struct game_players players = game_players();
+  golf_match_start(&golf_match, &players);
+  golf = *golf_match_game(&golf_match);
   forget_golf_field();
   golf_shown_power_ms = -1;
   golf_hit_sent = 0;
@@ -9747,14 +9999,13 @@ static void start_golf_in_child(void) {
 }
 
 static void advance_golf_child(void) {
-  static struct golf_game state;
-  if (board_handlers.board_state(&state, sizeof state) && golf_state_fits(&state)) {
-    golf = state;
-    golf.course = golf_hole_at(golf.hole);
-  }
+  static struct golf_match state;
+  const int fits = board_handlers.board_state(&state, sizeof state) && golf_match_fits(&state) &&
+    state.players == game_players().count;
+  if (fits) take_golf_match(&state);
   uint32_t events = 0;
   for (int taken = 0; taken < UI_BOARD_EVENTS && board_handlers.board_event(&events); taken++) {
-    for (int event = GOLF_WALL; event <= GOLF_ROUND_OVER; event++) {
+    for (int event = GOLF_WALL; event <= GOLF_TURN_CHANGED; event++) {
       if (!(events & 1u << event)) continue;
       play_golf_sound((enum golf_event)event);
       if (event == GOLF_HOLED && !golf_voice_called) release_golf_card();
@@ -9765,13 +10016,17 @@ static void advance_golf_child(void) {
   draw_golf_power();
 }
 
-static void release_golf_card(void) {
-  if (board_handlers.voice_skipped_board) board_handlers.voice_skipped_board();
+static void take_golf_match(const struct golf_match *state) {
+  golf_match = *state;
+  for (int player = 0; player < golf_match.players; player++) {
+    struct golf_game *game = &golf_match.games[player];
+    game->course = golf_hole_at(game->hole);
+  }
+  golf = *golf_match_game(&golf_match);
 }
 
-static int golf_state_fits(const struct golf_game *state) {
-  return state->hole >= 0 && state->hole < GOLF_HOLES && state->phase >= GOLF_AIMING &&
-    state->phase <= GOLF_OVER && state->power_ms >= 0 && state->power_ms <= GOLF_POWER_MS;
+static void release_golf_card(void) {
+  if (board_handlers.voice_skipped_board) board_handlers.voice_skipped_board();
 }
 
 static void advance_snake_child(int elapsed_ms) {

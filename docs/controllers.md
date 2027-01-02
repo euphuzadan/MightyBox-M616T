@@ -1,10 +1,8 @@
 # MightyBox game controllers
 
-> **MightyBox RC4 is a [source preview](preview.md).** The controls below describe the intended behaviour. You can run the [local checks](#verification) without a box.
+> **MightyBox RC5 is a [source preview](preview.md).** The controls below describe the intended behaviour. You can run the [local checks](#verification) without a box.
 
-Use Green in the game pad settings to switch between Player 1 and Player 2.
-Pair one pad at a time. Red forgets the selected pad. Only Player 1 navigates
-menus. Switch-compatible pads that accept the player light command should
+Pair one pad at a time. Both players can navigate menus. Yellow swaps player numbers. Switch-compatible pads that accept the player light command should
 show one light for Player 1 and two for Player 2.
 
 Player 2 uses the second joypad port in compatible multiplayer games.
@@ -35,4 +33,4 @@ and game runner, in that order. Both must support `--check-players`.
 These checks cover synthetic reports, button combinations and (with both
 binaries) player isolation. On a box, verify pairing and reconnect after a
 restart, player lights, independent input in a two-player game, and that
-Player 2 cannot open menus or trigger shortcuts. Use disposable game saves.
+both pads navigate menus while only Player 1 triggers Xbox shortcuts. Use disposable game saves.

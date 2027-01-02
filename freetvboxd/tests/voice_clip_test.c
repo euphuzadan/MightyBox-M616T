@@ -7,6 +7,10 @@
 #define REPORT_COUNT 1044
 #define FRAME_SAMPLES VOICE_SBC_FRAME_SAMPLES
 #define RELEASE_CLICK_FRAME 500
+#define QUIET_SAMPLES (VOICE_SAMPLE_RATE / 10)
+#define GUARD_SAMPLES 16
+#define LOUD 500
+#define SHORTEST_SPEECH_FRAMES 15
 
 static int failures;
 static uint8_t reports[REPORT_COUNT][VOICE_SBC_REPORT_BYTES];
@@ -20,6 +24,10 @@ static void test_key_reports_are_ignored(void);
 static void test_pause_after_speech_ends_capture(void);
 static void test_release_gap_does_not_end_capture(void);
 static void test_silence_alone_does_not_end_capture(void);
+static void test_shortest_speech(void);
+static void test_copy_adds_quiet(void);
+static void test_copy_of_the_longest_clip_fits(void);
+static void make_loud_clip(int from, int loud_frames, int frames);
 static enum voice_clip_add add_reports(int first, int count);
 static void add_capture(int *loudest);
 static void load_reports(void);
@@ -35,6 +43,9 @@ int main(void) {
   test_pause_after_speech_ends_capture();
   test_release_gap_does_not_end_capture();
   test_silence_alone_does_not_end_capture();
+  test_shortest_speech();
+  test_copy_adds_quiet();
+  test_copy_of_the_longest_clip_fits();
   if (failures) {
     printf("voice_clip_test: %d failure%s\n", failures, failures == 1 ? "" : "s");
     return 1;
@@ -79,6 +90,51 @@ static void test_silence_alone_does_not_end_capture(void) {
     }
   }
   expect(added != VOICE_CLIP_SPEECH_ENDED, test, "no speech, no early end");
+}
+
+static void test_shortest_speech(void) {
+  const char *test = "shortest speech";
+  int first;
+  make_loud_clip(60, SHORTEST_SPEECH_FRAMES - 1, 200);
+  expect(voice_clip_finish(&clip, &first) == 0, test, "less than 150 ms is no speech");
+  make_loud_clip(60, SHORTEST_SPEECH_FRAMES, 200);
+  expect(voice_clip_finish(&clip, &first) > 0, test, "150 ms is speech");
+}
+
+static void test_copy_adds_quiet(void) {
+  const char *test = "copy adds quiet";
+  static int16_t copy[VOICE_CLIP_SAMPLES_LIMIT + GUARD_SAMPLES];
+  memset(copy, 1, sizeof copy);
+  make_loud_clip(60, SHORTEST_SPEECH_FRAMES, 200);
+  int first;
+  const int count = voice_clip_finish(&clip, &first);
+  const int copied = voice_clip_copy(&clip, first, count, copy);
+  expect(copied == count + QUIET_SAMPLES, test, "100 ms longer");
+  expect(!memcmp(copy, clip.pcm + first, (size_t)count * sizeof *copy), test, "same speech");
+  int loud = 0;
+  for (int i = count; i < count + QUIET_SAMPLES; i++) loud += copy[i] != 0;
+  expect(!loud, test, "zeros after the speech");
+  expect(copy[count + QUIET_SAMPLES] != 0, test, "nothing after the quiet changes");
+}
+
+static void test_copy_of_the_longest_clip_fits(void) {
+  const char *test = "copy of the longest clip";
+  static int16_t copy[VOICE_CLIP_SAMPLES_LIMIT + GUARD_SAMPLES];
+  memset(copy, 1, sizeof copy);
+  make_loud_clip(0, VOICE_CLIP_FRAME_LIMIT, VOICE_CLIP_FRAME_LIMIT);
+  int first;
+  const int count = voice_clip_finish(&clip, &first);
+  expect(first == 0 && count == 124800, test, "all but the release noise");
+  expect(voice_clip_copy(&clip, first, count, copy) == 126400, test, "speech and quiet");
+  expect(copy[count - 1] == LOUD && copy[count] == 0, test, "the last of the speech stays");
+  expect(copy[VOICE_CLIP_SAMPLES_LIMIT] != 0, test, "nothing after the limit changes");
+}
+
+static void make_loud_clip(int from, int loud_frames, int frames) {
+  voice_clip_start(&clip);
+  memset(clip.pcm, 0, sizeof clip.pcm);
+  for (int i = 0; i < loud_frames * FRAME_SAMPLES; i++) clip.pcm[from * FRAME_SAMPLES + i] = LOUD;
+  clip.frames = frames;
 }
 
 static enum voice_clip_add add_reports(int first, int count) {

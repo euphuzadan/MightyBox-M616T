@@ -10,6 +10,11 @@
 #define FAKE_CLOSE_REFUSED 405
 #define FAKE_KEYS 8
 #define FAKE_NOT_THERE 408
+#define FAKE_LINKS 4
+#define FAKE_LINK_TABLE_FULL 9
+#define FAKE_HANDLES 256
+#define FAKE_SUBCOMMAND_AT 10
+#define FAKE_LIGHTS_SUBCOMMAND 0x30
 
 struct fake_slot {
   int used;
@@ -33,6 +38,7 @@ struct fake_key {
   int linked;
   int heard;
   int record;
+  int bredr;
 };
 
 static struct {
@@ -43,9 +49,18 @@ static struct {
   int opens;
   int scans;
   int aborts;
+  int searching;
+  int search_stopped;
+  int early_opens;
   int update;
   bsa_event_fn *scan_callback;
   void (*during_add)(void);
+  int closes_come_later;
+  uint8_t late_closes[FAKE_SLOTS];
+  int late_close_count;
+  int descriptors_asked;
+  int sends;
+  uint8_t lights[FAKE_HANDLES];
 } fake;
 
 static const uint8_t fake_no_address[BT_ADDRESS_BYTES];
@@ -54,7 +69,7 @@ static struct fake_key *fake_key_of(const uint8_t *address) {
   for (int i = 0; i < FAKE_KEYS; i++) {
     struct fake_key *key = &fake.keys[i];
     if (!memcmp(key->address, address, BT_ADDRESS_BYTES)) return key;
-    if (key->kept || key->linked || key->heard || key->record) continue;
+    if (key->kept || key->linked || key->heard || key->record || key->bredr) continue;
     memcpy(key->address, address, BT_ADDRESS_BYTES);
     return key;
   }
@@ -114,7 +129,8 @@ static struct fake_stack_device *fake_device_of_address(const uint8_t *address) 
   struct fake_stack_device *device = &fake.devices[vacant];
   memset(device, 0, sizeof *device);
   device->used = 1;
-  device->handle = (uint8_t)((vacant + 1) << 4);
+  const int bredr = fake_key_of(address)->bredr;
+  device->handle = (uint8_t)(bredr ? vacant : (vacant + 1) << 4);
   memcpy(device->address, address, BT_ADDRESS_BYTES);
   return device;
 }
@@ -157,6 +173,29 @@ static uint8_t fake_link_opens(const uint8_t *address) {
   return device->handle;
 }
 
+static int fake_open_links(void) {
+  int open = 0;
+  for (int i = 0; i < FAKE_SLOTS; i++) open += fake.slots[i].used && fake.slots[i].open;
+  return open;
+}
+
+__attribute__((unused)) static uint8_t fake_classic_link_opens(const uint8_t *address) {
+  fake_key_of(address)->bredr = 1;
+  struct fake_stack_device *device = fake_device_of_address(address);
+  device->classic = 0;
+  if (fake_open_links() >= FAKE_LINKS) {
+    fake_link_fails(address, FAKE_LINK_TABLE_FULL);
+    return FAKE_NO_HANDLE;
+  }
+  return fake_link_opens(address);
+}
+
+__attribute__((unused)) static void fake_late_closes(void) {
+  const int count = fake.late_close_count;
+  fake.late_close_count = 0;
+  for (int i = 0; i < count; i++) fake_send_close(fake.late_closes[i]);
+}
+
 static void fake_link_closes(uint8_t handle) {
   struct fake_slot *slot = fake_slot_of_handle(handle);
   if (slot) slot->open = 0;
@@ -170,12 +209,13 @@ uint16_t BSA_HhOpenInit(struct bsa_hh_open *request) {
 
 uint16_t BSA_HhOpen(struct bsa_hh_open *request) {
   fake.opens++;
+  fake.early_opens += fake.searching || fake.search_stopped;
   if (fake.open_always) return fake.open_always;
   const struct fake_slot *slot = fake_slot_of_address(request->bd_addr);
   if (slot && slot->open) return FAKE_ALREADY_OPEN;
   if (!slot && !fake_new_slot(request->bd_addr, 0)) return FAKE_ALLOCATION_FAILED;
   const struct fake_key *key = fake_key_of(request->bd_addr);
-  fake_device_of_address(request->bd_addr)->classic = !key->heard && !key->record;
+  fake_device_of_address(request->bd_addr)->classic = !key->heard && !key->record && !key->bredr;
   return BSA_OK;
 }
 
@@ -228,8 +268,13 @@ uint16_t BSA_HhCloseInit(struct bsa_hh_handle *request) {
 }
 
 uint16_t BSA_HhClose(struct bsa_hh_handle *request) {
-  const struct fake_slot *slot = fake_slot_of_handle(request->handle);
-  return slot && slot->open ? BSA_OK : FAKE_CLOSE_REFUSED;
+  struct fake_slot *slot = fake_slot_of_handle(request->handle);
+  if (!slot || !slot->open) return FAKE_CLOSE_REFUSED;
+  if (fake.closes_come_later) {
+    slot->open = 0;
+    fake.late_closes[fake.late_close_count++] = request->handle;
+  }
+  return BSA_OK;
 }
 
 uint16_t BSA_SecRemoveDevice(struct bsa_sec_remove_dev *request) {
@@ -255,15 +300,24 @@ uint16_t BSA_DiscStartInit(struct bsa_disc_start *request) {
 
 uint16_t BSA_DiscStart(struct bsa_disc_start *request) {
   fake.scans++;
+  fake.searching = 1;
   fake.scan_callback = request->callback;
   for (int i = 0; i < FAKE_KEYS; i++) fake.keys[i].heard = 0;
   fake.update = request->update;
   return BSA_OK;
 }
 
+__attribute__((unused)) static void fake_search_ends(void) {
+  fake.searching = 0;
+  fake.search_stopped = 0;
+  fake.scan_callback(BSA_DISC_CMPL_EVT, NULL);
+}
+
 uint16_t BSA_DiscAbort(struct bsa_dummy *request) {
   (void)request;
   fake.aborts++;
+  fake.search_stopped |= fake.searching;
+  fake.searching = 0;
   return BSA_OK;
 }
 
@@ -272,11 +326,13 @@ uint16_t BSA_DiscAbort(struct bsa_dummy *request) {
     (void)request; \
     return BSA_OK; \
   }
-#define FAKE_PAIR(name, type) \
+#define FAKE_INIT(name, type) \
   uint16_t name##Init(type *request) { \
     memset(request, 0, sizeof *request); \
     return BSA_OK; \
-  } \
+  }
+#define FAKE_PAIR(name, type) \
+  FAKE_INIT(name, type) \
   FAKE_CALL(name, type)
 
 FAKE_CALL(BSA_DiscAbortInit, struct bsa_dummy)
@@ -287,8 +343,8 @@ FAKE_CALL(BSA_SecAddDeviceInit, struct bsa_sec_add_dev)
 FAKE_CALL(BSA_SecRemoveDeviceInit, struct bsa_sec_remove_dev)
 FAKE_PAIR(BSA_DmSetConfig, struct bsa_dm_set_config)
 FAKE_PAIR(BSA_HhEnable, struct bsa_hh_enable)
-FAKE_PAIR(BSA_HhGetDscpInfo, struct bsa_hh_handle)
-FAKE_PAIR(BSA_HhSendData, struct bsa_hh_send_data)
+FAKE_INIT(BSA_HhGetDscpInfo, struct bsa_hh_handle)
+FAKE_INIT(BSA_HhSendData, struct bsa_hh_send_data)
 FAKE_PAIR(BSA_HhSetReport, struct bsa_hh_set_report)
 FAKE_PAIR(BSA_SecPinCodeReply, struct bsa_sec_pin_code_reply)
 FAKE_PAIR(BSA_SecAuthorizeReply, struct bsa_sec_auth_reply)
@@ -298,5 +354,20 @@ FAKE_PAIR(BSA_BleClCacheLoad, struct bsa_ble_cl_cache_load)
 FAKE_PAIR(BSA_BleClConnect, struct bsa_ble_cl_connect)
 FAKE_PAIR(BSA_BleClRead, struct bsa_ble_cl_read)
 FAKE_PAIR(BSA_BleClClose, struct bsa_ble_cl_close)
+
+uint16_t BSA_HhGetDscpInfo(struct bsa_hh_handle *request) {
+  (void)request;
+  fake.descriptors_asked++;
+  return BSA_OK;
+}
+
+uint16_t BSA_HhSendData(struct bsa_hh_send_data *request) {
+  fake.sends++;
+  const uint8_t *sent = request->data.data;
+  if (sent[FAKE_SUBCOMMAND_AT] == FAKE_LIGHTS_SUBCOMMAND) {
+    fake.lights[request->handle] = sent[FAKE_SUBCOMMAND_AT + 1];
+  }
+  return BSA_OK;
+}
 
 #endif

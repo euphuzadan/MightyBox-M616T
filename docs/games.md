@@ -1,11 +1,11 @@
 ---
 title: Games
-description: Built-in games, local and network libraries, controllers and save options in the MightyBox RC4 source preview.
+description: Built-in games, local and network libraries, controllers and save options in the MightyBox RC5 source preview.
 ---
 
 # Games
 
-> **MightyBox RC4 is a [source preview](preview.md).** These controls describe the code and existing development installations. Keep your current box unchanged during review. Screenshots and game examples come from the upstream Freetvbox guide.
+> **MightyBox RC5 is a [source preview](preview.md).** These controls describe the code and existing development installations. Keep your current box unchanged during review. Screenshots and game examples come from the upstream Freetvbox guide.
 
 MightyBox includes six games you can play with the remote. Choose [Snake](#snake), [Tennis](#tennis), [Bricks](#bricks), [Runner](#runner), [Mini golf](#mini-golf) or [Racer](#racer). For classic console games, the TV has separate tabs for [Your games](#your-games) and [Network](#network-library).
 
@@ -69,6 +69,8 @@ Get around the course in as few strokes as you can.
 ![Mini golf: the ball rolls past a windmill to the cup on a green carpet, with the power bar at the right.](/screens/game-golf-detailed.png)
 
 Aim with Left and Right, or Up and Down for small changes. Press OK when the power bar reaches the strength you want, and go gently near the cup. Normal and Hard put more obstacles in the way.
+
+Press OK on the intro screen, then choose One player or Two players. Two players take turns on the same hole, one stroke each, for 9 holes. Player 1 has the white ball and Player 2 has the blue one. Each player chooses a difficulty, and the fewest strokes over par wins. One remote or game pad is enough: pass it on after each stroke. With two game pads, each pad plays its own ball.
 
 ## Racer
 
@@ -299,11 +301,11 @@ The pictures are drawings, not screenshots of the games.
 
 ## Game pads
 
-MightyBox can remember two Bluetooth pads. Only Player 1 navigates the TV menus. Player 2 uses the second controller port when both the game and emulator support local multiplayer. The Game Boy Advance emulator has no second port or link cable support. See [controller support and Xbox shortcuts](controllers.md).
+MightyBox can remember two Bluetooth pads. Both players can navigate the TV menus. Player 2 uses the second controller port when both the game and emulator support local multiplayer. The Game Boy Advance emulator has no second port or link cable support. See [controller support and Xbox shortcuts](controllers.md).
 
 ### Pair a game pad
 
-1. On the TV, open Settings › Games › Game pad. Press Green to select Player 1 or Player 2, then choose Pair a game pad.
+1. On the TV, open Settings › Games › Game pad. Choose Pair a game pad.
 2. Put the pad in pairing mode (see the table below).
 3. Choose the pad on the TV and press OK.
 
@@ -318,7 +320,19 @@ MightyBox can remember two Bluetooth pads. Only Player 1 navigates the TV menus.
 
 If yours isn't listed, check its manual. Next time you play, press Home on the pad to connect it again.
 
-Pair one pad at a time. To replace a pad, select its player with Green, then press Red to forget the selected pad.
+In your own games on an 8BitDo or Switch pad, + is Start and − is Select, and Home pauses and opens the Freetvbox menu. On other pads, press Back on the remote for that menu. Many games pause with Start, and some only take it from Player 1.
+
+### Two players
+
+You can pair two game pads. Your own NES, Super Nintendo, Mega Drive, Master System, PlayStation and Atari 2600 games for two players then have a Player 1 and a Player 2. [Mini golf](#mini-golf) is for two players too, and the other built-in games are for one player.
+
+1. On the Game pad page, press Green ● to pair the second pad.
+2. Press L or R on a pad to see which row it is.
+3. Press Yellow ● to swap Player 1 and Player 2.
+
+A pad on its own is always Player 1. Both pads work in the menus. If a pad that you play with turns off, the game pauses.
+
+To use a different pad, choose the old one on the Game pad page and press Red ● to forget it.
 
 ## Phone game pad
 

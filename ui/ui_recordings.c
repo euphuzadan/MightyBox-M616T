@@ -570,6 +570,14 @@ void ui_recordings_open_folder(const char *title) {
   render();
 }
 
+void ui_recordings_show_recording(const struct ui_recording *recording) {
+  char key[UI_LONG_TEXT * 2];
+  recording_key(recording, key, sizeof key);
+  ui_recordings_open_folder(recording->title);
+  restore_selection(key);
+  render();
+}
+
 int ui_recordings_index_of(const char *uuid) {
   for (int i = 0; uuid[0] && i < data_count; i++) {
     if (!strcmp(data[i].uuid, uuid)) return i;

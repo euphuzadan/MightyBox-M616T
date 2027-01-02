@@ -1,6 +1,6 @@
 # MightyBox HTTP APIs
 
-**MightyBox RC4 is a [source preview](../preview.md).** Review the OpenAPI 3.1 files locally. The examples below describe the inherited protocol. They can change a running box, even though the preview installer CLI refuses device commands. No pairing or network access is needed to review the files.
+**MightyBox RC5 is a [source preview](../preview.md).** Review the OpenAPI 3.1 files locally. The examples below describe the inherited protocol. They can change a running box, even though the preview installer CLI refuses device commands. No pairing or network access is needed to review the files.
 
 | File                                                 | Server          | Port   | Reach                                                      |
 | ---------------------------------------------------- | --------------- | ------ | ---------------------------------------------------------- |

@@ -15,6 +15,8 @@
 #define REMOTE_KEY_MASK 0xffu
 #define REMOTE_RELEASE_FLAG 0x100u
 #define REMOTE_PAD_FLAG 0x200u
+#define REMOTE_SECOND_PAD_FLAG 0x400u
+#define REMOTE_NO_PAD (-1)
 #define REMOTE_HELD_GAP_MS 700
 #define REMOTE_INPUT_TEXT 40
 
@@ -43,11 +45,11 @@ void remote_push_key(enum ui_key key);
 void remote_push_tv_key(enum ui_key key, int repeated);
 void remote_push_tv_still_down(enum ui_key key);
 void remote_push_tv_release(enum ui_key key);
-void remote_push_bluetooth_key(enum ui_key key, int released, int from_pad);
+void remote_push_bluetooth_key(enum ui_key key, int released, int pad);
 int remote_code_is_release(uint32_t code);
 int remote_signal_is_no_button(const struct remote_signal *signal);
 int remote_code_is_other_remote(uint32_t code);
-int remote_code_is_pad(uint32_t code);
+int remote_code_pad(uint32_t code);
 int remote_code_is_key(uint32_t code);
 int remote_code_is_tv_key(uint32_t code);
 int remote_switches_tv_to_box(uint32_t code, enum ui_key key);

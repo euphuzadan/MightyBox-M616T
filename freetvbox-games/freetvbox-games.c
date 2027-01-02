@@ -65,6 +65,7 @@ static uint8_t *read_game(const struct game_system_info *info, const char *path,
 }
 
 static void publish_shape(const struct game_core *core, struct game_shared *shared) {
+  shared->core_mhz = core->frame_millihertz();
   struct game_frame_shape shape;
   core->frame_shape(&shape);
   shared->width = shape.width;
@@ -429,7 +430,7 @@ static void run_loop(const struct game_core *core, struct game_shared *shared,
       clock_gettime(CLOCK_MONOTONIC, &deadline);
       continue;
     }
-    unsigned input=shared->buttons, action=0;
+    unsigned input=shared->buttons[0], action=0;
     if (input&(1u<<21)) {
       for (unsigned i=1;i<=4;i++) if (input&(1u<<(21+i))) action=i;
     } else if (input&(1u<<20)) action=8;
@@ -447,8 +448,8 @@ static void run_loop(const struct game_core *core, struct game_shared *shared,
     }
     last=action;
     if (!scrubbing && !(flags&1)) capture_history(core);
-    game_second_buttons(scrubbing ? 0 : mapped_keys(shared->second_buttons,flags));
-    core->set_buttons(scrubbing ? 0 : mapped_keys(input&0x3fff,flags));
+    core->set_buttons(scrubbing ? 0 : mapped_keys(input&0x3fff,flags),
+      scrubbing ? 0 : mapped_keys(shared->buttons[1],flags));
     shared->frame_serial++;
     __sync_synchronize();
     core->run_frame();

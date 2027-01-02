@@ -1,9 +1,9 @@
-# MightyBox RC4
+# MightyBox RC5
 
-MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games console. It adds Bluetooth gamepad support for a second player, network game libraries and optional tuner sharing to [James Furey’s Freetvbox v1.0.16](https://github.com/furey/freetvbox/releases/tag/v1.0.16).
+MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games console. It builds on [James Furey’s Freetvbox v1.0.17](https://github.com/furey/freetvbox/releases/tag/v1.0.17) with network game libraries, Xbox shortcuts, recording filenames and optional tuner sharing.
 
 > [!IMPORTANT]
-> **Source preview for code review. Keep your current installation in place.** RC4 has no supported installer, firmware download or online updates. The CLI accepts help and version requests only. The [desktop app](installer/README.md) runs in simulation mode. The [original Freetvbox instructions](README-upstream.md) can change a real box and do not install MightyBox.
+> **Source preview for code review. Keep your current installation in place.** RC5 has no supported installer, firmware download or online updates. The CLI accepts help and version requests only. The [desktop app](installer/README.md) runs in simulation mode. The [original Freetvbox instructions](README-upstream.md) can change a real box and do not install MightyBox.
 
 [Review checklist](docs/preview.md) · [Build notes](docs/building.md) · [Security](SECURITY.md) · [Fork and recovery notes](docs/forks.md)
 
@@ -13,7 +13,13 @@ MightyBox turns a Fetch Mighty M616T into a TV recorder and a two-player games c
 
 *The web companion with sample data. The TV uses a separate interface.*
 
-## What changed in RC4
+## What changed in RC5
+
+- **Two controllers** — Both players can navigate menus. Yellow swaps players. A single connected pad takes Player 1. Mini golf supports two players, and disconnecting an active pad pauses the game.
+- **Game performance** — Fill mode uses hardware scaling for eligible frames up to 640 × 576 and falls back to software scaling on failure. Games request a supported 50 or 60 Hz mode once the core reports its rate. Status follows the temporary mode and the previous mode returns on exit.
+- **TV controls** — RC5 brings in upstream voice search, named game launching, box volume and mute feedback, picture-in-picture indicators and last-channel recovery after standby.
+
+## Earlier RC4 changes
 
 - **Freetvbox 1.0.16** adds guide retries for missed channels, separates regional channel scans and improves playback while recording. Games also gain Runner ropes and a colour fix when restoring a Mega Drive game.
 - **Display and playback** keep automatic resolution separate from manual 2160p. The player stops direct updates when the stream layout is no longer valid.
@@ -29,22 +35,24 @@ See the [changelog](CHANGELOG.md) for diagnostic and test instructions.
 
 ## Preview details
 
-- **On the TV and the web** — About identifies RC4 and the device reports `1.0.16-mighty`. The web API descriptions, documentation and source offer use the same preview label.
+- **On the TV and the web** — About identifies RC5 and the device reports `1.0.17-mighty`. The web API descriptions, documentation and source offer use the same preview label.
 - **On the network** — The default DLNA name is `MightyBox` and the model is `MightyBox M616T`. A custom name takes precedence. Windows may also show MiniDLNA’s own manufacturer link and version.
 - **For contributors** — The desktop simulator keeps its logs and test credentials separate from Freetvbox. The installer package is marked private and excludes local payloads. The licence generator refuses unrelated files and includes the Vue and Figtree notices.
 
 ## What we tested
 
-On 2 January 2027 we upgraded one M616T running factory firmware `1.0.2622` with a private RC4 build. The upgrade replaced the daemon, web companion, games runner and recorder. The startup scripts, media helper and factory firmware stayed in place. This repository excludes device settings, credentials and the private cheat catalogue.
+On one M616T running factory firmware `1.0.2622`, we verified a rollback backup and upgraded a private RC4 installation to RC5. The daemon, games runner and web companion matched the staged binaries after reboot. The recorder, media helper and startup scripts stayed in place. Channel mappings, scheduled recordings, controller pairings and saves passed the post-boot comparison.
 
-| Check | Result |
+| Check | RC5 result |
 | --- | --- |
-| Backup and reboot | The rollback archive passed checksum verification. After reboot, all four installed files matched the staged binaries. |
-| Live TV | Short streams from ABC, Seven, Nine, SBS and Ten returned HTTP 200 with no MPEG transport packet sync errors. |
-| Recordings and recovery | Channel mappings and scheduled recording times were unchanged. The optional tuner watchdog resumed monitoring. |
-| Games | Pairing data and saves retained their checksums. Audio and simulated two-player input checks passed. |
+| Native and ARM | 303 native test programs completed and the ARM suite passed. The optional Bluetooth scan and native second-disk mount were skipped. |
+| Web companion | All 728 tests passed on the development build before the final source-preview label changes. |
+| Retro games | Synthetic two-player and save compatibility tests passed on NES, SNES, Mega Drive, Master System and Atari 2600. |
+| Display | Simulated 1080p rate switching and 50 cycles of 4K switching and restoration passed. |
 
-A fresh installation from this checkout, watching a recording grow over HDMI, reconnecting two physical controllers and loading a save in a game still need hardware tests. The [verification notes](docs/preview.md) separate the automated checks, skipped tests and remaining work.
+The private build included locally imported cheats. The repository excludes those codes, credentials and device settings. Physical pad reconnection, real-game HDMI switching on RC5 and a fresh installation still need hardware verification.
+
+See the [verification checklist](docs/preview.md) for the remaining hardware checks.
 
 ## Recording and playback
 
@@ -54,13 +62,13 @@ If either number is still missing, the filename uses just the title and date, fo
 
 To run the 14 filename regression checks from the repository root, use `node recorder/test-recording-names.cjs` with a C11 compiler available as `cc`, or `node recorder/test-recording-names.cjs zig cc` with Zig.
 
-For growing recordings, RC4 can feed new data to the player. On firmware `1.0.2622`, a reopen fallback is available when feeding is unavailable. Reopening can cause a short pause. The device diagnostic confirmed the fallback, but continuous HDMI playback still needs a viewing test.
+For growing recordings, RC5 can feed new data to the player. On firmware `1.0.2622`, a reopen fallback is available when feeding is unavailable. Reopening can cause a short pause. The device diagnostic confirmed the fallback, but continuous HDMI playback still needs a viewing test.
 
 The ARM daemon handles large directory offsets and rejects symbolic links in the save directory. Startup leaves existing recovery files in place. Keep the boot files, daemon, media helper and games runner together as a matched set.
 
 ## MightyBox features
 
-- [Two Bluetooth gamepads](docs/controllers.md) for compatible local multiplayer games. Player 1 controls the menus. On Xbox controllers, Menu maps to Start and View to Select.
+- [Two Bluetooth gamepads](docs/controllers.md) for compatible local multiplayer games. Both players control the menus. On Xbox controllers, Menu maps to Start and View to Select.
 - Player 1 shortcuts for compatible user-added games with the Xbox BLE controller (`045e:0b13`) include options (R3 + Menu), rewind (L3), and two save/load pairs (R3 + A/B and R3 + X/Y).
 - Game speed, sound adjustments and manual cheat entry. Double speed mutes game audio. The catalogue starts empty. Developers can [import their own authorised data locally](scripts/import-catalog.py).
 - Experimental picture controls on M616T firmware `1.0.2622`, timed 4K trials, picture-in-picture changes and additional checks for whole-disk XFS.

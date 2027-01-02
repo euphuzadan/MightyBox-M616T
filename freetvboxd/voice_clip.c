@@ -1,3 +1,4 @@
+#include <string.h>
 #include "voice_clip.h"
 
 #define FRAME_MS (VOICE_SBC_FRAME_SAMPLES * 1000 / VOICE_SAMPLE_RATE)
@@ -11,6 +12,9 @@
 #define LEVEL_FULL_RMS 6000
 #define SPEECH_BEFORE_PAUSE_MS 400
 #define PAUSE_ENDS_SPEECH_MS 1000
+
+_Static_assert(VOICE_CLIP_QUIET_SAMPLES <= RELEASE_NOISE_FRAMES * VOICE_SBC_FRAME_SAMPLES,
+  "the quiet fits in place of the release noise");
 
 static int frame_speaks(const struct voice_clip *clip, int frame);
 static void follow_speech(struct voice_clip *clip);
@@ -56,6 +60,12 @@ int voice_clip_finish(const struct voice_clip *clip, int *first_sample) {
   last = last + SPEECH_PADDING_FRAMES < usable ? last + SPEECH_PADDING_FRAMES : usable;
   *first_sample = first * VOICE_SBC_FRAME_SAMPLES;
   return (last - first) * VOICE_SBC_FRAME_SAMPLES;
+}
+
+int voice_clip_copy(const struct voice_clip *clip, int first, int count, int16_t *pcm) {
+  memcpy(pcm, clip->pcm + first, (size_t)count * sizeof *pcm);
+  memset(pcm + count, 0, VOICE_CLIP_QUIET_SAMPLES * sizeof *pcm);
+  return count + VOICE_CLIP_QUIET_SAMPLES;
 }
 
 int voice_clip_level(const int16_t *pcm, int count) {

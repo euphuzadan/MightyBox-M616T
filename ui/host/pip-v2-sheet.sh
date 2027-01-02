@@ -76,16 +76,6 @@ sheet() {
     -filter_complex "${filters}${joined}vstack=inputs=$i,pad=iw:ih+40:0:0:color=$bg" "$file"
 }
 
-mark_tiles() {
-  local option label
-  for option in a b c; do
-    tile m-$option-window pv2-03-mark-$option-window 1701 909 "$(echo $option | tr a-c A-C), sound in the window"
-    tile m-$option-big pv2-03-mark-$option-big 1701 909 "$(echo $option | tr a-c A-C), sound on the big picture"
-  done
-  row r03a m-a-window m-b-window m-c-window
-  row r03b m-a-big m-b-big m-c-big
-}
-
 edge_tiles() {
   local kind pic focus name sound
   for kind in bare shadow light dark; do
@@ -112,8 +102,6 @@ edge_tiles() {
 
 frame f01 pv2-01-bottom-right-big-focused "1 - Sound on the big picture: bare window (recommended)"
 frame f02 pv2-02-bottom-left-window-focused "2 - Sound in the window: teal outline, speaker (recommended)"
-mark_tiles
-strip f03 "3 - Sound mark at 4x: A outline and speaker (recommended), B outline only, C speaker at all times" r03a r03b
 frame f04 pv2-04-banner-bottom-left "4 - Banner beside a bottom-left window, label above it"
 frame f05 pv2-05-banner-four-hints-bottom-right "5 - Banner with four hints, bottom-right window"
 frame f06 pv2-06-details-narrow-bottom-left "6 - Details: narrow panel beside the window (recommended)"
@@ -136,6 +124,6 @@ pair p0808b f08 f08b
 pair p0909b f09 f09b
 pair p1011 f10 f11
 pair p11b12 f11b f12
-sheet "$out-1.png" p0102 f03 p0405
+sheet "$out-1.png" p0102 p0405
 sheet "$out-2.png" p0607 p0808b p0909b
 sheet "$out-3.png" p1011 p11b12 f13

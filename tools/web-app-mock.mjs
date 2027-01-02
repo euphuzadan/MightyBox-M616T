@@ -763,7 +763,7 @@ const mockSettings = {
   ad_break_detection: true, skip_ad_breaks: false, play_next_episode: true,
   screensaver: true, screensaver_minutes: 10, screensaver_corner_goals: 'sometimes',
   menu_sounds: true, network_symbol_always: true, surround_sound: 'automatic',
-  four_three: 'bars', pip_focus_border: true, hide_scroll_bars: true,
+  four_three: 'bars', hide_scroll_bars: true,
   radio_move: 'every_minute', radio_dim: '5_minutes', radio_black: '15_minutes',
   radio_menu: true, kids_intro: true, kids_intro_music: true, scroll_bar_inset: 0,
   games_menu: true, games_free_play: true, game_fill_screen: false, game_background_effects: true,

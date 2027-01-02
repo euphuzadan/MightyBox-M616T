@@ -5,7 +5,7 @@ description: Go from PhoenixDVR to Freetvbox on a Fetch Mighty, keep your record
 
 # Move from PhoenixDVR
 
-> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC5 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 [PhoenixDVR](https://github.com/smd81734/PhoenixDVR) is another free project that turns a Fetch Mighty into a TV recorder. It runs from a USB stick, so to move to Freetvbox you take the stick out and do the normal install.
 

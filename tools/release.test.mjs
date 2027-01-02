@@ -21,7 +21,7 @@ const licenceFixture = (t) => {
   return {folder, out: path.join(folder, 'licences'), run}
 }
 
-test('the source offer distinguishes RC4 from the device version and includes asset notices', (t) => {
+test('the source offer distinguishes RC5 from the device version and includes asset notices', (t) => {
   const {out, run} = licenceFixture(t)
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = run(out)
@@ -29,8 +29,8 @@ test('the source offer distinguishes RC4 from the device version and includes as
   }
   const offer = readFileSync(path.join(out, 'SOURCE-OFFER.txt'), 'utf8')
   const {version} = JSON.parse(readFileSync(path.join(REPO_ROOT, 'installer/package.json'), 'utf8'))
-  assert.equal(offer.split('\n')[0], `MightyBox RC4 (device version ${version})`)
-  assert.match(offer, /^RC4 is a source-only preview\. There is no supported MightyBox binary release\./m)
+  assert.equal(offer.split('\n')[0], `MightyBox RC5 (device version ${version})`)
+  assert.match(offer, /^RC5 is a source-only preview\. There is no supported MightyBox binary release\./m)
   const generated = readdirSync(out).map((name) => readFileSync(path.join(out, name)))
   for (const source of ['web-app/web/vendor/LICENSE', 'web-app/web/fonts/figtree-OFL.txt',
     'ui/fonts/OFL.txt']) {

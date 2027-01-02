@@ -5,7 +5,7 @@ description: Historical Freetvbox command reference and the limits of the Mighty
 
 # Command line
 
-> **MightyBox RC4 is for [source review](preview.md) only.** The CLI in this checkout supports only help and version information. It refuses all device commands, including discovery, checks, installation, repair and removal. There is no supported MightyBox installer or verified recovery procedure. Do not use a separately installed Freetvbox command to bypass this guard.
+> **MightyBox RC5 is for [source review](preview.md) only.** The CLI in this checkout supports only help and version information. It refuses all device commands, including discovery, checks, installation, repair and removal. There is no supported MightyBox installer or verified recovery procedure. Do not use a separately installed Freetvbox command to bypass this guard.
 
 The rest of this page describes the original Freetvbox command, which ran on a computer. Command names, options and links are retained for historical reference. Reviewing MightyBox requires no box address, pairing or saved login.
 

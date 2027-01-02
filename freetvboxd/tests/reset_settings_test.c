@@ -607,6 +607,7 @@ static const char *const game_files[] = {
   "games/files/Quest.nes", "games/files/Quest.sav", "games/files/Quest.state",
   "games/files/scores.txt", "games/files/saves/Quest.nes", "games/files/Disc 1.cue",
   "games/files/Disc 1.bin", "game-art/game-art-1/cover.jpg", "bluetooth/game-pad.bond",
+  "bluetooth/game-pad2.bond", "bluetooth/game-pads-swapped",
 };
 static const char *const game_progress[] = {
   "games/saves/Quest.nes.state", "games/saves/Quest.nes.sav", "games/saves/Quest.nes.state.new",

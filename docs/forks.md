@@ -1,24 +1,24 @@
 ---
 title: About the MightyBox fork
-description: How MightyBox relates to Freetvbox and what the RC4 source preview covers.
+description: How MightyBox relates to Freetvbox and what the RC5 source preview covers.
 ---
 
 # About the MightyBox fork
 
-MightyBox is an independent adaptation of James Furey’s Freetvbox v1.0.16 for the
+MightyBox is an independent adaptation of James Furey’s Freetvbox v1.0.17 for the
 Fetch Mighty M616T. Direct questions about this fork to **@euphuzadan**, the
 MightyBox maintainer. Keep private configuration and credentials out of reports.
 
 ## Before you try one
 
-**RC4 is for source review only.** The device version remains `1.0.16-mighty`.
+**RC5 is for source review only.** The device version remains `1.0.17-mighty`.
 Include the Git commit in test reports so readers can identify the exact revision.
 The [preview checklist](preview.md) distinguishes the private device trial from
 checks still needed on a clean build of this source.
 
 ## Switch to a fork
 
-Keep your current software in place. RC4 has no supported installer or online
+Keep your current software in place. RC5 has no supported installer or online
 update channel. The preview CLI only shows help and version information, and the
 desktop app is limited to simulation. The [upstream installation guide](install.md)
 describes Freetvbox. Do not use its tools on a MightyBox installation or mix

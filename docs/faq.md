@@ -5,7 +5,7 @@ description: Answers to common questions about Freetvbox and the Fetch Mighty.
 
 # FAQ
 
-> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC5 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 ## Which Fetch boxes does it work on?
 
@@ -32,6 +32,8 @@ If your box [doesn't show "Welcome to Fetch"](/service-mode#no-welcome-screen) w
 ## Can I install over Wi-Fi?
 
 No, you need a network cable between the box and your router for the install. The box's Wi-Fi is off in Service Mode, so the cable is the only way your computer can reach it. Your computer can stay on Wi-Fi.
+
+If your router's nowhere near the TV, you don't need a long cable. Put the box in [Service Mode](/service-mode) at the TV, then switch it off and carry it to the router. Plug in its power and the network cable there, switch it on, and wait a minute before you click **Find it for me** in the installer. The box doesn't need the TV or the remote after that, and the installer shows each step. With no aerial there, choose **Install without TV channels** and look for channels once the box is back at the TV.
 
 Once Freetvbox is on the box, you can use Wi-Fi and put the cable away. If Fetch was already on your Wi-Fi, the box joins it again by itself. Otherwise you choose your network in Settings › Network › Wi-Fi.
 

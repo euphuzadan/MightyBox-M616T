@@ -5,7 +5,7 @@ description: Remove Freetvbox and go back to the Fetch software.
 
 # Uninstall
 
-> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC5 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 You can take Freetvbox off the box and go back to the Fetch software it came with. It takes about 5 minutes, and your old Fetch recordings go back to where the Fetch software can find them.
 

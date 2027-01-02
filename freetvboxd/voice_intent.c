@@ -6,7 +6,7 @@
 
 #define TOKEN_LIMIT 24
 #define TOKEN_BYTES 32
-#define ALIAS_LIMIT 3
+#define ALIAS_LIMIT VOICE_CHANNEL_NAMES
 #define CHANNEL_LIMIT 256
 #define TITLE_LIMIT 4096
 #define SHORTEST_QUERY 2
@@ -36,6 +36,8 @@
 #define SUGGEST_LEAD 5
 #define SUGGEST_CONTAINED 85
 #define SUGGEST_EXTRA_STEP 10
+#define TYPO_BAND 2
+#define LONGEST_SAID_NUMBER 999
 
 struct tokens {
   int count;
@@ -111,9 +113,6 @@ static const char *const place_openers[] = {
   "open up", "open", "go to", "goto", "show me", "show", "take me to", "bring up", "view",
   "see", "display", "check", "go into", "jump to",
 };
-static const char *const misheard_alone[] = {
-  "records", "statues", "selling", "hell", "favoured", "title style",
-};
 static const char *const place_endings[] = {"page", "screen", "menu", "section", "tab", "please"};
 static const struct place_phrase place_phrases[] = {
   {"live tv", UI_PLACE_LIVE_TV}, {"live", UI_PLACE_LIVE_TV}, {"tv", UI_PLACE_LIVE_TV},
@@ -121,20 +120,18 @@ static const struct place_phrase place_phrases[] = {
   {"radio guide", UI_PLACE_RADIO_GUIDE}, {"radio programmes", UI_PLACE_RADIO_GUIDE},
   {"radio screen", UI_PLACE_RADIO_SCREEN}, {"radio station list", UI_PLACE_RADIO},
   {"radio stations", UI_PLACE_RADIO}, {"radios", UI_PLACE_RADIO}, {"radio", UI_PLACE_RADIO},
-  {"guide", UI_PLACE_GUIDE}, {"guys", UI_PLACE_GUIDE}, {"tv guide", UI_PLACE_GUIDE}, {"programme guide", UI_PLACE_GUIDE},
+  {"guide", UI_PLACE_GUIDE}, {"tv guide", UI_PLACE_GUIDE}, {"programme guide", UI_PLACE_GUIDE},
   {"program guide", UI_PLACE_GUIDE}, {"epg", UI_PLACE_GUIDE},
   {"recordings", UI_PLACE_RECORDINGS}, {"recorded shows", UI_PLACE_RECORDINGS},
   {"recorded", UI_PLACE_RECORDINGS}, {"my shows", UI_PLACE_RECORDINGS},
-  {"records", UI_PLACE_RECORDINGS},
   {"scheduled", UI_PLACE_SCHEDULED}, {"scheduled recordings", UI_PLACE_SCHEDULED},
   {"schedule", UI_PLACE_SCHEDULED}, {"upcoming recordings", UI_PLACE_SCHEDULED},
   {"reminders", UI_PLACE_SCHEDULED}, {"reminder", UI_PLACE_SCHEDULED},
   {"programme reminders", UI_PLACE_SCHEDULED},
-  {"status", UI_PLACE_STATUS}, {"stages", UI_PLACE_STATUS}, {"system status", UI_PLACE_STATUS}, {"health", UI_PLACE_STATUS},
-  {"statues", UI_PLACE_STATUS},
-  {"settings", UI_PLACE_SETTINGS}, {"setting", UI_PLACE_SETTINGS}, {"selling", UI_PLACE_SETTINGS},
+  {"status", UI_PLACE_STATUS}, {"system status", UI_PLACE_STATUS}, {"health", UI_PLACE_STATUS},
+  {"settings", UI_PLACE_SETTINGS}, {"setting", UI_PLACE_SETTINGS},
   {"preferences", UI_PLACE_SETTINGS}, {"setup", UI_PLACE_SETTINGS},
-  {"help", UI_PLACE_HELP}, {"hell", UI_PLACE_HELP}, {"voice help", UI_PLACE_HELP},
+  {"help", UI_PLACE_HELP}, {"voice help", UI_PLACE_HELP},
   {"network", UI_PLACE_NETWORK}, {"network settings", UI_PLACE_NETWORK},
   {"network symbol", UI_PLACE_NETWORK_SYMBOL}, {"network icon", UI_PLACE_NETWORK_SYMBOL},
   {"always show network symbol", UI_PLACE_NETWORK_SYMBOL},
@@ -145,7 +142,7 @@ static const struct place_phrase place_phrases[] = {
   {"wifi icon", UI_PLACE_NETWORK_SYMBOL}, {"ethernet symbol", UI_PLACE_NETWORK_SYMBOL},
   {"ethernet icon", UI_PLACE_NETWORK_SYMBOL}, {"connection symbol", UI_PLACE_NETWORK_SYMBOL},
   {"internet", UI_PLACE_NETWORK}, {"internet settings", UI_PLACE_NETWORK},
-  {"wifi", UI_PLACE_WIFI}, {"we fee", UI_PLACE_WIFI}, {"wifi settings", UI_PLACE_WIFI}, {"wifi network", UI_PLACE_WIFI},
+  {"wifi", UI_PLACE_WIFI}, {"wifi settings", UI_PLACE_WIFI}, {"wifi network", UI_PLACE_WIFI},
   {"wifi networks", UI_PLACE_WIFI}, {"wireless", UI_PLACE_WIFI}, {"wifi password", UI_PLACE_WIFI},
   {"power and remote", UI_PLACE_POWER_AND_REMOTE},
   {"power and remote settings", UI_PLACE_POWER_AND_REMOTE},
@@ -169,7 +166,6 @@ static const struct place_phrase place_phrases[] = {
   {"voice settings", UI_PLACE_VOICE_SEARCH}, {"voice", UI_PLACE_VOICE_SEARCH},
   {"channels", UI_PLACE_CHANNELS}, {"channel settings", UI_PLACE_CHANNELS},
   {"favourites", UI_PLACE_FAVOURITES}, {"favourite", UI_PLACE_FAVOURITES},
-  {"favoured", UI_PLACE_FAVOURITES},
   {"favourite channels", UI_PLACE_FAVOURITES}, {"favourite channel", UI_PLACE_FAVOURITES},
   {"choose favourites", UI_PLACE_FAVOURITES}, {"choose favourite channels", UI_PLACE_FAVOURITES},
   {"pick favourites", UI_PLACE_FAVOURITES}, {"edit favourites", UI_PLACE_FAVOURITES},
@@ -199,8 +195,8 @@ static const struct place_phrase place_phrases[] = {
   {"caption settings", UI_PLACE_SUBTITLES}, {"captions settings", UI_PLACE_SUBTITLES},
   {"audio description", UI_PLACE_SUBTITLES}, {"closed captions", UI_PLACE_SUBTITLES},
   {"subtitle style", UI_PLACE_SUBTITLE_STYLE}, {"subtitles style", UI_PLACE_SUBTITLE_STYLE},
-  {"subtitle size", UI_PLACE_SUBTITLE_STYLE}, {"so title style", UI_PLACE_SUBTITLE_STYLE},
-  {"title style", UI_PLACE_SUBTITLE_STYLE}, {"caption style", UI_PLACE_SUBTITLE_STYLE},
+  {"subtitle size", UI_PLACE_SUBTITLE_STYLE},
+  {"caption style", UI_PLACE_SUBTITLE_STYLE},
   {"subtitle colour", UI_PLACE_SUBTITLE_STYLE}, {"subtitles colour", UI_PLACE_SUBTITLE_STYLE},
   {"subtitle background", UI_PLACE_SUBTITLE_STYLE},
   {"screensaver", UI_PLACE_SCREENSAVER}, {"screensaver settings", UI_PLACE_SCREENSAVER},
@@ -307,7 +303,7 @@ static const struct place_phrase place_phrases[] = {
   {"reception", UI_PLACE_SIGNAL}, {"tv signal", UI_PLACE_SIGNAL},
   {"tuners", UI_PLACE_SIGNAL}, {"tuner", UI_PLACE_SIGNAL},
   {"disk space", UI_PLACE_DISK_SPACE}, {"disc space", UI_PLACE_DISK_SPACE},
-  {"this space", UI_PLACE_DISK_SPACE}, {"storage", UI_PLACE_DISK_SPACE},
+  {"storage", UI_PLACE_DISK_SPACE},
   {"free space", UI_PLACE_DISK_SPACE}, {"space", UI_PLACE_DISK_SPACE},
   {"disk", UI_PLACE_DISK_SPACE}, {"storage space", UI_PLACE_DISK_SPACE},
   {"disk health", UI_PLACE_DISK_HEALTH}, {"hard drive", UI_PLACE_DISK_HEALTH},
@@ -321,11 +317,6 @@ static const struct place_phrase place_phrases[] = {
   {"restart and reset", UI_PLACE_RESTART}, {"reset settings", UI_PLACE_RESTART},
   {"radio settings", UI_PLACE_RADIO_SETTINGS}, {"show radio in the menu", UI_PLACE_RADIO_SETTINGS},
   {"picture settings", UI_PLACE_PICTURE}, {"sound settings", UI_PLACE_SOUND},
-  {"picture in picture focus border", UI_PLACE_PIP_FOCUS_BORDER},
-  {"picture in picture border", UI_PLACE_PIP_FOCUS_BORDER},
-  {"focus border", UI_PLACE_PIP_FOCUS_BORDER},
-  {"show picture in picture focus border", UI_PLACE_PIP_FOCUS_BORDER},
-  {"picture in picture settings", UI_PLACE_PIP_FOCUS_BORDER},
   {"disk space settings", UI_PLACE_RECORDING_SPACE},
   {"keep deleted recordings", UI_PLACE_RECORDING_SPACE},
   {"make room for new recordings", UI_PLACE_RECORDING_SPACE},
@@ -374,7 +365,6 @@ static const struct named_kind playback_phrases[] = {
   {"down a channel", VOICE_INTENT_CHANNEL_DOWN}, {"last channel", VOICE_INTENT_CHANNEL_DOWN},
   {"channel minus", VOICE_INTENT_CHANNEL_DOWN},
   {"record this", VOICE_INTENT_RECORD_THIS}, {"record it", VOICE_INTENT_RECORD_THIS},
-  {"recall this", VOICE_INTENT_RECORD_THIS},
   {"record this show", VOICE_INTENT_RECORD_THIS},
   {"record this programme", VOICE_INTENT_RECORD_THIS},
   {"record this program", VOICE_INTENT_RECORD_THIS},
@@ -405,20 +395,15 @@ static int channel_exists(const struct voice_catalogue *catalogue, int number);
 static int is_number(const char *text, int *value);
 static int match_volume(const char *text, const struct voice_catalogue *catalogue);
 static int match_volume_words(const char *text);
-static int sounds_like_mute(const char *text, const struct voice_catalogue *catalogue);
-static int sounds_like_unmute(const char *text);
-static int is_long_mute(const char *text);
-static int word_in_names(const char *word, const struct voice_catalogue *catalogue);
 static int in_list(const char *text, const char *const *list, size_t count);
 static int match_subtitles(const char *text);
 static int match_playback(const char *text);
 static int match_channel_filter(const char *text);
-static int place_yields_to_titles(enum ui_place place, const char *text);
+static int place_yields_to_titles(enum ui_place place);
 static int game_place(enum ui_place place);
 static int missing_channel(const char *heard, const struct voice_catalogue *catalogue,
   const char *wanted, struct voice_intent *out);
 static enum ui_place suggest_place(const char *text, int *score);
-static int misheard_alone_phrase(const char *phrase);
 static int suggest_score(const char *query, const char *phrase);
 static int contained_score(const char *query, const char *phrase);
 static int word_matches(const char *heard, const char *wanted);
@@ -456,6 +441,10 @@ static int typo_distance(const char *a, const char *b);
 static int allowed_typos(size_t length);
 static int ends_with(const char *text, const char *suffix);
 static int word_in(const char *text, const char *word);
+static void say_number(int value, char *out, size_t size);
+static const char *number_name(int value);
+static int within_typos(const char *a, int rows, const char *b, int columns, int most);
+static int smallest(int a, int b, int c);
 
 void voice_intent_match(const char *heard, const struct voice_catalogue *catalogue,
   struct voice_intent *out) {
@@ -497,7 +486,7 @@ void voice_intent_match(const char *heard, const struct voice_catalogue *catalog
   int place_score_found = 0;
   const enum ui_place exact_place = match_place(text, 0, &place_score_found);
   if (exact_place != UI_PLACE_NONE &&
-    best_title_score(text, catalogue) < place_yields_to_titles(exact_place, text)) {
+    best_title_score(text, catalogue) < place_yields_to_titles(exact_place)) {
     out->kind = VOICE_INTENT_OPEN;
     out->place = exact_place;
     out->score = place_score_found;
@@ -701,6 +690,130 @@ const char *voice_intent_place_phrase(int index, enum ui_place *place) {
   return place_phrases[index].phrase;
 }
 
+void voice_intent_page_words(const char *wanted, char *out, size_t size) {
+  place_words(wanted, out, size);
+}
+
+void voice_intent_wanted(const char *heard, char *out, size_t size) {
+  char text[VOICE_INTENT_TEXT];
+  voice_intent_normalise(heard, text, sizeof text);
+  drop_fillers(text);
+  drop_repeats(text);
+  snprintf(out, size, "%s", text);
+}
+
+void voice_intent_aloud(const char *text, char *out, size_t size) {
+  struct tokens tokens;
+  tokenise(text, &tokens);
+  out[0] = 0;
+  size_t used = 0;
+  for (int i = 0; i < tokens.count; i++) {
+    int value = 0;
+    char said[VOICE_INTENT_TEXT];
+    if (is_number(tokens.word[i], &value)) say_number(value, said, sizeof said);
+    else snprintf(said, sizeof said, "%s", tokens.word[i]);
+    const int written = snprintf(out + used, size - used, "%s%s", used ? " " : "", said);
+    if (written < 0 || (size_t)written >= size - used) break;
+    used += (size_t)written;
+  }
+}
+
+void voice_intent_wanted_aloud(const char *heard, char *out, size_t size) {
+  char text[VOICE_INTENT_TEXT];
+  voice_intent_aloud(heard, text, sizeof text);
+  drop_fillers(text);
+  drop_repeats(text);
+  snprintf(out, size, "%s", text);
+}
+
+int voice_intent_channel_names(const char *name, char names[][VOICE_INTENT_TEXT]) {
+  struct channel_target target = {0};
+  channel_aliases(name, &target);
+  for (int i = 0; i < target.alias_count; i++) {
+    const char *rest = after(target.alias[i], "channel");
+    int value = 0;
+    snprintf(names[i], VOICE_INTENT_TEXT, "%s", is_number(rest, &value) ? rest : target.alias[i]);
+  }
+  return target.alias_count;
+}
+
+int voice_intent_number(const char *text, int *value) {
+  return is_number(text, value);
+}
+
+int voice_intent_sleep(const char *text, int *minutes) {
+  return match_sleep(text, minutes);
+}
+
+int voice_letters_prepare(const char *key, struct voice_store *store, struct voice_letters *out) {
+  char spaced[VOICE_INTENT_TEXT + 1];
+  char part[VOICE_INTENT_TEXT];
+  char sounds[VOICE_INTENT_TEXT];
+  snprintf(spaced, sizeof spaced, " %s", key);
+  compact(key, part, sizeof part);
+  const int parts = word_count(key);
+  unsigned char *lengths = voice_store_room(store, (size_t)parts);
+  const char **part_sounds = voice_store_room(store, (size_t)parts * sizeof *part_sounds);
+  *out = (struct voice_letters){.spaced = voice_store_text(store, spaced),
+    .compact = voice_store_text(store, part), .key_length = (int)strlen(key),
+    .compact_length = (int)strlen(part)};
+  out->key = out->spaced[0] ? out->spaced + 1 : out->spaced;
+  if (store->full || !lengths || !part_sounds) return -1;
+  int length = 0;
+  const char *at = key;
+  for (int i = 0; i < parts; i++) {
+    while (*at == ' ') at++;
+    while (*at && *at != ' ') {
+      at++;
+      length++;
+    }
+    lengths[i] = (unsigned char)length;
+    snprintf(part, sizeof part, "%.*s", length, out->compact);
+    sound_key(part, sounds, sizeof sounds);
+    part_sounds[i] = voice_store_text(store, sounds);
+  }
+  out->part_lengths = lengths;
+  out->part_sounds = part_sounds;
+  out->parts = parts;
+  return store->full ? -1 : 0;
+}
+
+int voice_letters_score(const struct voice_letters *query, const struct voice_letters *name) {
+  if (query->key_length < SHORTEST_QUERY || !name->key_length) return 0;
+  if (query->key_length == name->key_length && !strcmp(query->key, name->key)) return SCORE_EXACT;
+  const int same_length = query->compact_length == name->compact_length;
+  if (same_length && !strcmp(query->compact, name->compact)) return SCORE_COMPACT;
+  const int longer_name = name->key_length > query->key_length;
+  if (longer_name && name->key[query->key_length] == ' ' &&
+    !memcmp(name->key, query->key, (size_t)query->key_length)) return SCORE_PREFIX;
+  const int long_enough = query->compact_length >= 4;
+  if (long_enough && name->compact_length >= query->compact_length &&
+    !memcmp(name->compact, query->compact, (size_t)query->compact_length)) {
+    return SCORE_COMPACT_PREFIX;
+  }
+  if (query->key_length == name->key_length && letters_alike(query->key, name->key)) {
+    return SCORE_LETTERS_ALIKE;
+  }
+  if (!long_enough) return 0;
+  const char *found = longer_name ? strstr(name->spaced, query->spaced) : NULL;
+  const char end = found ? found[query->key_length + 1] : 0;
+  if (found && (end == ' ' || end == 0)) return SCORE_WORD_INSIDE;
+  const char *query_sound = query->part_sounds[query->parts - 1];
+  const int sounds_count = strlen(query_sound) >= 3;
+  int best = 0;
+  for (int i = 0; i < name->parts; i++) {
+    if (sounds_count && !strcmp(query_sound, name->part_sounds[i])) return SCORE_SOUNDS_ALIKE;
+    if (best) continue;
+    const int length = name->part_lengths[i];
+    const int longer = length > query->compact_length ? length : query->compact_length;
+    const int most = allowed_typos((size_t)longer);
+    if (within_typos(query->compact, query->compact_length, name->compact, length, most)) {
+      best = SCORE_TYPO;
+    }
+  }
+  return best;
+}
+
 static void build_targets(const struct voice_catalogue *catalogue) {
   target_count = 0;
   for (int i = 0; i < catalogue->channel_count && target_count < CHANNEL_LIMIT; i++) {
@@ -718,8 +831,9 @@ static void build_targets(const struct voice_catalogue *catalogue) {
 static void channel_aliases(const char *name, struct channel_target *target) {
   char copy[VOICE_INTENT_TEXT];
   snprintf(copy, sizeof copy, "%s", name);
-  for (char *part = strtok(copy, "/"); part && target->alias_count < ALIAS_LIMIT;
-    part = strtok(NULL, "/")) {
+  char *rest_of_name = NULL;
+  for (char *part = strtok_r(copy, "/", &rest_of_name); part && target->alias_count < ALIAS_LIMIT;
+    part = strtok_r(NULL, "/", &rest_of_name)) {
     struct tokens tokens;
     char normal[VOICE_INTENT_TEXT];
     voice_intent_normalise(part, normal, sizeof normal);
@@ -946,10 +1060,7 @@ static int match_volume(const char *text, const struct voice_catalogue *catalogu
   if (in_list(text, down, sizeof down / sizeof *down)) return VOICE_INTENT_VOLUME_DOWN;
   if (in_list(text, mute, sizeof mute / sizeof *mute)) return VOICE_INTENT_MUTE;
   if (!strcmp(text, "unmute")) return VOICE_INTENT_UNMUTE;
-  if (sounds_like_mute(text, catalogue)) return VOICE_INTENT_MUTE;
-  const int volume = sounds_like_unmute(text)
-    ? VOICE_INTENT_UNMUTE
-    : match_volume_words(text);
+  const int volume = match_volume_words(text);
   return volume && best_title_score(text, catalogue) < SCORE_EXACT ? volume : 0;
 }
 
@@ -965,8 +1076,7 @@ static int match_volume_words(const char *text) {
     "down", "turn down", "quieter", "softer", "make quieter", "make softer", "lower",
     "turn lower", "reduce", "decrease",
   };
-  static const char *const mute[] = {"mute", "muted", "mut", "on mute", "put on mute", "mute on",
-    "mute up", "mute app"};
+  static const char *const mute[] = {"mute", "muted", "on mute", "put on mute", "mute on"};
   static const char *const unmute[] = {"unmute", "un mute", "unmuted", "mute off"};
   static const char *const off[] = {"off", "turn off", "switch off", "shut off"};
   static const char *const on[] = {"on", "back on", "turn on", "turn back on", "switch on"};
@@ -986,8 +1096,7 @@ static int match_volume_words(const char *text) {
   char rest[VOICE_INTENT_TEXT];
   join_tokens(&tokens, rest, sizeof rest);
   if (in_list(rest, unmute, sizeof unmute / sizeof *unmute)) return VOICE_INTENT_UNMUTE;
-  const int plain_mute = strcmp(rest, "mut") || names_sound || names_tv;
-  if (plain_mute && in_list(rest, mute, sizeof mute / sizeof *mute)) return VOICE_INTENT_MUTE;
+  if (in_list(rest, mute, sizeof mute / sizeof *mute)) return VOICE_INTENT_MUTE;
   if (names_sound && in_list(rest, off, sizeof off / sizeof *off)) return VOICE_INTENT_MUTE;
   if (names_sound && in_list(rest, on, sizeof on / sizeof *on)) return VOICE_INTENT_UNMUTE;
   const int named = names_sound || names_tv || !strcmp(rest, "louder") ||
@@ -995,43 +1104,6 @@ static int match_volume_words(const char *text) {
   if (!named) return 0;
   if (in_list(rest, up, sizeof up / sizeof *up)) return VOICE_INTENT_VOLUME_UP;
   return in_list(rest, down, sizeof down / sizeof *down) ? VOICE_INTENT_VOLUME_DOWN : 0;
-}
-
-static int sounds_like_mute(const char *text, const struct voice_catalogue *catalogue) {
-  static const char *const alike[] = {"mut", "mutt", "moot", "myut", "mewt", "meet"};
-  if (is_long_mute(text)) return 1;
-  return in_list(text, alike, sizeof alike / sizeof *alike) && !word_in_names(text, catalogue);
-}
-
-static int sounds_like_unmute(const char *text) {
-  static const char *const openers[] = {"a", "an", "ah"};
-  const char *rest = after_any(text, openers, sizeof openers / sizeof *openers);
-  return rest && !strncmp(rest, "mute", 4) && match_volume_words(rest) == VOICE_INTENT_MUTE;
-}
-
-static int is_long_mute(const char *text) {
-  return !strncmp(text, "mute", 4) && strspn(text + 4, "e") == strlen(text + 4);
-}
-
-static int word_in_names(const char *word, const struct voice_catalogue *catalogue) {
-  char name[VOICE_INTENT_TEXT];
-  for (int i = 0; i < catalogue->programme_count; i++) {
-    voice_intent_normalise(catalogue->programmes[i].title, name, sizeof name);
-    if (word_in(name, word)) return 1;
-  }
-  for (int i = 0; i < catalogue->recording_count; i++) {
-    voice_intent_normalise(catalogue->recordings[i], name, sizeof name);
-    if (word_in(name, word)) return 1;
-  }
-  for (int i = 0; i < catalogue->other_title_count; i++) {
-    voice_intent_normalise(catalogue->other_titles[i], name, sizeof name);
-    if (word_in(name, word)) return 1;
-  }
-  for (int i = 0; i < catalogue->channel_count; i++) {
-    voice_intent_normalise(catalogue->channels[i].name, name, sizeof name);
-    if (word_in(name, word)) return 1;
-  }
-  return 0;
 }
 
 static int in_list(const char *text, const char *const *list, size_t count) {
@@ -1090,13 +1162,8 @@ static int match_channel_filter(const char *text) {
   return 0;
 }
 
-static int place_yields_to_titles(enum ui_place place, const char *text) {
-  if (game_place(place)) return VOICE_SCORE_SEARCH;
-  char words[VOICE_INTENT_TEXT];
-  char once[VOICE_INTENT_TEXT];
-  place_words(text, words, sizeof words);
-  collapse_double(words, once, sizeof once);
-  return misheard_alone_phrase(once) ? VOICE_SCORE_CONFIRM : SCORE_COMPACT;
+static int place_yields_to_titles(enum ui_place place) {
+  return game_place(place) ? VOICE_SCORE_SEARCH : SCORE_COMPACT;
 }
 
 static int game_place(enum ui_place place) {
@@ -1132,7 +1199,6 @@ static enum ui_place suggest_place(const char *text, int *score) {
   enum ui_place best = UI_PLACE_NONE;
   int runner_up = 0;
   for (size_t i = 0; i < sizeof place_phrases / sizeof *place_phrases; i++) {
-    if (misheard_alone_phrase(place_phrases[i].phrase)) continue;
     const int scored = suggest_score(once, place_phrases[i].phrase);
     if (!scored) continue;
     if (place_phrases[i].place == best) {
@@ -1149,13 +1215,6 @@ static enum ui_place suggest_place(const char *text, int *score) {
   }
   if (*score < SUGGEST_LEAST || *score - runner_up < SUGGEST_LEAD) return UI_PLACE_NONE;
   return best;
-}
-
-static int misheard_alone_phrase(const char *phrase) {
-  for (size_t i = 0; i < sizeof misheard_alone / sizeof *misheard_alone; i++) {
-    if (!strcmp(phrase, misheard_alone[i])) return 1;
-  }
-  return 0;
 }
 
 static int suggest_score(const char *query, const char *phrase) {
@@ -1666,4 +1725,63 @@ static int word_in(const char *text, const char *word) {
   snprintf(spaced, sizeof spaced, " %s ", text);
   snprintf(needle, sizeof needle, " %s ", word);
   return strstr(spaced, needle) != NULL;
+}
+
+static void say_number(int value, char *out, size_t size) {
+  out[0] = 0;
+  if (value < 0 || value > LONGEST_SAID_NUMBER) return;
+  const int rest = value % HUNDRED;
+  const int small = rest <= 20 || rest % 10 == 0;
+  const char *hundreds = value >= HUNDRED ? number_name(value / HUNDRED) : "";
+  const char *first = value >= HUNDRED && !rest ? "" : number_name(small ? rest : rest - rest % 10);
+  const char *last = small ? "" : number_name(rest % 10);
+  snprintf(out, size, "%s%s%s%s%s", hundreds, value >= HUNDRED ? " hundred" : "",
+    value >= HUNDRED && rest ? " and " : "", first, small ? "" : " ");
+  const size_t used = strlen(out);
+  snprintf(out + used, size - used, "%s", last);
+}
+
+static const char *number_name(int value) {
+  for (size_t i = 0; i < sizeof number_words / sizeof *number_words; i++) {
+    if (number_words[i].value == value) return number_words[i].word;
+  }
+  return "";
+}
+
+static int within_typos(const char *a, int rows, const char *b, int columns, int most) {
+  if (rows - columns > most || columns - rows > most) return 0;
+  int before[VOICE_INTENT_TEXT + 1];
+  int above[VOICE_INTENT_TEXT + 1];
+  int row[VOICE_INTENT_TEXT + 1];
+  const int far = most + 1;
+  for (int j = 0; j <= columns; j++) {
+    before[j] = far;
+    above[j] = j <= most ? j : far;
+  }
+  int lowest_above = 0;
+  for (int i = 1; i <= rows; i++) {
+    const int from = i > TYPO_BAND ? i - TYPO_BAND : 1;
+    const int to = i + TYPO_BAND < columns ? i + TYPO_BAND : columns;
+    for (int j = 1; j <= columns; j++) row[j] = far;
+    row[0] = smallest(i, far, far);
+    int lowest = row[0];
+    for (int j = from; j <= to; j++) {
+      const int changed = above[j - 1] + (a[i - 1] != b[j - 1]);
+      int best = smallest(changed, above[j] + 1, row[j - 1] + 1);
+      const int swapped = i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1];
+      if (swapped) best = smallest(best, before[j - 2] + 1, far);
+      row[j] = smallest(best, far, far);
+      lowest = smallest(lowest, row[j], far);
+    }
+    if (lowest > most && lowest_above > most) return 0;
+    lowest_above = lowest;
+    memcpy(before, above, (size_t)(columns + 1) * sizeof *before);
+    memcpy(above, row, (size_t)(columns + 1) * sizeof *above);
+  }
+  return above[columns] <= most;
+}
+
+static int smallest(int a, int b, int c) {
+  const int least = a < b ? a : b;
+  return least < c ? least : c;
 }

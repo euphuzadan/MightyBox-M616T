@@ -143,7 +143,7 @@ enum level {
   LEVEL_GAME_PAD_FORGET, LEVEL_REMOTE_BUTTONS, LEVEL_BUTTON_PLACE, LEVEL_BUTTON_CHANNEL,
   LEVEL_PIN_WHEN, LEVEL_PIN_HOURS, LEVEL_UNLOCK_DURATION, LEVEL_RESTART_GROUP,
   LEVEL_RADIO_GROUP, LEVEL_PICTURE, LEVEL_SOUND, LEVEL_DISK_SPACE, LEVEL_KEEP_DELETED,
-  LEVEL_FOUR_THREE, LEVEL_PICTURE_RATE, LEVEL_PIP_FOCUS_BORDER, LEVEL_RESET, LEVEL_BUTTON_REMOVE,
+  LEVEL_FOUR_THREE, LEVEL_PICTURE_RATE, LEVEL_RESET, LEVEL_BUTTON_REMOVE,
   LEVEL_KIDS_MENU, LEVEL_KIDS_SHOW, LEVEL_KIDS_CHANNELS, LEVEL_KIDS_RECORDINGS, LEVEL_KIDS_GAMES,
   LEVEL_KIDS_LIMIT, LEVEL_KIDS_LOCK, LEVEL_KIDS_BUTTONS, LEVEL_KIDS_BEDTIME,
   LEVEL_KIDS_INTRO,
@@ -380,11 +380,6 @@ static const char *const games_titles[2] = {
   "Show games in the menu", "Don't show games in the menu",
 };
 static const char *const menu_sounds_titles[2] = {"Play menu sounds", "Don't play menu sounds"};
-static const char *const pip_focus_border_titles[2] = {
-  "Show picture in picture focus border", "Don't show picture in picture focus border",
-};
-static const char pip_focus_border_note[] = "The teal border shows which picture has the sound. "
-  "When this is off, only the sound icon shows it.";
 static const char *const network_symbol_titles[2] = {
   "Always show network symbol", "Show it only when the connection changes",
 };
@@ -470,8 +465,8 @@ static const struct {
   {"PlayStation 5", "Hold Create and PS until the lights flash"},
   {"Xbox", "Hold the pair button on top until the Xbox button flashes fast"},
 };
-static const char pad_steps_note[] = "Other game pads: follow the pairing steps in the manual. "
-  "Only the 8BitDo Micro is tested.";
+static const char pad_steps_note[] = "Other game pads: follow the manual. "
+  "Only the 8BitDo Micro is tested. Pair one game pad at a time.";
 static const char *const restart_titles[2] = {"Cancel", "Restart"};
 
 struct restart_block {
@@ -512,7 +507,6 @@ static lv_obj_t *sharing_rows[2];
 static lv_obj_t *games_rows[2];
 static lv_obj_t *menu_sounds_rows[2];
 static lv_obj_t *network_symbol_rows[2];
-static lv_obj_t *pip_focus_border_rows[2];
 static lv_obj_t *play_next_rows[2];
 static lv_obj_t *radio_move_rows[UI_RADIO_MOVE_COUNT];
 static lv_obj_t *radio_dim_rows[UI_RADIO_DIM_COUNT];
@@ -621,11 +615,14 @@ static lv_obj_t *guide_schedule_text;
 static lv_obj_t *guide_spinner;
 static struct ui_bluetooth bluetooth;
 static struct ui_game_pad game_pad;
-static int pad_slot;
+
 static char game_pad_choice[UI_TEXT];
+static char game_pad_paired_address[UI_ADDRESS_TEXT];
+static struct ui_saved_game_pad pad_to_forget;
 static lv_obj_t *game_pad_intro;
 static lv_obj_t *game_pad_start_button;
-static lv_obj_t *game_pad_row;
+static lv_obj_t *game_pad_list;
+static lv_obj_t *game_pad_rows[UI_GAME_PADS];
 static lv_obj_t *game_pad_note;
 static lv_obj_t *pad_steps_block;
 static lv_obj_t *pad_progress;
@@ -675,7 +672,6 @@ static int games_menu;
 static int games_free_play = 1;
 static int menu_sounds;
 static int network_symbol_always = 1;
-static int pip_focus_border = 1;
 static int play_next_episode = 1;
 static struct ui_radio_timing radio_timing = {
   UI_RADIO_MOVE_EVERY_MINUTE, UI_RADIO_DIM_2_MINUTES, UI_RADIO_BLACK_15_MINUTES,
@@ -687,7 +683,8 @@ static int game_fill;
 static int game_backdrop;
 static int game_tips_seen;
 static struct ui_game_choices game_choices[UI_BUILT_IN_GAMES] = {
-  [0 ... UI_BUILT_IN_GAMES - 1] = {GAME_DIFFICULTY_NORMAL, 0, UI_GAME_VOICE_AUSTRALIAN, 1},
+  [0 ... UI_BUILT_IN_GAMES - 1] = {GAME_DIFFICULTY_NORMAL, 0, UI_GAME_VOICE_AUSTRALIAN, 1,
+    GAME_FOR_ONE},
 };
 static char fill_note_text[UI_TEXT];
 static char backdrop_note_text[UI_TEXT];
@@ -730,9 +727,15 @@ static const char *standby_after_summary(void);
 static const char *sharing_summary(void);
 static const char *games_summary(void);
 static const char *game_pad_summary(void);
+static int connected_game_pads(void);
+static const char *game_pad_name(const struct ui_saved_game_pad *pad);
+static const char *game_pad_status(int row);
+static const char *game_pad_note_text(void);
+static const struct ui_saved_game_pad *saved_game_pad(const struct ui_game_pad *pads,
+  const char *address);
+static void open_game_pad_forget(void);
 static const char *menu_sounds_summary(void);
 static const char *network_symbol_summary(void);
-static const char *pip_focus_border_summary(void);
 static const char *play_next_summary(void);
 static const char *scroll_bars_summary(void);
 static const char *radio_move_summary(void);
@@ -918,7 +921,6 @@ static const struct setting_group groups[GROUP_COUNT] = {
     {"4:3 programmes", LEVEL_FOUR_THREE, ui_four_three_summary},
     {"Picture rate", LEVEL_PICTURE_RATE, ui_picture_rate_summary},
     {"Picture adjustments", LEVEL_ADJUST, NULL},
-    {"Show picture in picture focus border", LEVEL_PIP_FOCUS_BORDER, pip_focus_border_summary},
   }},
   {"Add channels", LEVEL_ADD_CHANNELS, NULL, NULL, {
     {"Scan for channels", LEVEL_CHANNEL_SCAN, channel_scan_summary},
@@ -1037,7 +1039,6 @@ static void build_sharing_page(lv_obj_t *panel);
 static void build_games_page(lv_obj_t *panel);
 static void build_menu_sounds_page(lv_obj_t *panel);
 static void build_network_symbol_page(lv_obj_t *panel);
-static void build_pip_focus_border_page(lv_obj_t *panel);
 static void build_play_next_page(lv_obj_t *panel);
 static void build_radio_pages(lv_obj_t *panel);
 static void build_choice_page(lv_obj_t *panel, enum level shown, const char *heading,
@@ -1238,6 +1239,7 @@ static void enter(enum level next);
 static void open_level(enum level next);
 static enum level parent_of(enum level shown);
 static int group_of_level(enum level shown);
+static void write_group_path(enum level shown, char *out, size_t size);
 static int group_row_count(int group);
 static int row_hidden(enum level opens);
 static lv_obj_t *group_row_object(int group, int row);
@@ -1259,6 +1261,7 @@ static int root_rows(void);
 static int group_row_opening(int group, enum level opens);
 static enum level level_of_place(enum ui_place place);
 static enum ui_place place_of_level(enum level shown);
+static int opens_no_page(enum level target);
 static void open_group(int row);
 static void open_group_row(enum level child);
 static int level_needs_pin(enum level shown);
@@ -1400,7 +1403,6 @@ lv_obj_t *ui_settings_create(lv_obj_t *screen) {
   build_games_page(panel);
   build_menu_sounds_page(panel);
   build_network_symbol_page(panel);
-  build_pip_focus_border_page(panel);
   build_play_next_page(panel);
   build_radio_pages(panel);
   build_scroll_bars_page(panel);
@@ -1498,7 +1500,6 @@ int ui_settings_handle_key(enum ui_key key) {
   else if (level == LEVEL_GAMES) handled = handle_list_key(key, 2);
   else if (level == LEVEL_MENU_SOUNDS) handled = handle_list_key(key, 2);
   else if (level == LEVEL_NETWORK_SYMBOL) handled = handle_list_key(key, 2);
-  else if (level == LEVEL_PIP_FOCUS_BORDER) handled = handle_list_key(key, 2);
   else if (level == LEVEL_PLAY_NEXT) handled = handle_list_key(key, 2);
   else if (level == LEVEL_RADIO_MOVE) handled = handle_list_key(key, UI_RADIO_MOVE_COUNT);
   else if (level == LEVEL_RADIO_DIM) handled = handle_list_key(key, UI_RADIO_DIM_COUNT);
@@ -1589,10 +1590,28 @@ void ui_settings_open_place(enum ui_place place) {
     child = parent;
   }
   if (target == LEVEL_TOP) open_level(LEVEL_TOP);
-  else enter(target);
+  else enter(opens_no_page(target) ? parent_of(target) : target);
   if (place == UI_PLACE_SCREENSAVER_PREVIEW) rows[LEVEL_SCREENSAVER] = SCREENSAVER_ROW_PREVIEW;
   if (target == LEVEL_STATUS) ui_status_open_place(place);
   refresh();
+}
+
+static int opens_no_page(enum level target) {
+  return target == LEVEL_KEEP_DELETED || (target == LEVEL_KIDS_BUTTONS && row_unready(target));
+}
+
+const char *ui_settings_place_value(enum ui_place place) {
+  const char *title;
+  const char *path;
+  ui_place_name(place, &title, &path);
+  const enum level opens = level_of_place(place);
+  for (int group = 0; group < GROUP_COUNT; group++) {
+    for (const struct setting_row *row = groups[group].rows; row->title; row++) {
+      const int same = row->opens == opens && !strcmp(row->title, title);
+      if (same) return row->summary ? row->summary() : "";
+    }
+  }
+  return "";
 }
 
 int ui_settings_page_needs_pin(void) {
@@ -1695,7 +1714,9 @@ void ui_set_game_pad(const struct ui_game_pad *state) {
   game_pad = *state;
   const int count = game_pad.found_count;
   if (rows[LEVEL_GAME_PAD_PAIR] >= count) rows[LEVEL_GAME_PAD_PAIR] = count > 0 ? count - 1 : 0;
-  if (level == LEVEL_GAME_PAD_FORGET && !game_pad.saved) open_level(LEVEL_GAME_PAD);
+  if (rows[LEVEL_GAME_PAD] >= game_pad.saved) rows[LEVEL_GAME_PAD] = game_pad.saved > 1;
+  const int forgotten = !saved_game_pad(&game_pad, pad_to_forget.address);
+  if (level == LEVEL_GAME_PAD_FORGET && forgotten) open_level(LEVEL_GAME_PAD);
   refresh();
 }
 
@@ -1809,11 +1830,6 @@ void ui_settings_set_network_symbol_always(int always) {
   refresh();
 }
 
-void ui_settings_set_pip_focus_border(int shown) {
-  pip_focus_border = shown != 0;
-  refresh();
-}
-
 void ui_settings_set_play_next_episode(int enabled) {
   play_next_episode = enabled != 0;
   refresh();
@@ -1838,8 +1854,9 @@ int ui_settings_free_play_allowed(void) {
 
 static void drop_free_play_choices(void) {
   for (int game = 0; game < UI_BUILT_IN_GAMES; game++) {
-    if (game_choices[game].difficulty != GAME_DIFFICULTY_FREE_PLAY) continue;
-    if (games_free_play && game != UI_GOLF_GAME) continue;
+    const int offered = games_free_play && game != UI_GOLF_GAME;
+    game_choices[game].players = game_players_offered(game_choices[game].players, offered);
+    if (offered || game_choices[game].difficulty != GAME_DIFFICULTY_FREE_PLAY) continue;
     game_choices[game].difficulty = GAME_DIFFICULTY_EASY;
   }
 }
@@ -1851,7 +1868,8 @@ void ui_set_game_choices(int game, const struct ui_game_choices *choices) {
   const int known_voice = choices->voice >= 0 && choices->voice < UI_GAME_VOICE_COUNT;
   game_choices[game] = (struct ui_game_choices){
     known_difficulty ? choices->difficulty : GAME_DIFFICULTY_NORMAL, choices->simple != 0,
-    known_voice ? choices->voice : UI_GAME_VOICE_AUSTRALIAN, choices->music != 0};
+    known_voice ? choices->voice : UI_GAME_VOICE_AUSTRALIAN, choices->music != 0,
+    choices->players};
   drop_free_play_choices();
 }
 
@@ -2093,10 +2111,6 @@ static const char *menu_sounds_summary(void) {
 
 static const char *network_symbol_summary(void) {
   return on_off[network_symbol_always];
-}
-
-static const char *pip_focus_border_summary(void) {
-  return on_off[pip_focus_border];
 }
 
 static const char *play_next_summary(void) {
@@ -2876,14 +2890,6 @@ static void build_network_symbol_page(lv_obj_t *panel) {
   lv_obj_t *note = build_message(pages[LEVEL_NETWORK_SYMBOL], ui_fonts.body, COLOUR_TEXT_2,
     TV_NOTE_Y);
   ui_set_wrapped_text(note, network_symbol_note);
-}
-
-static void build_pip_focus_border_page(lv_obj_t *panel) {
-  build_choice_page(panel, LEVEL_PIP_FOCUS_BORDER, pip_focus_border_titles[0],
-    pip_focus_border_titles, 2, pip_focus_border_rows);
-  lv_obj_t *note = build_message(pages[LEVEL_PIP_FOCUS_BORDER], ui_fonts.body, COLOUR_TEXT_2,
-    TV_NOTE_Y);
-  ui_set_wrapped_text(note, pip_focus_border_note);
 }
 
 static void build_play_next_page(lv_obj_t *panel) {
@@ -4120,7 +4126,8 @@ static void build_game_pad_page(lv_obj_t *panel) {
   lv_obj_t *page = build_page(panel, LEVEL_GAME_PAD, "Game pad");
   game_pad_intro = ui_settings_question_create(page);
   game_pad_start_button = build_button(page, QUESTION_ROWS_Y, "Pair a game pad");
-  game_pad_row = build_row(build_rows(page, HEADED_ROWS_Y), "");
+  game_pad_list = build_rows(page, HEADED_ROWS_Y);
+  for (int i = 0; i < UI_GAME_PADS; i++) game_pad_rows[i] = build_row(game_pad_list, "");
   game_pad_note = build_message(page, ui_fonts.body, COLOUR_TEXT_2,
     HEADED_ROWS_Y + ROW_HEIGHT + GROUP_NOTE_GAP);
 }
@@ -4181,26 +4188,81 @@ static void build_game_pad_forget_page(lv_obj_t *panel) {
 static const char *game_pad_summary(void) {
   if (!bluetooth_usable()) return "Not available";
   if (!game_pad.saved) return "Not paired";
-  return game_pad.connected ? "Connected" : "Not connected";
+  const int connected = connected_game_pads();
+  return connected > 1 ? "2 connected" : connected ? "Connected" : "Not connected";
+}
+
+static int connected_game_pads(void) {
+  int connected = 0;
+  for (int i = 0; i < game_pad.saved; i++) connected += game_pad.pads[i].connected != 0;
+  return connected;
+}
+
+static const char *game_pad_name(const struct ui_saved_game_pad *pad) {
+  return pad && pad->name[0] ? pad->name : "Game pad";
+}
+
+static const char *game_pad_status(int row) {
+  static char text[UI_TEXT];
+  const struct ui_saved_game_pad *pad = &game_pad.pads[row];
+  const char *status = !pad->connected ? "Not connected" : pad->pressed ? "Button pressed"
+    : "Connected";
+  if (game_pad.saved < UI_GAME_PADS) return status;
+  snprintf(text, sizeof text, "Player %d · %s", row + 1, status);
+  return text;
+}
+
+static const char *game_pad_note_text(void) {
+  const int both = game_pad.saved == UI_GAME_PADS;
+  if (connected_game_pads() < game_pad.saved) {
+    return both ? "Press Home on the game pad to connect it. If that doesn't connect it, forget it "
+      "and pair it again. A game pad on its own is Player 1."
+      : "Press Home on the game pad to connect it. If that doesn't connect it, forget it and pair "
+        "it again.";
+  }
+  return both ? "Press L or R on a game pad to see its row change. A game pad on its own is "
+    "Player 1. The remote keeps working too."
+    : "The remote keeps working too. For games with two players, pair a second game pad.";
+}
+
+static const struct ui_saved_game_pad *saved_game_pad(const struct ui_game_pad *pads,
+  const char *address) {
+  for (int i = 0; i < pads->saved; i++) {
+    if (!strcmp(pads->pads[i].address, address)) return &pads->pads[i];
+  }
+  return NULL;
 }
 
 static int handle_game_pad_key(enum ui_key key) {
-  if (key == UI_KEY_GREEN && handlers.select_game_pad && !game_pad.pairing && !game_pad.searching) {
-    pad_slot ^= 1;
-    handlers.select_game_pad(pad_slot, &game_pad);
-    refresh_game_pad();
-    return 1;
-  }
+  const int usable = bluetooth_usable();
   if (key == UI_KEY_RED && game_pad.saved) {
-    open_level(LEVEL_GAME_PAD_FORGET);
+    open_game_pad_forget();
     return 1;
   }
-  if (key == UI_KEY_OK && bluetooth_usable() && !game_pad.saved) {
+  const int pairs_first = key == UI_KEY_OK && !game_pad.saved;
+  const int pairs_second = key == UI_KEY_GREEN && game_pad.saved == 1;
+  if (usable && (pairs_first || pairs_second)) {
     start_game_pad_search();
     return 1;
   }
-  if (key == UI_KEY_BACK || key == UI_KEY_LEFT) return go_back();
-  return 1;
+  if (usable && key == UI_KEY_YELLOW && game_pad.saved == UI_GAME_PADS) {
+    if (handlers.swap_game_pads) handlers.swap_game_pads();
+    return 1;
+  }
+  if (key == UI_KEY_OK) return 1;
+  return handle_list_key(key, game_pad.saved);
+}
+
+static void open_game_pad_forget(void) {
+  pad_to_forget = game_pad.pads[rows[LEVEL_GAME_PAD]];
+  const char *name = game_pad_name(&pad_to_forget);
+  if (game_pad.saved == UI_GAME_PADS) {
+    lv_label_set_text_fmt(pad_forget_question, "Forget Player %d game pad?",
+      rows[LEVEL_GAME_PAD] + 1);
+  } else {
+    lv_label_set_text_fmt(pad_forget_question, "Forget %s?", name);
+  }
+  open_level(LEVEL_GAME_PAD_FORGET);
 }
 
 static int handle_game_pad_pair_key(enum ui_key key) {
@@ -4239,6 +4301,7 @@ static void pair_focused_game_pad(void) {
   const struct ui_game_pad_found *chosen = &game_pad.found[row];
   snprintf(game_pad_choice, sizeof game_pad_choice, "%s", chosen->name[0] ? chosen->name
     : "the game pad");
+  snprintf(game_pad_paired_address, sizeof game_pad_paired_address, "%s", chosen->address);
   game_pad.searching = 0;
   game_pad.pairing = 1;
   game_pad.result = UI_GAME_PAD_RESULT_NONE;
@@ -4252,20 +4315,32 @@ static void cancel_game_pad_pairing(void) {
 }
 
 static void show_game_pad_link_change(const struct ui_game_pad *next) {
-  const int same_pad = game_pad.saved && next->saved && !strcmp(game_pad.name, next->name);
-  if (!same_pad || game_pad.connected == next->connected) return;
   if (level == LEVEL_GAME_PAD_PAIR && focused) return;
-  ui_show_message_for(next->connected ? "Game pad connected" : "Game pad disconnected",
-    GAME_PAD_NOTICE_MS);
+  for (int i = 0; i < next->saved; i++) {
+    const struct ui_saved_game_pad *pad = &next->pads[i];
+    const struct ui_saved_game_pad *before = saved_game_pad(&game_pad, pad->address);
+    if (!before || before->connected == pad->connected) continue;
+    const char *change = pad->connected ? "connected" : "disconnected";
+    char text[UI_TEXT];
+    if (next->saved == UI_GAME_PADS) {
+      snprintf(text, sizeof text, "Player %d game pad %s", i + 1, change);
+    } else {
+      snprintf(text, sizeof text, "Game pad %s", change);
+    }
+    ui_show_message_for(text, GAME_PAD_NOTICE_MS);
+  }
 }
 
 static void forget_game_pad(int row) {
   open_level(LEVEL_GAME_PAD);
   if (row != 1) return;
-  game_pad.saved = 0;
-  game_pad.connected = 0;
+  const struct ui_saved_game_pad *gone = saved_game_pad(&game_pad, pad_to_forget.address);
+  if (!gone) return;
+  if (gone == &game_pad.pads[0]) game_pad.pads[0] = game_pad.pads[1];
+  game_pad.saved--;
+  rows[LEVEL_GAME_PAD] = 0;
   game_pad.result = UI_GAME_PAD_RESULT_NONE;
-  if (handlers.forget_game_pad) handlers.forget_game_pad();
+  if (handlers.forget_game_pad) handlers.forget_game_pad(pad_to_forget.address);
 }
 
 static void stop_game_pad_search_on_leave(enum level next) {
@@ -4295,23 +4370,23 @@ static void refresh_game_pad(void) {
   const int saved = usable && game_pad.saved;
   set_shown(game_pad_intro, !saved);
   set_shown(game_pad_start_button, usable && !saved);
-  set_shown(game_pad_row, saved);
+  set_shown(game_pad_list, saved);
   set_shown(game_pad_note, saved);
   ui_set_wrapped_text(game_pad_intro, usable
-    ? (pad_slot ? "Player 2. Pair a game pad for multiplayer games. Green switches to Player 1."
-      : "Player 1. Pair a game pad for games and menus. Green switches to Player 2.")
+    ? "Pair one or two Bluetooth game pads to play games and move around the menus. "
+      "The remote keeps working too."
     : "Bluetooth isn't available on this box.");
   lv_obj_set_y(game_pad_start_button, row_y_below(game_pad_intro));
   style_row(game_pad_start_button, focused && level == LEVEL_GAME_PAD);
-  lv_label_set_text(lv_obj_get_child(game_pad_row, 0), game_pad.name[0] ? game_pad.name
-    : "Game pad");
-  lv_label_set_text(lv_obj_get_child(game_pad_row, 1), game_pad_summary());
-  style_row(game_pad_row, focused && level == LEVEL_GAME_PAD);
-  ui_set_wrapped_text(game_pad_note, pad_slot
-    ? "Player 2 (games only). Green switches to Player 1. Red forgets Player 2."
-    : "Player 1 (games and menus). Green switches to Player 2. Red forgets Player 1.");
-  lv_label_set_text_fmt(pad_forget_question, "Forget %s?", game_pad.name[0] ? game_pad.name
-    : "the game pad");
+  for (int i = 0; i < UI_GAME_PADS; i++) {
+    set_shown(game_pad_rows[i], i < game_pad.saved);
+    lv_label_set_text(lv_obj_get_child(game_pad_rows[i], 0), game_pad_name(&game_pad.pads[i]));
+    lv_label_set_text(lv_obj_get_child(game_pad_rows[i], 1), game_pad_status(i));
+  }
+  style_rows(game_pad_rows, UI_GAME_PADS, level == LEVEL_GAME_PAD ? rows[LEVEL_GAME_PAD] : -1);
+  lv_obj_set_y(game_pad_note, HEADED_ROWS_Y + game_pad.saved * (ROW_HEIGHT + ROW_GAP) - ROW_GAP +
+    GROUP_NOTE_GAP);
+  ui_set_wrapped_text(game_pad_note, game_pad_note_text());
   style_rows(pad_forget_rows, 2,
     level == LEVEL_GAME_PAD_FORGET ? rows[LEVEL_GAME_PAD_FORGET] : -1);
   mark_destructive(pad_forget_rows, LEVEL_GAME_PAD_FORGET);
@@ -4367,8 +4442,15 @@ static void refresh_game_pad_pair(void) {
     lv_obj_set_y(pad_button, PAD_LEAD_Y + ui_px(64));
   }
   if (!paired) return;
-  show_pad_message(game_pad.name[0] ? game_pad.name : "Game pad",
-    "Paired. Press a button on the game pad to try it.", "Done");
+  const struct ui_saved_game_pad *fresh = saved_game_pad(&game_pad, game_pad_paired_address);
+  const int player = fresh ? (int)(fresh - game_pad.pads) + 1 : 1;
+  if (game_pad.saved == UI_GAME_PADS) {
+    snprintf(text, sizeof text, "Paired as Player %d. Press a button on the game pad to try it.",
+      player);
+  } else {
+    snprintf(text, sizeof text, "Paired. Press a button on the game pad to try it.");
+  }
+  show_pad_message(game_pad_name(fresh ? fresh : &game_pad.pads[0]), text, "Done");
   lv_obj_set_pos(pad_message, PAIRED_TEXT_X, HEADING_HEIGHT + ui_px(4));
   lv_obj_set_pos(pad_message_note, PAIRED_TEXT_X, HEADING_HEIGHT + ui_px(40));
   lv_obj_set_y(pad_button, QUESTION_ROWS_Y);
@@ -4405,8 +4487,12 @@ static void show_pad_rows(void) {
 }
 
 static void add_game_pad_hints(void) {
-  if (level == LEVEL_GAME_PAD && game_pad.saved && bluetooth_usable()) {
-    ui_colour_hint(wayfinding_bar, COLOUR_RECORD, "Forget");
+  if (level != LEVEL_GAME_PAD || !game_pad.saved || !bluetooth_usable()) return;
+  ui_colour_hint(wayfinding_bar, COLOUR_RECORD, "Forget");
+  if (game_pad.saved == UI_GAME_PADS) {
+    ui_colour_hint(wayfinding_bar, COLOUR_KEY_YELLOW, "Swap players");
+  } else {
+    ui_colour_hint(wayfinding_bar, COLOUR_KEY_GREEN, "Pair a second game pad");
   }
 }
 
@@ -5441,7 +5527,6 @@ static void open_level(enum level next) {
   if (level == LEVEL_GAMES) rows[LEVEL_GAMES] = tv_row(games_menu);
   if (level == LEVEL_MENU_SOUNDS) rows[LEVEL_MENU_SOUNDS] = tv_row(menu_sounds);
   if (level == LEVEL_NETWORK_SYMBOL) rows[LEVEL_NETWORK_SYMBOL] = tv_row(network_symbol_always);
-  if (level == LEVEL_PIP_FOCUS_BORDER) rows[LEVEL_PIP_FOCUS_BORDER] = tv_row(pip_focus_border);
   if (level == LEVEL_PLAY_NEXT) rows[LEVEL_PLAY_NEXT] = tv_row(play_next_episode);
   if (level == LEVEL_RADIO_MOVE) rows[LEVEL_RADIO_MOVE] = radio_timing.move;
   if (level == LEVEL_RADIO_DIM) rows[LEVEL_RADIO_DIM] = radio_timing.dim;
@@ -5504,6 +5589,32 @@ static enum level parent_of(enum level shown) {
     }
   }
   return LEVEL_TOP;
+}
+
+int ui_settings_row_name(int index, struct ui_settings_row_name *out) {
+  for (int group = 0; index >= 0 && group < GROUP_COUNT; group++) {
+    for (const struct setting_row *row = groups[group].rows; row->title; row++) {
+      if (index--) continue;
+      out->title = row->title;
+      write_group_path(groups[group].level, out->path, sizeof out->path);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void write_group_path(enum level shown, char *out, size_t size) {
+  snprintf(out, size, "Settings");
+  for (int group = 0; group < GROUP_COUNT; group++) {
+    if (groups[group].level != shown) continue;
+    for (int above = 0; above < GROUP_COUNT; above++) {
+      for (const struct setting_row *row = groups[above].rows; row->title; row++) {
+        if (row->opens == shown) write_group_path(groups[above].level, out, size);
+      }
+    }
+    const size_t used = strlen(out);
+    snprintf(out + used, size - used, " \xe2\x80\xba %s", groups[group].title);
+  }
 }
 
 static int group_of_level(enum level shown) {
@@ -5595,7 +5706,44 @@ static enum level level_of_place(enum ui_place place) {
     [UI_PLACE_KIDS_SETTINGS] = LEVEL_KIDS_MENU,
     [UI_PLACE_NETWORK_SYMBOL] = LEVEL_NETWORK_SYMBOL,
     [UI_PLACE_IP_ADDRESS] = LEVEL_IP_ADDRESS,
-    [UI_PLACE_PIP_FOCUS_BORDER] = LEVEL_PIP_FOCUS_BORDER,
+    [UI_PLACE_PARENTAL_CONTROLS] = LEVEL_PARENTAL,
+    [UI_PLACE_HIDE_CHANNELS] = LEVEL_HIDDEN_CHANNELS,
+    [UI_PLACE_ADD_CHANNELS] = LEVEL_ADD_CHANNELS,
+    [UI_PLACE_SHARE_RECORDINGS] = LEVEL_SHARE_RECORDINGS,
+    [UI_PLACE_SCROLL_BARS] = LEVEL_SCROLL_BARS,
+    [UI_PLACE_AWAY_FROM_HOME] = LEVEL_AWAY,
+    [UI_PLACE_PAIRED_COMPUTERS] = LEVEL_COMPUTERS,
+    [UI_PLACE_KIDS_SHOW] = LEVEL_KIDS_SHOW,
+    [UI_PLACE_KIDS_CHANNELS] = LEVEL_KIDS_CHANNELS,
+    [UI_PLACE_KIDS_RECORDINGS] = LEVEL_KIDS_RECORDINGS,
+    [UI_PLACE_KIDS_GAMES] = LEVEL_KIDS_GAMES,
+    [UI_PLACE_KIDS_LIMIT] = LEVEL_KIDS_LIMIT,
+    [UI_PLACE_KIDS_LOCK] = LEVEL_KIDS_LOCK,
+    [UI_PLACE_KIDS_BUTTONS] = LEVEL_KIDS_BUTTONS,
+    [UI_PLACE_KIDS_BEDTIME] = LEVEL_KIDS_BEDTIME,
+    [UI_PLACE_KIDS_INTRO] = LEVEL_KIDS_INTRO,
+    [UI_PLACE_APP_LOGIN] = LEVEL_APP_LOGIN,
+    [UI_PLACE_TUNER_SHARING] = LEVEL_TUNER_SHARING,
+    [UI_PLACE_RADIO_MOVE] = LEVEL_RADIO_MOVE,
+    [UI_PLACE_RADIO_DIM] = LEVEL_RADIO_DIM,
+    [UI_PLACE_RADIO_BLACK] = LEVEL_RADIO_BLACK,
+    [UI_PLACE_RATING_LIMIT] = LEVEL_RATING_LIMIT,
+    [UI_PLACE_BLOCKED_CHANNELS] = LEVEL_BLOCKED_CHANNELS,
+    [UI_PLACE_UNRATED] = LEVEL_UNRATED,
+    [UI_PLACE_PIN_WHEN] = LEVEL_PIN_WHEN,
+    [UI_PLACE_UNLOCK_DURATION] = LEVEL_UNLOCK_DURATION,
+    [UI_PLACE_SETTINGS_LOCK] = LEVEL_SETTINGS_LOCK,
+    [UI_PLACE_RESTART_NOW] = LEVEL_RESTART,
+    [UI_PLACE_RESET_SETTINGS] = LEVEL_RESET,
+    [UI_PLACE_RADIO_MENU] = LEVEL_RADIO_MENU,
+    [UI_PLACE_FOUR_THREE] = LEVEL_FOUR_THREE,
+    [UI_PLACE_PICTURE_RATE] = LEVEL_PICTURE_RATE,
+    [UI_PLACE_CHANNEL_SCAN] = LEVEL_CHANNEL_SCAN,
+    [UI_PLACE_OWN_STREAMS] = LEVEL_OWN_STREAMS,
+    [UI_PLACE_MAKE_ROOM] = LEVEL_MAKE_ROOM,
+    [UI_PLACE_AUTO_DELETE] = LEVEL_AUTO_DELETE,
+    [UI_PLACE_KEEP_DELETED] = LEVEL_KEEP_DELETED,
+    [UI_PLACE_PLAY_NEXT] = LEVEL_PLAY_NEXT,
   };
   return place > UI_PLACE_NONE && place < UI_PLACE_COUNT ? levels[place] : LEVEL_TOP;
 }
@@ -5828,10 +5976,6 @@ static void activate(void) {
     if (handlers.set_network_symbol_always) {
       handlers.set_network_symbol_always(network_symbol_always);
     }
-    close_page();
-  } else if (level == LEVEL_PIP_FOCUS_BORDER) {
-    ui_set_pip_focus_border(tv_row(row));
-    if (handlers.set_pip_focus_border) handlers.set_pip_focus_border(pip_focus_border);
     close_page();
   } else if (level == LEVEL_PLAY_NEXT) {
     play_next_episode = tv_row(row);
@@ -6100,7 +6244,6 @@ static void refresh(void) {
   style_rows(menu_sounds_rows, 2, level == LEVEL_MENU_SOUNDS ? rows[LEVEL_MENU_SOUNDS] : -1);
   refresh_choice_page(network_symbol_rows, 2, tv_row(network_symbol_always),
     LEVEL_NETWORK_SYMBOL);
-  refresh_choice_page(pip_focus_border_rows, 2, tv_row(pip_focus_border), LEVEL_PIP_FOCUS_BORDER);
   refresh_choice_dots(play_next_rows, 2, tv_row(play_next_episode));
   style_rows(play_next_rows, 2, level == LEVEL_PLAY_NEXT ? rows[LEVEL_PLAY_NEXT] : -1);
   refresh_choice_page(radio_move_rows, UI_RADIO_MOVE_COUNT, radio_timing.move, LEVEL_RADIO_MOVE);

@@ -4,7 +4,7 @@ info:
   version: 0.30.1
   summary: MightyBox tuner, remote, screen and developer key controls.
   description: |
-    The MightyBox RC4 source preview retains the `freetvboxd` daemon and the `Freetvbox` TVHeadend network name. The daemon controls the tuners, TV picture and remote. It listens on port `9990` over plain HTTP. Keep it on a trusted network.
+    The MightyBox RC5 source preview retains the `freetvboxd` daemon and the `Freetvbox` TVHeadend network name. The daemon controls the tuners, TV picture and remote. It listens on port `9990` over plain HTTP. Keep it on a trusted network.
 
     Review the API locally in `docs/api/freetvboxd.openapi.yaml`. Some `GET` routes change device state. The preview installer CLI guard leaves these routes active. A rollback request can replace files and reboot the box even though stock software updates are disabled.
 
@@ -86,7 +86,7 @@ paths:
                 $ref: '#/components/schemas/Status'
               example:
                 product: freetvboxd
-                version: 1.0.16-mighty
+                version: 1.0.17-mighty
                 mac: 00:00:00:00:00:00
                 box_name: Family telly
                 tuners:
@@ -405,7 +405,7 @@ paths:
         | Digits 1 to 9 | `0x0231`, `0x0332`, `0x0433`, `0x0534`, `0x0635`, `0x0736`, `0x0837`, `0x0938`, `0x0a39` |
         | Digit 0 | `0x0b30` |
 
-        Volume up, Volume down, and Mute go to the TV by infrared and send no code to the box. The names `volup`, `voldown`, and `mute` send the key to the TV over HDMI-CEC. Add `/answer` to the path (`/key/mute/answer`) to wait until the TV refuses the key, at most about one second after it went out. `/key/answer` presses nothing and returns at once with what is known of the newest volume key: `{"answer": "sent"}`, `waiting`, `refused` or `unavailable`. It is `refused` for two seconds after the TV refused any volume key, also while newer keys wait. `sent` means that the TV did not refuse the key.
+        Volume up, Volume down, and Mute go to the TV by infrared and send no code to the box. The names `volup`, `voldown`, and `mute` send the key to the TV over HDMI-CEC. When the TV refuses the key or does not answer, or when all HDMI control settings are off, the box changes its own sound. Its usual level comes back at each wake and start. A mute of the box ends when a game or the locked kids menu opens. A box that is muted, or away from its usual level, takes a key that brings it back first. When the usual level is below 40, for example after Volume down on a remote that works the box, `volup` raises the box to 40 before the TV gets the key, and the usual level rises with it. While the usual level is still below 40, `voldown` undoes such a raise: the box takes each of these keys before the TV, and the usual level goes down with the box, but not below the level from the remote. A raise that reaches 40 stays, and `voldown` no longer lowers the usual level below it. Add `/answer` to the path (`/key/mute/answer`) to wait until the TV refuses the key, usually at most about one second after it went out. `/key/answer` presses nothing and returns at once with what is known of the newest volume key: `{"answer": "sent"}`, `waiting`, `box`, `refused` or `unavailable`. `sent` means that the TV did not refuse the key, and `box` that the box changed its own sound. `refused` and `unavailable` mean that nothing changed, for example in standby. `/key/answer` is `refused` for two seconds after a key ended as refused, also while newer keys wait.
       parameters:
         - name: key
           in: path
@@ -459,7 +459,7 @@ paths:
             text/plain:
               schema: {type: string, const: "No TV screen on this box\n"}
         '503':
-          description: 'For `volup`, `voldown` and `mute`. `The TV refused the key` (with `/answer` only), or `TV volume unavailable` when HDMI-CEC is off or the TV did not get the key.'
+          description: 'For `volup`, `voldown` and `mute`. `The TV refused the key` (with `/answer` only), or `TV volume unavailable` when the TV did not get the key. Neither comes when the box changed its own sound.'
           content:
             text/plain:
               schema: {type: string}
@@ -1261,6 +1261,8 @@ paths:
       summary: Wake the box
       description: |
         Wakes the box from standby. A box that is already on stays as it is and returns `changed` `false`. Box-only route. The web app relays it at `POST /api/v1/power`.
+
+        When a channel was on the screen at standby, the box plays it again. When a recording was playing, the box opens the Recordings list on it and does not play it.
 
         With `tv=1` (the default), the box turns the TV on and switches it to the box, but only when TV control (Settings, Power and remote) is on. With `tv=0`, the box sends no TV command: the TV stays as it is.
 
@@ -3902,7 +3904,7 @@ components:
         result: {type: string, enum: [none, current, unreachable, rejected, no-key, no-clock, disk, install-failed], description: The result of the last check or install.}
         waiting: {type: string, enum: [none, clock, tvheadend, recording, due, in-use], description: What an install or restore waits for. `recording` while something records.}
         install_requested: {type: boolean}
-        current: {type: string, description: The running version., example: 1.0.16-mighty}
+        current: {type: string, description: The running version., example: 1.0.17-mighty}
         available: {type: string, description: The version that is ready or downloading. Empty when none.}
         failed: {type: string, description: The version that failed its trial. Empty when none.}
         previous: {type: string, description: The version that a restore returns to. Empty when there is none.}
@@ -4156,7 +4158,6 @@ components:
         menu_sounds: {type: boolean}
         network_symbol_always: {type: boolean, description: 'On: the network symbol near the clock on the TV shows all the time. Off: it shows for a moment when the connection changes, and for as long as there is no connection. On at first.'}
         four_three: {type: string, enum: [bars, fill, stretch], description: "How a 4:3 programme fills the screen: black bars at the sides, the top and bottom cut off, or stretched."}
-        pip_focus_border: {type: boolean, description: 'On: a teal border shows which picture has the sound in picture in picture. Off: no teal border shows. The black border of the small picture always shows. On at first.'}
         hide_scroll_bars: {type: boolean}
         radio_move: {type: string, enum: [every_minute, every_5_minutes, every_15_minutes]}
         radio_dim: {type: string, enum: [2_minutes, 5_minutes, 10_minutes, never]}
@@ -4343,7 +4344,7 @@ components:
       required: [product, version, mac, tuners, player, wifi, standby, developer, sensors, settings]
       properties:
         product: {type: string, const: freetvboxd}
-        version: {type: string, examples: [1.0.16-mighty]}
+        version: {type: string, examples: [1.0.17-mighty]}
         mac: {type: string, description: 'Ethernet MAC address, or `unknown`.'}
         box_name: {type: string, description: 'The custom title when Settings › System › Menu title is set to Custom title, otherwise `MightyBox`. The web app uses it as the page title.'}
         tuners:

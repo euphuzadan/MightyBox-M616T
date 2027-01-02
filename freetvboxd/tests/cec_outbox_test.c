@@ -44,8 +44,8 @@ static void test_each_press_has_its_release(void) {
   int alone = 0;
   empty_outbox();
   for (int i = 0; i < MANY_PRESSES; i++) {
-    tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
-    tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
+    tv_cec_change_volume(VOLUME_ORDER_UP);
+    tv_cec_change_volume(VOLUME_ORDER_UP);
     if (!take_frame(&frame)) continue;
     const int pressed = frame.opcode == CEC_USER_CONTROL_PRESSED;
     alone += pressed == held;
@@ -66,7 +66,7 @@ static void test_no_press_alone_in_the_last_slot(void) {
   const char *test = "no press alone in the last slot";
   empty_outbox();
   post_others(CEC_OUTBOX_SIZE - KEY_PAIR);
-  tv_cec_press_tv_key(TV_CEC_MUTE);
+  tv_cec_change_volume(VOLUME_ORDER_MUTE);
   expect(!waiting_with_opcode(CEC_USER_CONTROL_PRESSED), test, "no press without room for both");
   expect(waiting_frames() == CEC_OUTBOX_SIZE - KEY_PAIR, test, "the other messages stay");
 }
@@ -74,7 +74,7 @@ static void test_no_press_alone_in_the_last_slot(void) {
 static void test_presses_do_not_pile_up(void) {
   const char *test = "presses do not pile up";
   empty_outbox();
-  for (int i = 0; i < MANY_PRESSES; i++) tv_cec_press_tv_key(TV_CEC_VOLUME_DOWN);
+  for (int i = 0; i < MANY_PRESSES; i++) tv_cec_change_volume(VOLUME_ORDER_DOWN);
   const int presses = waiting_with_opcode(CEC_USER_CONTROL_PRESSED);
   expect(presses > 0 && presses <= WAITING_PAIRS_LIMIT, test, "few presses wait");
   expect(waiting_with_opcode(CEC_USER_CONTROL_RELEASED) == presses, test, "each has a release");
@@ -83,7 +83,7 @@ static void test_presses_do_not_pile_up(void) {
 static void test_other_messages_keep_their_room(void) {
   const char *test = "other messages keep their room";
   empty_outbox();
-  for (int i = 0; i < MANY_PRESSES; i++) tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
+  for (int i = 0; i < MANY_PRESSES; i++) tv_cec_change_volume(VOLUME_ORDER_UP);
   post_others(ROOM_FOR_OTHERS);
   expect(waiting_with_opcode(CEC_ACTIVE_SOURCE) == ROOM_FOR_OTHERS, test, "all of them wait");
 }
@@ -97,7 +97,7 @@ static void test_five_steps_all_go_out(void) {
   empty_outbox();
   for (int step = 0; step < ASSISTANT_STEPS; step++) {
     const int now_ms = step * ASSISTANT_STEP_MS;
-    tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
+    tv_cec_change_volume(VOLUME_ORDER_UP);
     if (now_ms < next_frame_ms || !take_frame(&frame)) continue;
     next_frame_ms = now_ms + SLOW_FRAME_MS;
     presses += frame.opcode == CEC_USER_CONTROL_PRESSED;
@@ -112,9 +112,9 @@ static void test_five_steps_all_go_out(void) {
 static void test_keys_go_out_again_after_a_full_queue(void) {
   const char *test = "keys go out again after a full queue";
   empty_outbox();
-  for (int i = 0; i < MANY_PRESSES; i++) tv_cec_press_tv_key(TV_CEC_VOLUME_UP);
+  for (int i = 0; i < MANY_PRESSES; i++) tv_cec_change_volume(VOLUME_ORDER_UP);
   empty_outbox();
-  expect(tv_cec_volume_answer(tv_cec_press_tv_key(TV_CEC_MUTE)) == TV_VOLUME_WAITING, test,
+  expect(tv_cec_volume_answer(tv_cec_change_volume(VOLUME_ORDER_MUTE)) == TV_VOLUME_WAITING, test,
     "the key is taken");
   expect(waiting_frames() == KEY_PAIR, test, "press and release wait");
 }
@@ -176,6 +176,7 @@ int maker_can(enum maker_feature feature) { return (int)feature < 0; }
 int nexus_size_fits(enum nexus_size size, void *handle) { return (int)size >= 0 && handle; }
 int settings_tv_control(void) { return 1; }
 int settings_tv_remote(void) { return 1; }
+int volume_box_first(enum volume_order order) { return !order; }
 int settings_follow_tv(void) { return 1; }
 void display_request_tv_off_standby(void) {}
 void display_request_tv_wake(void) {}

@@ -246,9 +246,9 @@ static void test_each_source_gives_the_same_key(void) {
   int from_fetch_remote = 0;
   for (int number = UI_KEY_NONE + 1; number < UI_KEY_COUNT; number++) {
     const enum ui_key key = (enum ui_key)number;
-    remote_push_bluetooth_key(key, 0, 0);
+    remote_push_bluetooth_key(key, 0, REMOTE_NO_PAD);
     expect(remote_translate(pushed_code()) == key, test, "Bluetooth remote");
-    remote_push_bluetooth_key(key, 0, 1);
+    remote_push_bluetooth_key(key, 0, 0);
     expect(remote_translate(pushed_code()) == key, test, "game pad");
     remote_push_tv_key(key, 0);
     expect(remote_translate(pushed_code()) == key, test, "TV remote");
@@ -268,10 +268,10 @@ static void test_held_buttons_are_marked(void) {
   static const int repeated[] = {0, 1, 1, 0, 0};
   for (int i = 0; i < 5; i++) {
     if (i == 3) {
-      remote_push_bluetooth_key(UI_KEY_MENU, 1, 0);
+      remote_push_bluetooth_key(UI_KEY_MENU, 1, REMOTE_NO_PAD);
       remote_pop_signal(&signal);
     }
-    remote_push_bluetooth_key(i == 4 ? UI_KEY_TEXT : UI_KEY_MENU, 0, 0);
+    remote_push_bluetooth_key(i == 4 ? UI_KEY_TEXT : UI_KEY_MENU, 0, REMOTE_NO_PAD);
     expect(remote_pop_signal(&signal) && signal.repeated == repeated[i], test, "Bluetooth remote");
   }
   remote_push_tv_key(UI_KEY_MENU, 1);

@@ -242,7 +242,7 @@ void display_output_cancel_trial(void) {
 }
 
 void display_output_set_game_rate(int sixty_hertz) {
-  game_active = sixty_hertz;
+  game_active = !!sixty_hertz;
   end_4k_trial("GAME");
   if (!sixty_hertz) {
     if (game_rate_restore < 0) return;
@@ -254,13 +254,23 @@ void display_output_set_game_rate(int sixty_hertz) {
     if (failed) output_revert_start(&revert, game_rate_restore, monotonic_ms());
     printf("FREETVBOXD OUTPUT GAME RATE RESTORED TO=%s FAILED=%d\n",
       output_format_name(game_rate_restore), failed);
-    if (failed) output_revert_start(&revert, game_rate_restore, monotonic_ms());
     game_rate_restore = -1;
+    publish_now();
     return;
   }
   if (trial.active || revert.active || game_rate_restore >= 0 || !hdmi_connected()) return;
   const int before = current_tv_system();
-  const int target = output_format_sixty_hertz_of(before);
+  if (sixty_hertz < 0) return;
+  int target = output_format_sixty_hertz_of(before);
+  if (sixty_hertz == 50) {
+    switch (before) {
+      case TV_SYSTEM_720P_60: target = TV_SYSTEM_720P_50; break;
+      case TV_SYSTEM_1080P_60: target = TV_SYSTEM_1080P_50; break;
+      case TV_SYSTEM_2160P_60: target = TV_SYSTEM_2160P_50; break;
+      default: return;
+    }
+  }
+  if (target == before) return;
   int supported = 0;
   const int known = target >= 0 && yhw_vout_getHdmiSupportTVSystemStatus(target, &supported) == 0;
   printf("FREETVBOXD OUTPUT GAME RATE FROM=%s TO=%s TV_LISTS=%d\n", output_format_name(before),
@@ -271,6 +281,7 @@ void display_output_set_game_rate(int sixty_hertz) {
     return;
   }
   game_rate_restore = before;
+  publish_now();
 }
 
 void display_output_set_pip(int open, int needs_full_hd) {
@@ -769,6 +780,8 @@ static void publish(const struct tv_formats *tv) {
   struct output_state state = {
     choice, current_tv_system(), 0, 0, *tv, trial.active, revert.active,
   };
+  /* Report the temporary game mode without changing the saved preference. */
+  if (game_rate_restore >= 0) state.choice.rate = output_format_rate_of(state.tv_system);
   yhw_vout_getDisplaySizeByTVSystem(state.tv_system, &state.width, &state.height);
   pthread_mutex_lock(&published_lock);
   published = state;

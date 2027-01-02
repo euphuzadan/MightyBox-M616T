@@ -5,7 +5,7 @@ description: Back up before the hard drive in your Fetch Mighty fails, spot the 
 
 # Failed hard drive
 
-> **Freetvbox reference only.** MightyBox RC4 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
+> **Freetvbox reference only.** MightyBox RC5 is a [source preview](preview.md). No MightyBox installer, automatic update or verified recovery procedure is available. Do not use upstream tools on a MightyBox installation.
 
 The hard drive in a Fetch Mighty is probably getting on in years. Your recordings, settings and Freetvbox itself are on it, so when it dies, live TV stops too.
 
@@ -32,7 +32,7 @@ The box checks the drive every hour and warns you on the TV. You can also open S
 > [!IMPORTANT]<br>
 > Two people have now installed Freetvbox on a brand new or blank drive. The steps to change the drive come from owners who did it in a box with the Fetch software.
 
-The upstream guide lists two 1&nbsp;TB, 3.5-inch SATA drives as examples, WD Purple `WD11PURZ` and WD AV-GP `WD10EURX`. MightyBox RC4 has no verified drive replacement procedure.
+The upstream guide lists two 1&nbsp;TB, 3.5-inch SATA drives as examples, WD Purple `WD11PURZ` and WD AV-GP `WD10EURX`. MightyBox RC5 has no verified drive replacement procedure.
 
 Some owners couldn't get a 2&nbsp;TB drive to work with the Fetch software, so don't go bigger. [One owner](https://michael.mckinnon.au/2026/04/15/when-a-fetch-tv-mighty-dies-upgrading-to-ssd/) fitted a 1&nbsp;TB SATA SSD in a 3.5-inch caddy, and that worked.
 

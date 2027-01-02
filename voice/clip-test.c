@@ -5,6 +5,7 @@
 #include "voice_link.h"
 
 static struct voice_clip clip;
+static int16_t pcm[VOICE_CLIP_SAMPLES_LIMIT];
 
 static long long monotonic_ms(void);
 
@@ -31,8 +32,8 @@ int main(int argc, char **argv) {
   if (!count) return 1;
   char text[VOICE_TEXT_BYTES];
   const long long started = monotonic_ms();
-  const enum voice_link_result result = voice_link_decode(argv[2], clip.pcm + first, count, 10,
-    text, sizeof text);
+  const enum voice_link_result result = voice_link_decode(argv[2], pcm,
+    voice_clip_copy(&clip, first, count, pcm), 10, text, sizeof text);
   printf("RESULT %d ms=%lld text=\"%s\"\n", result, monotonic_ms() - started, text);
   return result != VOICE_LINK_TEXT;
 }

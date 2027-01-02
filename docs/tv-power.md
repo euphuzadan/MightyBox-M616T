@@ -59,6 +59,10 @@ When the box goes to standby by itself, it leaves the TV on if the TV shows anot
 
 The TV has a separate setting for this. On a Panasonic it's Power on Link, and other brands have something similar near the setting in the [table](#tv-brands).
 
+### The TV doesn't turn off
+
+Some TVs don't turn off with the box, even with HDMI-CEC on. Turn the TV off with its own remote.
+
 ### The TV turns on but shows another input
 
 Some TVs turn on over HDMI but don't change the input. Choose the Freetvbox input with the TV's remote.

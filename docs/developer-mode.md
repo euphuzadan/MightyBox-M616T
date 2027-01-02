@@ -5,7 +5,7 @@ description: How developer and maintenance keys control SSH access on an existin
 
 # SSH access
 
-> **MightyBox RC4 is a [source preview](preview.md).** Reviewing it requires no SSH connection or saved keys. The commands below describe an existing development installation and can change the device.
+> **MightyBox RC5 is a [source preview](preview.md).** Reviewing it requires no SSH connection or saved keys. The commands below describe an existing development installation and can change the device.
 
 The TV's **SSH access** setting controls developer keys. These are off by default. The SSH server still runs and accepts existing installer maintenance keys. Either type of authorised key gives `root` access.
 
@@ -76,7 +76,7 @@ The last two hold one word each. They're worth a try if [HDMI-CEC is on](/tv-pow
 
 ## Your own changes
 
-Keep changes in [your own fork](/forks#make-your-own) and [build locally](/building). MightyBox RC4 blocks [stock software updates](/updates#update-it-yourself) even if an earlier installation saved the automatic update preference. A local rollback can still replace files and reboot the device.
+Keep changes in [your own fork](/forks#make-your-own) and [build locally](/building). MightyBox RC5 blocks [stock software updates](/updates#update-it-yourself) even if an earlier installation saved the automatic update preference. A local rollback can still replace files and reboot the device.
 
 The original Freetvbox installer replaced its programs and startup scripts during an update. It kept user scripts, extra Alpine packages, recordings and settings. Freetvbox `1.0.15` also recognised custom version suffixes such as `1.0.15-custom` and skipped automatic installation for those versions.
 

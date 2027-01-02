@@ -90,12 +90,28 @@
 #define RAIL_RIVET_SHARE 0.3f
 #define FLAG_POLE_X 0.227f
 #define FLAG_BASE_Y 0.968f
+#define FLAG_FOOT_Y 0.857f
+#define STANDING_LIMIT (GOLF_POSTS + 1 + GAME_PLAYERS_MOST)
 #define EXIT_STEP_DEGREES 45
 #define RAMP_CELL_DEGREES 180
 #define TEXT_LIMIT 64
 #define CELL_NAME_LIMIT 24
 
 enum card_kind { CARD_NONE, CARD_SHOWN };
+enum standing_kind {
+  STANDING_FLAG, STANDING_POST, STANDING_WAITING_BALL, STANDING_BALL, STANDING_HOLED_BALL
+};
+
+struct standing {
+  enum standing_kind kind;
+  int post;
+  float foot;
+};
+
+struct standings {
+  struct standing things[STANDING_LIMIT];
+  int count;
+};
 
 struct circle {
   float x;
@@ -155,7 +171,8 @@ static const char *const needed_cells[] = {"tee", "ball", "cup", "flag", "coin",
   "mouth", "windmill-hub", "windmill-sail", "ramp", "confetti"};
 static const uint32_t burst_colours[] = {BRAND_BLUE, BRAND_ORANGE, BRAND_YELLOW};
 
-static struct golf_game game;
+static struct golf_match match = {.players = 1};
+static struct golf_game *game = &match.games[0];
 static struct golf_turn turn;
 static struct golf_art art;
 static struct course course = {-1, {0}, NULL, NULL, 0};
@@ -175,6 +192,8 @@ static void free_art(void);
 static void free_files(struct golf_art_files *files);
 static void forget_hole_marks(void);
 static unsigned note_event(enum golf_event event);
+static void follow_turn(void);
+static void show_next_player(void);
 static void build_course(void);
 static void draw_tubes(const struct sprite_frame *frame, const struct golf_hole *hole);
 static void draw_tube(const struct sprite_frame *frame, const struct golf_tunnel *tunnel);
@@ -211,6 +230,14 @@ static int make_cup_front(void);
 static uint32_t straight_pixel(uint32_t premultiplied);
 static void draw_cup_front(const struct sprite_frame *frame);
 static void draw_flag_now(const struct sprite_frame *frame);
+static void add_fixed_standings(struct standings *standings);
+static void add_balls(struct standings *standings);
+static void add_standing(struct standings *standings, struct standing thing);
+static void draw_standings(const struct sprite_frame *frame, const struct standings *standings);
+static float flag_foot(void);
+static float ball_foot(const struct golf_game *ball);
+static void draw_holed_ball(const struct sprite_frame *frame);
+static void draw_painted_post(const struct sprite_frame *frame, struct golf_spot post);
 static void draw_painted_flag(const struct sprite_frame *frame, float x, float y, float scale,
   int opacity);
 static void draw_plain_flag(const struct sprite_frame *frame, float x, float y, float scale,
@@ -248,7 +275,9 @@ static void draw_burst(const struct sprite_frame *frame);
 static void draw_painted_confetti(const struct sprite_frame *frame, float flight, float fall,
   int opacity);
 static void draw_ball(const struct sprite_frame *frame);
+static void draw_waiting_ball(const struct sprite_frame *frame);
 static void build_hole_card(void);
+static int par_now(void);
 static void hold_card_for_voice(void);
 static int card_visible(void);
 static void name_hole(char *title, char *detail);
@@ -261,6 +290,13 @@ static void draw_star(const struct sprite_frame *frame, float x, float y, float 
   uint32_t colour);
 static void draw_progress(const struct sprite_frame *frame, int elapsed_ms);
 static void freeze_progress(const struct sprite_frame *frame);
+static void draw_match_card(const struct sprite_frame *frame);
+static int match_table_top(int rows);
+static void draw_match_row(const struct sprite_frame *frame, int left, int middle,
+  struct golf_match_row row);
+static void draw_match_label(const struct sprite_frame *frame, int left, int middle,
+  struct golf_match_row row);
+static int score_card_height(void);
 static void draw_score_card(const struct sprite_frame *frame);
 static void draw_nine(const struct sprite_frame *frame, int left, int top_of_card, int first,
   int top);
@@ -322,24 +358,26 @@ int golf_board_start(int width, int height, struct golf_art_files *files) {
 
 void golf_board_restart(void) {
   golf_board_end_turn();
-  golf_start(&game);
+  const struct game_players players = game_players();
+  golf_match_start(&match, &players);
+  follow_turn();
   course.hole = -1;
   forget_hole_marks();
 }
 
 void golf_board_start_hole(int hole) {
-  golf_start_hole(&game, golf_hole_at(hole));
-  game.hole = hole;
+  golf_match_start_hole(&match, hole);
+  follow_turn();
   course.hole = -1;
   forget_hole_marks();
 }
 
 void golf_board_press_turn(float step) {
-  golf_turn_press(&turn, &game, step);
+  if (golf_match_takes_aim(&match)) golf_turn_press(&turn, game, step);
 }
 
 void golf_board_hold_turn(float step) {
-  golf_turn_hold(&turn, step);
+  if (golf_match_takes_aim(&match)) golf_turn_hold(&turn, step);
 }
 
 void golf_board_release_turn(float step) {
@@ -351,20 +389,21 @@ void golf_board_end_turn(void) {
 }
 
 unsigned golf_board_press(void) {
-  if (game.phase == GOLF_PROGRESS) return note_event(golf_continue(&game));
-  if (golf_hit(&game) != GOLF_HIT) return 0;
+  if (game->phase == GOLF_PROGRESS) return note_event(golf_match_continue(&match));
+  if (golf_match_hit(&match) != GOLF_HIT) return 0;
   golf_board_end_turn();
   marks.shown_aim = -1;
-  golf_effects_hit(&game);
+  golf_effects_hit(game);
   return 1u << GOLF_HIT;
 }
 
 unsigned golf_board_advance(int elapsed_ms) {
   unsigned events = 0;
   if (card.wait_ms > 0) card.wait_ms -= elapsed_ms;
-  golf_turn_advance(&turn, &game, elapsed_ms);
+  golf_turn_advance(&turn, game, elapsed_ms);
   for (int left = elapsed_ms; left > 0; left -= GOLF_FRAME_MS) {
-    events |= note_event(golf_advance(&game, left < GOLF_FRAME_MS ? left : GOLF_FRAME_MS));
+    const int step_ms = left < GOLF_FRAME_MS ? left : GOLF_FRAME_MS;
+    events |= note_event(golf_match_advance(&match, step_ms));
   }
   return events;
 }
@@ -373,16 +412,20 @@ void golf_board_announcer(int on) {
   announcer_on = on != 0;
 }
 
+static int par_now(void) {
+  return golf_match_par(&match, match.turn, game->hole);
+}
+
 static void hold_card_for_voice(void) {
-  const int strokes = game.strokes[game.hole];
-  const int called = announcer_on && (strokes == 1 || golf_par(game.hole) >= strokes);
+  const int strokes = game->strokes[game->hole];
+  const int called = announcer_on && (strokes == 1 || par_now() >= strokes);
   card.wait_ms = called ? GOLF_CARD_VOICE_WAIT_MS : 0;
-  game.done_ms += card.wait_ms;
+  game->done_ms += card.wait_ms;
 }
 
 void golf_board_voice_skipped(void) {
   if (card.wait_ms <= 0) return;
-  game.done_ms -= card.wait_ms;
+  game->done_ms -= card.wait_ms;
   card.wait_ms = 0;
 }
 
@@ -391,7 +434,7 @@ static int card_visible(void) {
 }
 
 void golf_board_draw(const struct sprite_frame *frame, int elapsed_ms) {
-  if (course.hole != game.hole) build_course();
+  if (course.hole != game->hole) build_course();
   if (progress.shown) {
     draw_progress(frame, elapsed_ms);
     return;
@@ -401,11 +444,15 @@ void golf_board_draw(const struct sprite_frame *frame, int elapsed_ms) {
 }
 
 const struct golf_game *golf_board_game(void) {
-  return &game;
+  return game;
+}
+
+const struct golf_match *golf_board_match(void) {
+  return &match;
 }
 
 struct golf_game *golf_board_stage(void) {
-  return &game;
+  return game;
 }
 
 uint32_t golf_board_composite_us(void) {
@@ -505,26 +552,45 @@ static void forget_hole_marks(void) {
   marks.burst_ms = 0;
   marks.drop_ms = -1;
   marks.aim_visible = 1;
-  marks.clock_ms = game.clock_ms;
+  marks.clock_ms = game->clock_ms;
   marks.shown_aim = -1;
 }
 
 static unsigned note_event(enum golf_event event) {
   if (event == GOLF_NOTHING) return 0;
-  if (event == GOLF_SPLASH) golf_effects_splash(&game);
+  if (event == GOLF_SPLASH) golf_effects_splash(game);
   if (event == GOLF_HOLED) drop_ball();
   if (event == GOLF_HOLED || event == GOLF_CAPPED) build_hole_card();
   if (event == GOLF_HOLED) hold_card_for_voice();
   if (event == GOLF_PROGRESS_SHOWN) progress.shown = 1;
-  if (event == GOLF_NEXT_HOLE) forget_hole_marks();
+  if (event == GOLF_NEXT_HOLE) {
+    follow_turn();
+    forget_hole_marks();
+  }
+  if (event == GOLF_TURN_CHANGED) show_next_player();
   return 1u << event;
+}
+
+static void follow_turn(void) {
+  game = golf_match_game(&match);
+  golf_effects_use_ball(match.turn);
+}
+
+static void show_next_player(void) {
+  golf_board_end_turn();
+  follow_turn();
+  sprite_image_free(&card.image);
+  card = (struct hole_card){0};
+  marks.burst_ms = 0;
+  marks.drop_ms = -1;
+  if (!game->strokes[game->hole]) marks.hole_age_ms = 0;
 }
 
 static void build_course(void) {
   const uint64_t started = now_us();
-  course.hole = game.hole;
+  course.hole = game->hole;
   const struct sprite_frame frame = frame_of(&course.image);
-  const struct golf_hole *hole = game.course;
+  const struct golf_hole *hole = game->course;
   sprite_fill(&frame, (struct sprite_rect){0, 0, board_px, board_tall}, SURFACE_1);
   if (art.ready) sprite_copy(&frame, &art.carpet, 0, 0);
   draw_tubes(&frame, hole);
@@ -545,8 +611,9 @@ static void build_course(void) {
 
 static void start_effects(const struct golf_hole *hole) {
   const struct golf_effects_view view = {board_px, board_tall, art.ready ? &art.sheet : NULL,
-    course.zones};
+    course.zones, match.players};
   golf_effects_start(&view, hole);
+  golf_effects_use_ball(match.turn);
 }
 
 static void draw_tubes(const struct sprite_frame *frame, const struct golf_hole *hole) {
@@ -853,7 +920,7 @@ static void draw_cup(const struct sprite_frame *frame, const struct golf_hole *h
     draw_plain_cup(frame, hole);
     return;
   }
-  const float scale = golf_cup_radius(game.hole) / GOLF_CUP_RADIUS;
+  const float scale = golf_cup_radius(game->hole) / GOLF_CUP_RADIUS;
   draw_cell_at(frame, "cup", field_at(hole->cup.x), field_at(hole->cup.y), scale,
     SPRITE_FULL_OPACITY);
   if (!art.cup_front.pixels) make_cup_front();
@@ -887,14 +954,14 @@ static uint32_t straight_pixel(uint32_t premultiplied) {
 }
 
 static void draw_cup_front(const struct sprite_frame *frame) {
-  const struct golf_spot cup = game.course->cup;
-  const float scale = golf_cup_radius(game.hole) / GOLF_CUP_RADIUS;
+  const struct golf_spot cup = game->course->cup;
+  const float scale = golf_cup_radius(game->hole) / GOLF_CUP_RADIUS;
   if (art.ready && art.cup_front.pixels) {
     sprite_draw_turned(frame, &art.cup_front, (struct sprite_turn){field_at(cup.x),
       field_at(cup.y), scale, 0}, SPRITE_FULL_OPACITY);
     return;
   }
-  const float radius = field_at(golf_cup_radius(game.hole));
+  const float radius = field_at(golf_cup_radius(game->hole));
   const float ring = (float)GOLF_CUP_RING;
   const struct sprite_arc lip = {field_at(cup.x), field_at(cup.y), radius, ring, 0, 180, 0};
   sprite_arc_band(frame, &lip, TEXT_4, SPRITE_FULL_OPACITY);
@@ -905,7 +972,7 @@ static void draw_flag_now(const struct sprite_frame *frame) {
   if (lifting && marks.drop_ms >= FLAG_LIFT_MS) return;
   const float t = lifting ? ease_out(progress_of(marks.drop_ms, FLAG_LIFT_MS)) : 0;
   const int opacity = SPRITE_FULL_OPACITY;
-  const struct golf_spot cup = game.course->cup;
+  const struct golf_spot cup = game->course->cup;
   const float x = field_at(cup.x + FLAG_LIFT_ACROSS * t);
   const float y = field_at(cup.y - FLAG_LIFT_UP * t);
   const float scale = 1 + FLAG_LIFT_GROW * t;
@@ -947,7 +1014,7 @@ static void draw_plain_flag(const struct sprite_frame *frame, float x, float y, 
 }
 
 static void draw_dropped_ball(const struct sprite_frame *frame) {
-  const struct golf_spot cup = game.course->cup;
+  const struct golf_spot cup = game->course->cup;
   const float fall = progress_of(marks.drop_ms, BALL_DROP_MS);
   const float settle = progress_of(marks.drop_ms - BALL_DROP_MS, BALL_SETTLE_MS);
   const float bob = sinf(settle * FULL_TURN / 2) * BALL_SETTLE_BOB;
@@ -958,7 +1025,7 @@ static void draw_dropped_ball(const struct sprite_frame *frame) {
 }
 
 static void draw_plain_cup(const struct sprite_frame *frame, const struct golf_hole *hole) {
-  const struct circle cup = circle_at(hole->cup.x, hole->cup.y, golf_cup_radius(game.hole));
+  const struct circle cup = circle_at(hole->cup.x, hole->cup.y, golf_cup_radius(game->hole));
   draw_disc(frame, cup, BG, SPRITE_FULL_OPACITY);
   draw_ring(frame, cup, (float)GOLF_CUP_RING, TEXT_4, SPRITE_FULL_OPACITY);
 }
@@ -1047,10 +1114,6 @@ static void paint_objects(const struct sprite_frame *frame, const struct golf_ho
       SPRITE_FULL_OPACITY);
     paint_exit(frame, tunnel);
   }
-  for (int i = 0; i < golf_post_count(hole); i++) {
-    draw_cell_at(frame, "post", field_at(hole->posts[i].x), field_at(hole->posts[i].y), 1,
-      SPRITE_FULL_OPACITY);
-  }
   for (int i = 0; i < golf_bumper_count(hole); i++) {
     draw_cell_at(frame, "bumper", field_at(hole->bumpers[i].x), field_at(hole->bumpers[i].y), 1,
       SPRITE_FULL_OPACITY);
@@ -1135,8 +1198,8 @@ static void paint_exit(const struct sprite_frame *frame, const struct golf_tunne
 
 static void advance_marks(int elapsed_ms) {
   marks.hole_age_ms += elapsed_ms;
-  marks.clock_ms = game.clock_ms;
-  golf_effects_advance(&game, elapsed_ms, game.phase == GOLF_ROLLING && !ball_inside_tunnel());
+  marks.clock_ms = game->clock_ms;
+  golf_effects_advance(game, elapsed_ms, game->phase == GOLF_ROLLING && !ball_inside_tunnel());
   advance_aim();
   if (marks.burst_ms) count_down(&marks.burst_ms, elapsed_ms);
   if (marks.drop_ms >= 0) marks.drop_ms += elapsed_ms;
@@ -1149,18 +1212,18 @@ static void drop_ball(void) {
 }
 
 static void advance_aim(void) {
-  if (game.phase != GOLF_AIMING) {
+  if (game->phase != GOLF_AIMING) {
     marks.aim_visible = 0;
     return;
   }
-  const int moved = marks.aim_from.x != game.ball_x || marks.aim_from.y != game.ball_y;
-  if (marks.aim_visible && game.aim_degrees == marks.shown_aim && !moved) return;
+  const int moved = marks.aim_from.x != game->ball_x || marks.aim_from.y != game->ball_y;
+  if (marks.aim_visible && game->aim_degrees == marks.shown_aim && !moved) return;
   marks.aim_visible = 1;
-  marks.shown_aim = game.aim_degrees;
-  marks.aim_from = (struct golf_spot){game.ball_x, game.ball_y};
-  const int bounces = game.hole < GOLF_PREVIEW_HOLES ? GOLF_PREVIEW_BOUNCES : 0;
-  const int count = game.hole < GOLF_FRONT_NINE ? GOLF_AIM_DOTS : GOLF_BACK_AIM_DOTS;
-  marks.aim_count = golf_aim_path(game.course, marks.aim_from, game.aim_degrees, bounces,
+  marks.shown_aim = game->aim_degrees;
+  marks.aim_from = (struct golf_spot){game->ball_x, game->ball_y};
+  const int bounces = game->hole < GOLF_PREVIEW_HOLES ? GOLF_PREVIEW_BOUNCES : 0;
+  const int count = game->hole < GOLF_FRONT_NINE ? GOLF_AIM_DOTS : GOLF_BACK_AIM_DOTS;
+  marks.aim_count = golf_aim_path(game->course, marks.aim_from, game->aim_degrees, bounces,
     marks.aim_dots, count, GOLF_AIM_FIRST, GOLF_AIM_SPACING);
 }
 
@@ -1169,17 +1232,75 @@ static void draw_marks(const struct sprite_frame *frame) {
   golf_effects_draw_ground(frame);
   draw_movers(frame);
   draw_coin(frame);
-  draw_flag_now(frame);
   golf_effects_draw_air(frame);
-  draw_aim(frame);
   draw_tunnel_dot(frame);
-  draw_burst(frame);
-  draw_ball(frame);
+  struct standings standings = {.count = 0};
+  add_fixed_standings(&standings);
+  add_balls(&standings);
+  draw_standings(frame, &standings);
+  draw_aim(frame);
   if (card_visible()) sprite_draw(frame, &card.image, card.x, card.y, SPRITE_FULL_OPACITY);
 }
 
+static void add_fixed_standings(struct standings *standings) {
+  const struct golf_hole *hole = game->course;
+  add_standing(standings, (struct standing){STANDING_FLAG, 0, flag_foot()});
+  for (int i = 0; i < golf_post_count(hole) && art.ready; i++) {
+    add_standing(standings, (struct standing){STANDING_POST, i, hole->posts[i].y});
+  }
+}
+
+static void add_balls(struct standings *standings) {
+  const struct golf_game *waiting = golf_match_waiting_ball(&match);
+  const int holed = marks.drop_ms >= 0;
+  if (holed) add_standing(standings, (struct standing){STANDING_HOLED_BALL, 0, flag_foot()});
+  if (waiting) {
+    add_standing(standings, (struct standing){STANDING_WAITING_BALL, 0, ball_foot(waiting)});
+  }
+  if (!holed) add_standing(standings, (struct standing){STANDING_BALL, 0, ball_foot(game)});
+}
+
+static void add_standing(struct standings *standings, struct standing thing) {
+  int at = standings->count++;
+  for (; at > 0 && standings->things[at - 1].foot > thing.foot; at--) {
+    standings->things[at] = standings->things[at - 1];
+  }
+  standings->things[at] = thing;
+}
+
+static void draw_standings(const struct sprite_frame *frame, const struct standings *standings) {
+  for (int i = 0; i < standings->count; i++) {
+    const struct standing thing = standings->things[i];
+    if (thing.kind == STANDING_FLAG) draw_flag_now(frame);
+    if (thing.kind == STANDING_POST) draw_painted_post(frame, game->course->posts[thing.post]);
+    if (thing.kind == STANDING_WAITING_BALL) draw_waiting_ball(frame);
+    if (thing.kind == STANDING_BALL) draw_ball(frame);
+    if (thing.kind == STANDING_HOLED_BALL) draw_holed_ball(frame);
+  }
+}
+
+static float flag_foot(void) {
+  const float cup = game->course->cup.y;
+  if (!art.ready) return cup;
+  const float height = (float)cell("flag")->height / field_at(1);
+  return cup - height * (FLAG_BASE_Y - FLAG_FOOT_Y);
+}
+
+static float ball_foot(const struct golf_game *ball) {
+  return (ball->tip_ms > 0 ? ball->tip_from.y : ball->ball_y) + GOLF_BALL_RADIUS;
+}
+
+static void draw_holed_ball(const struct sprite_frame *frame) {
+  draw_burst(frame);
+  draw_dropped_ball(frame);
+}
+
+static void draw_painted_post(const struct sprite_frame *frame, struct golf_spot post) {
+  draw_cell_at(frame, "post", field_at(post.x), field_at(post.y), 1, SPRITE_FULL_OPACITY);
+}
+
 static void draw_movers(const struct sprite_frame *frame) {
-  const struct golf_hole *hole = game.course;
+  const struct golf_hole *hole = game->course;
   for (int i = 0; i < golf_blocker_count(hole); i++) draw_blocker(frame, &hole->blockers[i]);
   if (golf_has_windmill(hole)) draw_windmill(frame);
 }
@@ -1198,7 +1319,7 @@ static void draw_blocker(const struct sprite_frame *frame, const struct golf_blo
 }
 
 static void draw_windmill(const struct sprite_frame *frame) {
-  const struct golf_windmill *windmill = &game.course->windmill;
+  const struct golf_windmill *windmill = &game->course->windmill;
   for (int bar = 0; bar < GOLF_WINDMILL_BARS; bar++) {
     const struct golf_wall now = golf_windmill_bar_at(windmill, bar, marks.clock_ms);
     draw_wall(frame, &now, BRAND_ORANGE, SPRITE_FULL_OPACITY, field_px(2 * now.radius), 1);
@@ -1231,8 +1352,8 @@ static void draw_sails(const struct sprite_frame *frame, const struct golf_windm
 }
 
 static void draw_coin(const struct sprite_frame *frame) {
-  const struct golf_hole *hole = game.course;
-  if (!golf_has_coin(hole) || game.coins[game.hole]) return;
+  const struct golf_hole *hole = game->course;
+  if (!golf_has_coin(hole) || game->coins[game->hole]) return;
   if (art.ready) {
     draw_cell_at(frame, "coin", field_at(hole->coin.x), field_at(hole->coin.y), 1,
       SPRITE_FULL_OPACITY);
@@ -1247,18 +1368,21 @@ static void draw_aim(const struct sprite_frame *frame) {
   if (!marks.aim_visible || golf_effects_ball_sinking()) return;
   for (int i = 0; i < marks.aim_count; i++) {
     const struct golf_spot dot = marks.aim_dots[i];
-    draw_disc(frame, circle_at(dot.x, dot.y, GOLF_AIM_DOT / 2), GOLF_MARK_COLOUR,
+    const float away = hypotf(dot.x - game->ball_x, dot.y - game->ball_y);
+    if (away < GOLF_BALL_RADIUS + GOLF_AIM_DOT / 2) continue;
+    draw_disc(frame, circle_at(dot.x, dot.y, GOLF_AIM_DOT / 2),
+      match.turn ? GOLF_SECOND_AIM_COLOUR : GOLF_MARK_COLOUR,
       (int)lroundf(SPRITE_FULL_OPACITY * (1.0f - AIM_FADE_STEP * (float)i)));
   }
 }
 
 static int ball_inside_tunnel(void) {
-  return game.phase == GOLF_ROLLING && game.tunnel_ms > 0;
+  return game->phase == GOLF_ROLLING && game->tunnel_ms > 0;
 }
 
 static void draw_tunnel_dot(const struct sprite_frame *frame) {
   if (!ball_inside_tunnel()) return;
-  const struct golf_spot spot = golf_tunnel_spot(&game);
+  const struct golf_spot spot = golf_tunnel_spot(game);
   golf_effects_draw_ball(frame, field_at(spot.x), field_at(spot.y), 1, GOLF_TUNNEL_DOT_OPA);
 }
 
@@ -1269,7 +1393,7 @@ static void draw_burst(const struct sprite_frame *frame) {
   const float drift = progress_of(age - GOLF_BURST_MS, GOLF_BURST_FADE_MS);
   const float fall = drift * drift;
   const int opacity = SPRITE_FULL_OPACITY;
-  const struct golf_spot cup = game.course->cup;
+  const struct golf_spot cup = game->course->cup;
   draw_ring(frame, circle_at(cup.x, cup.y, GOLF_HALO_RADIUS), (float)ui_px(HALO_BORDER_PX),
     PRIMARY, opacity);
   if (art.ready) {
@@ -1291,7 +1415,7 @@ static void draw_burst(const struct sprite_frame *frame) {
 static void draw_painted_confetti(const struct sprite_frame *frame, float flight, float fall,
   int opacity) {
   if (flight <= 0) return;
-  const struct golf_spot cup = game.course->cup;
+  const struct golf_spot cup = game->course->cup;
   const struct sprite_turn turn = {field_at(cup.x), field_at(cup.y + fall * GOLF_BURST_FALL),
     flight, 0};
   sprite_draw_turned(frame, cell("confetti"), turn, opacity);
@@ -1299,17 +1423,20 @@ static void draw_painted_confetti(const struct sprite_frame *frame, float flight
 
 static void draw_ball(const struct sprite_frame *frame) {
   if (ball_inside_tunnel() || golf_effects_ball_sinking()) return;
-  if (marks.drop_ms >= 0) {
-    draw_dropped_ball(frame);
-    return;
-  }
   const int reset = golf_effects_reset_age_ms();
   const int age = reset >= 0 && reset < marks.hole_age_ms ? reset : marks.hole_age_ms;
   const float scale = age < BALL_SPRING_MS ? ease_spring(progress_of(age, BALL_SPRING_MS)) : 1.0f;
-  const float x = field_at(game.ball_x);
-  const float y = field_at(game.ball_y);
+  const float x = field_at(game->ball_x);
+  const float y = field_at(game->ball_y);
   golf_effects_draw_shadow(frame, x, y, scale);
   golf_effects_draw_ball(frame, x, y, scale, SPRITE_FULL_OPACITY);
+}
+
+static void draw_waiting_ball(const struct sprite_frame *frame) {
+  const struct golf_game *waiting = golf_match_waiting_ball(&match);
+  if (!waiting) return;
+  golf_effects_draw_resting(frame, !match.turn, field_at(waiting->ball_x),
+    field_at(waiting->ball_y));
 }
 
 static void build_hole_card(void) {
@@ -1322,7 +1449,7 @@ static void build_hole_card(void) {
     board_text_make_in(&detail_image, detail, BOARD_FONT_MEDIUM, font_px(BOARD_FONT_MEDIUM),
       TEXT_2);
   const int star_width = GOLF_STAR_MOST * GOLF_STAR_SIZE + (GOLF_STAR_MOST - 1) * GOLF_STAR_GAP;
-  const int starred = game.dropped;
+  const int starred = game->dropped;
   const int content_width = title_image.width > detail_image.width ? title_image.width
     : detail_image.width;
   const int widest = starred && star_width > content_width ? star_width : content_width;
@@ -1348,7 +1475,8 @@ static void build_hole_card(void) {
     SPRITE_FULL_OPACITY);
   if (starred) {
     draw_card_stars(&frame, (width - star_width) / 2,
-      detail_top + detail_image.height + ui_px(STAR_ROW_GAP_PX), golf_hole_stars(&game, game.hole));
+      detail_top + detail_image.height + ui_px(STAR_ROW_GAP_PX),
+      golf_match_stars(&match, match.turn, game->hole));
   }
   card.image.opaque = 1;
   card.x = (board_px - width) / 2;
@@ -1360,17 +1488,24 @@ static void build_hole_card(void) {
 
 static void name_hole(char *title, char *detail) {
   static const char *const names[] = {"Eagle", "Birdie", "Par", "Bogey"};
-  const int strokes = game.strokes[game.hole];
-  const int difference = strokes - golf_par(game.hole);
-  if (game.dropped && strokes == 1) snprintf(title, TEXT_LIMIT, "Hole in one");
+  const int strokes = game->strokes[game->hole];
+  const int difference = strokes - par_now();
+  if (game->dropped && strokes == 1) snprintf(title, TEXT_LIMIT, "Hole in one");
   else if (difference >= -2 && difference <= 1) {
     snprintf(title, TEXT_LIMIT, "%s", names[difference + 2]);
   } else {
     snprintf(title, TEXT_LIMIT, "%+d", difference);
   }
-  if (game.dropped) describe_par(difference, detail);
-  else snprintf(detail, TEXT_LIMIT, "Limit of %d strokes", GOLF_STROKE_CAP);
-  if (!golf_coin_kept(&game, game.hole)) return;
+  char result[TEXT_LIMIT];
+  if (game->dropped) describe_par(difference, result);
+  else snprintf(result, sizeof result, "Limit of %d strokes", GOLF_STROKE_CAP);
+  if (match.players > 1) {
+    result[0] = (char)tolower((unsigned char)result[0]);
+    snprintf(detail, TEXT_LIMIT, "Player %d \xc2\xb7 %.40s", match.turn + 1, result);
+  } else {
+    snprintf(detail, TEXT_LIMIT, "%s", result);
+  }
+  if (!golf_match_has_coin(&match, match.turn, game->hole)) return;
   strncat(detail, " \xc2\xb7 coin", TEXT_LIMIT - strlen(detail) - 1);
 }
 
@@ -1380,9 +1515,9 @@ static void describe_par(int difference, char *text) {
 }
 
 static int hole_title(void) {
-  const int strokes = game.strokes[game.hole];
-  const int difference = strokes - golf_par(game.hole);
-  if (game.dropped && strokes == 1) return 0;
+  const int strokes = game->strokes[game->hole];
+  const int difference = strokes - par_now();
+  if (game->dropped && strokes == 1) return 0;
   if (difference >= -2 && difference <= 1) return difference + 3;
   return -1;
 }
@@ -1459,7 +1594,9 @@ static void freeze_progress(const struct sprite_frame *frame) {
   draw_movers(&still);
   golf_effects_draw_ground(&still);
   draw_coin(&still);
-  draw_flag_now(&still);
+  struct standings standings = {.count = 0};
+  add_fixed_standings(&standings);
+  draw_standings(&still, &standings);
   draw_tunnel_dot(&still);
   draw_burst(&still);
   if (card_visible()) sprite_draw(&still, &card.image, card.x, card.y, SPRITE_FULL_OPACITY);
@@ -1472,14 +1609,104 @@ static void freeze_progress(const struct sprite_frame *frame) {
   (void)frame;
 }
 
+static void draw_match_card(const struct sprite_frame *frame) {
+  const int left = (board_px - GOLF_CARD_WIDTH) / 2;
+  const int top = (board_tall - score_card_height()) / 2;
+  const float box[4] = {(float)left, (float)top, (float)GOLF_CARD_WIDTH,
+    (float)score_card_height()};
+  sprite_box(frame, box, (float)ui_px(SCORE_CARD_RADIUS_PX), SURFACE_3, SPRITE_FULL_OPACITY);
+  const int played = game->hole + 1;
+  char leader[TEXT_LIMIT];
+  golf_match_describe_leader(&match, played, leader, sizeof leader);
+  char title[TEXT_LIMIT * 2];
+  snprintf(title, sizeof title, "After hole %d of %d \xc2\xb7 %s", played, GOLF_MATCH_HOLES, leader);
+  draw_text_at(frame, title, BOARD_FONT_SEMIBOLD, TEXT_1,
+    left + (GOLF_CARD_WIDTH - text_width(title, BOARD_FONT_SEMIBOLD)) / 2,
+    top + ui_px(SCORE_TITLE_Y_PX));
+  struct golf_match_row rows[GOLF_MATCH_ROWS];
+  const int count = golf_match_rows(&match, rows);
+  for (int row = 0; row < count; row++) {
+    const int row_top = top + match_table_top(count) + row * GOLF_MATCH_ROW;
+    draw_match_row(frame, left, row_top + GOLF_MATCH_ROW_MIDDLE, rows[row]);
+    if (row + 1 == count) continue;
+    sprite_fill(frame, (struct sprite_rect){left + GOLF_LABEL_RIGHT + ui_px(RULE_INSET_PX),
+      row_top + GOLF_MATCH_RULE_DROP,
+      GOLF_TOTAL_COLUMN + ui_px(RULE_REACH_PX) - GOLF_LABEL_RIGHT - ui_px(RULE_INSET_PX),
+      ui_px(RULE_PX)}, SURFACE_2);
+  }
+}
+
+static int match_table_top(int rows) {
+  return GOLF_MATCH_TOP + (GOLF_MATCH_ROWS - rows) * GOLF_MATCH_ROW / 2;
+}
+
+static void draw_match_row(const struct sprite_frame *frame, int left, int middle,
+  struct golf_match_row row) {
+  char text[TEXT_LIMIT];
+  const int holes = row.kind == GOLF_ROW_STROKES ? game->hole + 1 : GOLF_MATCH_HOLES;
+  int total = 0;
+  draw_match_label(frame, left, middle, row);
+  for (int hole = 0; hole < holes; hole++) {
+    const int x = GOLF_FIRST_COLUMN + hole * GOLF_COLUMN;
+    const int par = golf_match_par(&match, row.player, hole);
+    if (row.kind == GOLF_ROW_STROKES) {
+      draw_strokes(frame, left, 0, match.games[row.player].strokes[hole], par, x, middle);
+      continue;
+    }
+    total += par;
+    snprintf(text, sizeof text, "%d", row.kind == GOLF_ROW_HOLES ? hole + 1 : par);
+    draw_cell(frame, left, 0, text, BOARD_FONT_MEDIUM, row.kind == GOLF_ROW_HOLES ? TEXT_3 : TEXT_2,
+      x, middle);
+  }
+  if (row.kind == GOLF_ROW_HOLES) {
+    draw_cell(frame, left, 0, "Total", BOARD_FONT_MEDIUM, TEXT_3, GOLF_SUM_COLUMN, middle);
+    draw_cell(frame, left, 0, "To par", BOARD_FONT_MEDIUM, TEXT_3, GOLF_TOTAL_COLUMN, middle);
+    return;
+  }
+  if (row.kind == GOLF_ROW_PARS) {
+    snprintf(text, sizeof text, "%d", total);
+    draw_cell(frame, left, 0, text, BOARD_FONT_MEDIUM, TEXT_2, GOLF_SUM_COLUMN, middle);
+    return;
+  }
+  snprintf(text, sizeof text, "%d", golf_match_strokes(&match, row.player, holes));
+  draw_cell(frame, left, 0, text, BOARD_FONT_SEMIBOLD, TEXT_1, GOLF_SUM_COLUMN, middle);
+  golf_match_describe_over_par(golf_match_over_par(&match, row.player, holes), text, sizeof text);
+  const int leads = golf_match_leader(&match, holes) == row.player + 1;
+  draw_cell(frame, left, 0, text, BOARD_FONT_SEMIBOLD, leads ? PRIMARY : TEXT_1, GOLF_TOTAL_COLUMN,
+    middle);
+}
+
+static void draw_match_label(const struct sprite_frame *frame, int left, int middle,
+  struct golf_match_row row) {
+  char text[TEXT_LIMIT];
+  if (row.kind == GOLF_ROW_STROKES) snprintf(text, sizeof text, "Player %d", row.player + 1);
+  else snprintf(text, sizeof text, "%s", row.kind == GOLF_ROW_HOLES ? "Hole" : "Par");
+  const int x = left + GOLF_LABEL_RIGHT - text_width(text, BOARD_FONT_MEDIUM);
+  draw_text_at(frame, text, BOARD_FONT_MEDIUM, row.kind == GOLF_ROW_STROKES ? TEXT_1 : TEXT_3, x,
+    middle - ink_middle(BOARD_FONT_MEDIUM));
+  if (row.kind != GOLF_ROW_STROKES) return;
+  const float square[4] = {(float)(x - GOLF_MATCH_SQUARE_GAP - GOLF_MATCH_SQUARE),
+    (float)(middle - GOLF_MATCH_SQUARE / 2), (float)GOLF_MATCH_SQUARE, (float)GOLF_MATCH_SQUARE};
+  sprite_box(frame, square, (float)GOLF_MATCH_SQUARE_RADIUS,
+    row.player ? GOLF_SECOND_PLAYER_COLOUR : GOLF_FIRST_PLAYER_COLOUR, SPRITE_FULL_OPACITY);
+}
+
+static int score_card_height(void) {
+  return match.players > 1 ? GOLF_MATCH_CARD_HEIGHT : GOLF_CARD_HEIGHT;
+}
+
 static void draw_score_card(const struct sprite_frame *frame) {
+  if (match.players > 1) {
+    draw_match_card(frame);
+    return;
+  }
   const int left = (board_px - GOLF_CARD_WIDTH) / 2;
   const int top = (board_tall - GOLF_CARD_HEIGHT) / 2;
   const float box[4] = {(float)left, (float)top, (float)GOLF_CARD_WIDTH, (float)GOLF_CARD_HEIGHT};
   sprite_box(frame, box, (float)ui_px(SCORE_CARD_RADIUS_PX), SURFACE_3, SPRITE_FULL_OPACITY);
-  const int played = game.hole + 1;
+  const int played = game->hole + 1;
   char par_text[TEXT_LIMIT];
-  const int total = golf_strokes_between(&game, 0, played);
+  const int total = golf_strokes_between(game, 0, played);
   describe_par(total - golf_par_between(0, played), par_text);
   par_text[0] = (char)tolower((unsigned char)par_text[0]);
   char title[TEXT_LIMIT];
@@ -1491,7 +1718,7 @@ static void draw_score_card(const struct sprite_frame *frame) {
   draw_nine(frame, left, top, 0, GOLF_FRONT_TOP);
   draw_nine(frame, left, top, GOLF_FRONT_NINE, GOLF_BACK_TOP);
   const int stars = round_stars();
-  const int coins = golf_coins_between(&game, 0, GOLF_HOLES);
+  const int coins = golf_coins_between(game, 0, GOLF_HOLES);
   char coin_text[TEXT_LIMIT] = "";
   if (coins) {
     snprintf(coin_text, sizeof coin_text, " \xc2\xb7 %d coin%s", coins, coins == 1 ? "" : "s");
@@ -1528,8 +1755,8 @@ static void draw_nine(const struct sprite_frame *frame, int left, int top_of_car
     draw_cell(frame, left, top_of_card, text, BOARD_FONT_MEDIUM, TEXT_3, x, hole_row);
     snprintf(text, sizeof text, "%d", par);
     draw_cell(frame, left, top_of_card, text, BOARD_FONT_MEDIUM, TEXT_2, x, par_row);
-    if (hole <= game.hole) {
-      draw_strokes(frame, left, top_of_card, game.strokes[hole], par, x, strokes_row);
+    if (hole <= game->hole) {
+      draw_strokes(frame, left, top_of_card, game->strokes[hole], par, x, strokes_row);
     }
   }
   draw_score_stars(frame, left, top_of_card, first, row_middle(top, 3));
@@ -1538,8 +1765,8 @@ static void draw_nine(const struct sprite_frame *frame, int left, int top_of_car
     GOLF_SUM_COLUMN, hole_row);
   snprintf(text, sizeof text, "%d", golf_par_between(first, GOLF_FRONT_NINE));
   draw_cell(frame, left, top_of_card, text, BOARD_FONT_MEDIUM, TEXT_2, GOLF_SUM_COLUMN, par_row);
-  if (first <= game.hole) {
-    snprintf(text, sizeof text, "%d", golf_strokes_between(&game, first, GOLF_FRONT_NINE));
+  if (first <= game->hole) {
+    snprintf(text, sizeof text, "%d", golf_strokes_between(game, first, GOLF_FRONT_NINE));
     draw_cell(frame, left, top_of_card, text, BOARD_FONT_SEMIBOLD, TEXT_1, GOLF_SUM_COLUMN,
       strokes_row);
   }
@@ -1548,7 +1775,7 @@ static void draw_nine(const struct sprite_frame *frame, int left, int top_of_car
     hole_row);
   snprintf(text, sizeof text, "%d", golf_par_between(0, GOLF_HOLES));
   draw_cell(frame, left, top_of_card, text, BOARD_FONT_MEDIUM, TEXT_2, GOLF_TOTAL_COLUMN, par_row);
-  snprintf(text, sizeof text, "%d", golf_strokes_between(&game, 0, GOLF_HOLES));
+  snprintf(text, sizeof text, "%d", golf_strokes_between(game, 0, GOLF_HOLES));
   draw_cell(frame, left, top_of_card, text, BOARD_FONT_SEMIBOLD, TEXT_1, GOLF_TOTAL_COLUMN,
     strokes_row);
 }
@@ -1558,7 +1785,7 @@ static void draw_score_stars(const struct sprite_frame *frame, int left, int top
   const int width = GOLF_STAR_MOST * GOLF_STAR_SIZE + (GOLF_STAR_MOST - 1) * GOLF_STAR_GAP;
   int earned = 0;
   for (int i = 0; i < GOLF_FRONT_NINE; i++) {
-    const int stars = golf_hole_stars(&game, first + i);
+    const int stars = golf_hole_stars(game, first + i);
     earned += stars;
     draw_card_stars(frame, left + GOLF_FIRST_COLUMN + i * GOLF_COLUMN - width / 2,
       top + middle - GOLF_STAR_SIZE / 2, stars);
@@ -1643,7 +1870,7 @@ static int row_middle(int top, int row) {
 
 static int round_stars(void) {
   int total = 0;
-  for (int hole = 0; hole < GOLF_HOLES; hole++) total += golf_hole_stars(&game, hole);
+  for (int hole = 0; hole < GOLF_HOLES; hole++) total += golf_hole_stars(game, hole);
   return total;
 }
 
@@ -1657,9 +1884,9 @@ static void draw_ok_hint(const struct sprite_frame *frame) {
     : progress.hint_text.height;
   const int width = chip_width + ui_px(HINT_PART_GAP_PX) + progress.hint_text.width;
   const int card_left = (board_px - GOLF_CARD_WIDTH) / 2;
-  const int card_top = (board_tall - GOLF_CARD_HEIGHT) / 2;
+  const int card_top = (board_tall - score_card_height()) / 2;
   const int left = card_left + (GOLF_CARD_WIDTH - width) / 2;
-  const int top = card_top + GOLF_CARD_HEIGHT - row_height - ui_px(HINT_BOTTOM_PX);
+  const int top = card_top + score_card_height() - row_height - ui_px(HINT_BOTTOM_PX);
   const int middle = top + row_height / 2;
   const float chip[4] = {(float)left, (float)(middle - chip_height / 2), (float)chip_width,
     (float)chip_height};

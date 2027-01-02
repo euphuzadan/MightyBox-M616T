@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-#define main static __attribute__((unused)) freetvboxd_main
+#define main freetvboxd_main
 #include "display.h"
 #include "sensors.h"
 #include "signal_check.h"
@@ -7,6 +7,7 @@
 #define signal_check_open(hooks) ((void)(hooks), note("signal check"))
 #define sensors_start(reader, display) ((void)(reader), (void)(display), note("sensors"))
 static int note(const char *step);
+static int freetvboxd_main(int argc, char **argv) __attribute__((unused));
 #include "freetvboxd.c"
 #undef main
 #undef display_start

@@ -197,7 +197,7 @@ def page_of(groups, chapters):
         version=version, date=made, preview=(REPO / 'docs/preview').as_uri(),
         mark=(REPO / 'web-app/web/icon-512.png').as_uri())
     return (f'<!doctype html><html lang="en-AU"><head><meta charset="utf-8">'
-            f'<title>MightyBox RC4 source preview</title>'
+            f'<title>MightyBox RC5 source preview</title>'
             f'<meta name="author" content="@euphuzadan (MightyBox), James Furey (Freetvbox)">'
             f'<meta name="description" content="Source review for the Fetch Mighty M616T, '
             f'device version {version}, generated on {made}"></head><body>{cover}'

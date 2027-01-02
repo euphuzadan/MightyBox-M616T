@@ -75,11 +75,6 @@ static void test_switches(void) {
   expect(parse("{\"network_symbol_always\":false}", &patch, problem) == SETTINGS_PATCH_OK &&
     patch.present[SETTING_NETWORK_SYMBOL_ALWAYS] &&
     !patch.chosen.values[SETTING_NETWORK_SYMBOL_ALWAYS], test, "the network symbol");
-  expect(parse("{\"pip_focus_border\":false}", &patch, problem) == SETTINGS_PATCH_OK &&
-    patch.present[SETTING_PIP_FOCUS_BORDER] && !patch.chosen.values[SETTING_PIP_FOCUS_BORDER], test,
-    "the picture in picture focus border");
-  expect(parse("{\"pip_focus_border\":1}", &patch, problem) == SETTINGS_PATCH_BAD, test,
-    "the border is a switch");
   expect(parse("{\"auto_update\":true}", &patch, problem) == SETTINGS_PATCH_OK, test,
     "true is a switch");
   expect(parse("{\"disable_hires_assets\":true}", &patch, problem) == SETTINGS_PATCH_BAD, test,

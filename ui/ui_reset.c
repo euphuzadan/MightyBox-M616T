@@ -27,9 +27,10 @@ struct question {
 
 static const struct question questions[] = {
   [STAGE_FIRST] = {"Reset settings?",
-    "Clears settings, favourites, reminders, the PIN, game saves and scores, the Away from home "
-    "sign-in, MCP keys and paired computers, phones and tablets. Keeps recordings, channels, "
-    "Wi-Fi, your games, the learnt remote keys, Remote buttons and the paired Bluetooth remote.",
+    "Clears settings, favourites, voice result selections, reminders, the PIN, game saves and "
+    "scores, the Away from home sign-in, MCP keys and paired devices. Keeps recordings, "
+    "channels, Wi-Fi, your games, the learnt remote keys, Remote buttons and the paired "
+    "Bluetooth remote.",
     {"Cancel", "Reset settings"}},
   [STAGE_SECOND] = {"Reset settings now?",
     "This can't be undone. MightyBox restarts after the reset.",

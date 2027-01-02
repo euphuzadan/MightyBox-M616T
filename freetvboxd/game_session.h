@@ -54,12 +54,12 @@ void game_session_press(uint32_t button);
 void game_session_cheats(unsigned mask,const char *code);
 void game_session_menu(unsigned action,unsigned flags);
 uint32_t game_quick_notice(void);
-void game_session_second(uint32_t buttons);
 int game_session_hold_until(uint32_t button, int64_t until_ms);
 void game_session_lift(uint32_t button);
-void game_session_hold(uint32_t buttons);
+void game_session_hold(uint32_t first_player, uint32_t second_player);
 void game_session_release_due(void);
 int game_session_frame(struct game_frame *frame);
+unsigned game_session_mhz(void);
 int game_session_drawn(void);
 int game_session_failed(void);
 

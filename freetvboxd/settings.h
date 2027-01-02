@@ -96,8 +96,6 @@ int settings_menu_sounds(void);
 void settings_set_menu_sounds(int enabled);
 int settings_network_symbol_always(void);
 void settings_set_network_symbol_always(int always);
-int settings_pip_focus_border(void);
-void settings_set_pip_focus_border(int shown);
 int settings_hide_scroll_bars(void);
 void settings_set_hide_scroll_bars(int hide);
 int settings_radio_move(void);

@@ -27,7 +27,7 @@
 #include "bt_gatt_cache.h"
 #include "bt_hid_device.h"
 #include "bt_keymap.h"
-#include "bt_second.h"
+#include "bt_pad.h"
 #include "bt_service.h"
 #include "disk_flush.h"
 #include "monotonic.h"
@@ -91,6 +91,7 @@
 #define VOICE_DECODE_TIMEOUT_SECONDS 15
 
 enum pair_phase { PAIR_IDLE, PAIR_SEARCHING, PAIR_CONNECTING, PAIR_READING, PAIR_SAVING };
+enum key_source { FROM_REMOTE, FROM_FIRST_PAD, KEY_SOURCES = FROM_FIRST_PAD + BT_PAD_PLACES };
 enum battery_phase { BATTERY_IDLE, BATTERY_WANTED, BATTERY_OPENING, BATTERY_READING };
 
 struct candidate {
@@ -107,6 +108,12 @@ struct pressed_keys {
   struct bt_key_change changes[BT_CHANGE_LIMIT];
   int count;
   enum ui_key repeating;
+};
+
+struct held_key {
+  enum ui_key key;
+  long long since;
+  long long next_repeat;
 };
 
 struct service {
@@ -152,16 +159,13 @@ struct service {
   long long hid_open_at;
   int first_report_pending;
   struct bt_key_state keys;
-  enum ui_key held;
-  int held_from_pad;
-  long long held_since;
-  long long next_repeat;
+  struct held_key held[KEY_SOURCES];
   struct voice_press voice;
   long long voice_level_sent;
 };
 
 static struct service bt = {
-  .lock = PTHREAD_MUTEX_INITIALIZER, .result = "none", .battery = -1, .held = UI_KEY_NONE,
+  .lock = PTHREAD_MUTEX_INITIALIZER, .result = "none", .battery = -1,
 };
 static char run_directory[PATH_BYTES] = BT_RUN_DIRECTORY;
 static char data_directory[PATH_BYTES] = BT_DATA_DIRECTORY;
@@ -240,20 +244,12 @@ static void request_battery_read(uint16_t conn_id);
 static void run_repeat(long long now);
 static void send_state(void);
 static int send_ui(const char *message);
-static void change_key(enum ui_key key, int pressed, int from_pad);
-static void send_pad_key(const char *name, int pressed);
-static int send_pad_buttons(uint32_t buttons);
-static int send_second_buttons(uint32_t buttons) {
-  char message[32];
-  snprintf(message, sizeof message, "two buttons=%x", buttons);
-  return send_ui(message);
-}
-static void game_only(const char *name,int pressed) { (void)name; (void)pressed; }
-static int reserved_first(const uint8_t *a) { return remote_owns_link(a) || bt_second_owns(a); }
-static int reserved_second(const uint8_t *a) { return remote_owns_link(a) || bt_pad_owns(a); }
+static void change_key(enum ui_key key, int pressed, enum key_source source);
+static void send_pad_key(int place, const char *name, int pressed);
+static int send_pad_buttons(int place, uint32_t buttons);
 static struct pressed_keys take_pressed_keys(void);
 static void release_keys(const struct pressed_keys *pressed);
-static void send_key(enum ui_key key, int pressed, int from_pad);
+static void send_key(enum ui_key key, int pressed, enum key_source source);
 static void send_key_over_http(enum ui_key key);
 static void manager_event(int event, void *message);
 static void security_event(int event, void *message);
@@ -282,9 +278,7 @@ int bt_service_main(int argc, char **argv) {
   read_directories();
   bt_audio_init(run_directory, data_directory);
   const struct bt_pad_sinks pad_sinks = {send_pad_key, send_pad_buttons, send_ui};
-  bt_pad_init(run_directory, data_directory, reserved_first, &pad_sinks);
-  const struct bt_pad_sinks second = {game_only, send_second_buttons, send_ui};
-  bt_second_init(run_directory, data_directory, reserved_second, &second);
+  bt_pad_init(run_directory, data_directory, remote_owns_link, &pad_sinks);
   if (argc > 1 && !strcmp(argv[1], "seed")) return seed(argc, argv);
   if (argc > 1 && !strcmp(argv[1], "watch")) return watch();
   if (argc > 2 && !strcmp(argv[1], "send")) return send_command(argv[2]);
@@ -306,7 +300,7 @@ int bt_service_main(int argc, char **argv) {
   if (after_restart && !pair_again) bt.result = after_restart;
   pthread_mutex_unlock(&bt.lock);
   load_gatt_cache();
-  send_pad_buttons(0); send_second_buttons(0);
+  for (int place = 0; place < BT_PAD_PLACES; place++) send_pad_buttons(place, 0);
   if (!bsa_sizes_fit(BSA_PART_CORE) || start_bluetooth()) {
     say("UNAVAILABLE");
     if (after_restart) return 3;
@@ -322,14 +316,13 @@ int bt_service_main(int argc, char **argv) {
     pthread_mutex_unlock(&bt.lock);
     forget_driver_was_away();
     restore_bond();
-    bt_pad_restore(); bt_second_restore();
+    bt_pad_restore();
     say("READY paired=%d", bt.paired);
     say_driver_state();
     if (pair_again) start_pairing();
   }
   send_state();
   bt_pad_publish();
-  bt_second_publish();
   serve();
   return 0;
 }
@@ -791,7 +784,7 @@ static void serve(void) {
     run_cache_trust(now);
     run_repeat(now);
     run_voice(now);
-    bt_pad_tick(now); bt_second_tick(now);
+    bt_pad_tick(now);
     pthread_mutex_lock(&bt.lock);
     const int changed = bt.changed;
     bt.changed = 0;
@@ -809,17 +802,15 @@ static void handle_command(const char *command) {
     bt_audio_command(command, ready);
     return;
   }
-  const int second_pad = !strncmp(command, "two pad-", 8);
-  if (second_pad || bt_pad_is_command(command)) {
+  if (bt_pad_is_command(command)) {
     pthread_mutex_lock(&bt.lock);
     const int available = bt.available;
     const int remote_pairing = bt.phase != PAIR_IDLE;
     pthread_mutex_unlock(&bt.lock);
-    if (second_pad) bt_second_command(command+4, available, remote_pairing || bt_pad_pairing_busy());
-    else bt_pad_command(command, available, remote_pairing || bt_second_pairing_busy());
+    bt_pad_command(command, available, remote_pairing);
     return;
   }
-  if (!strcmp(command, "hello")) { bt_pad_publish(); bt_second_publish(); }
+  if (!strcmp(command, "hello")) bt_pad_publish();
   if (!strcmp(command, "pair")) pair_by_command();
   else if (!strcmp(command, "cancel")) cancel_pairing("none");
   else if (!strcmp(command, "forget")) forget_remote();
@@ -850,7 +841,7 @@ static void start_pairing(void) {
   }
   pthread_mutex_unlock(&bt.lock);
   if (!ready) return;
-  bt_pad_stop_scan("remote_pairing"); bt_second_stop_scan("remote_pairing");
+  bt_pad_stop_scan("remote_pairing");
   start_scan();
 }
 
@@ -939,7 +930,7 @@ static void run_cure(long long now) {
     !bt.voice.decoding;
   const char *result = bt.result;
   pthread_mutex_unlock(&bt.lock);
-  if (!due || bt_pad_is_busy() || bt_second_is_busy()) return;
+  if (!due || bt_pad_is_busy()) return;
   pthread_mutex_lock(&bt.lock);
   bt.cure_at = 0;
   pthread_mutex_unlock(&bt.lock);
@@ -1088,7 +1079,7 @@ static int may_restart_stack(void) {
   pthread_mutex_lock(&bt.lock);
   const int restarted = bt.stack_restarted;
   pthread_mutex_unlock(&bt.lock);
-  const int pad_open = (bt_pad_is_open() || bt_second_is_open());
+  const int pad_open = bt_pad_is_open();
   if (restarted || pad_open) say("STACK_KEPT restarted=%d pad_open=%d", restarted, pad_open);
   return !restarted && !pad_open;
 }
@@ -1195,19 +1186,17 @@ static void request_battery_read(uint16_t conn_id) {
 }
 
 static void run_repeat(long long now) {
-  pthread_mutex_lock(&bt.lock);
-  const enum ui_key held = bt.held;
-  const int from_pad = bt.held_from_pad;
-  int due = held != UI_KEY_NONE && now >= bt.next_repeat;
-  const int expired = due && now - bt.held_since > REPEAT_LIMIT_MS;
-  if (expired) {
-    bt.held = UI_KEY_NONE;
-    due = 0;
+  for (int source = 0; source < KEY_SOURCES; source++) {
+    pthread_mutex_lock(&bt.lock);
+    struct held_key *held = &bt.held[source];
+    const enum ui_key key = held->key;
+    const int due = key != UI_KEY_NONE && now >= held->next_repeat;
+    const int expired = due && now - held->since > REPEAT_LIMIT_MS;
+    if (expired) held->key = UI_KEY_NONE;
+    if (due) held->next_repeat = now + REPEAT_INTERVAL_MS;
+    pthread_mutex_unlock(&bt.lock);
+    if (due) send_key(key, !expired, source);
   }
-  if (due) bt.next_repeat = now + REPEAT_INTERVAL_MS;
-  pthread_mutex_unlock(&bt.lock);
-  if (due) send_key(held, 1, from_pad);
-  if (expired) send_key(held, 0, from_pad);
 }
 
 static void send_state(void) {
@@ -1241,37 +1230,35 @@ static int send_ui(const char *message) {
   return 0;
 }
 
-static void change_key(enum ui_key key, int pressed, int from_pad) {
+static void change_key(enum ui_key key, int pressed, enum key_source source) {
   const long long now = monotonic_ms();
   pthread_mutex_lock(&bt.lock);
+  struct held_key *held = &bt.held[source];
   if (pressed && bt_keymap_repeats(key)) {
-    bt.held = key;
-    bt.held_from_pad = from_pad;
-    bt.held_since = now;
-    bt.next_repeat = now + REPEAT_DELAY_MS;
-  } else if ((pressed && !from_pad) || bt.held == key) {
-    bt.held = UI_KEY_NONE;
+    *held = (struct held_key){key, now, now + REPEAT_DELAY_MS};
+  } else if ((pressed && source == FROM_REMOTE) || held->key == key) {
+    held->key = UI_KEY_NONE;
   }
   pthread_mutex_unlock(&bt.lock);
-  send_key(key, pressed, from_pad);
+  send_key(key, pressed, source);
 }
 
-static void send_pad_key(const char *name, int pressed) {
+static void send_pad_key(int place, const char *name, int pressed) {
   const enum ui_key key = bt_keymap_key_by_name(name);
-  if (key != UI_KEY_NONE) change_key(key, pressed, 1);
+  if (key != UI_KEY_NONE) change_key(key, pressed, FROM_FIRST_PAD + place);
 }
 
-static int send_pad_buttons(uint32_t buttons) {
+static int send_pad_buttons(int place, uint32_t buttons) {
   char message[32];
-  snprintf(message, sizeof message, "%s%x", BT_PAD_BUTTONS_MESSAGE, buttons);
+  snprintf(message, sizeof message, "%s%d %x", BT_PAD_BUTTONS_MESSAGE, place + 1, buttons);
   return send_ui(message);
 }
 
 static struct pressed_keys take_pressed_keys(void) {
   struct pressed_keys pressed;
   pressed.count = bt_keymap_release_all(&bt.keys, pressed.changes, BT_CHANGE_LIMIT);
-  pressed.repeating = bt.held_from_pad ? UI_KEY_NONE : bt.held;
-  if (pressed.repeating != UI_KEY_NONE) bt.held = UI_KEY_NONE;
+  pressed.repeating = bt.held[FROM_REMOTE].key;
+  bt.held[FROM_REMOTE].key = UI_KEY_NONE;
   return pressed;
 }
 
@@ -1281,15 +1268,19 @@ static void release_keys(const struct pressed_keys *pressed) {
     const enum ui_key key = bt_keymap_key(pressed->changes[i].page, pressed->changes[i].usage);
     if (key == UI_KEY_NONE) continue;
     repeating_sent |= key == pressed->repeating;
-    send_key(key, 0, 0);
+    send_key(key, 0, FROM_REMOTE);
   }
-  if (pressed->repeating != UI_KEY_NONE && !repeating_sent) send_key(pressed->repeating, 0, 0);
+  if (pressed->repeating != UI_KEY_NONE && !repeating_sent) {
+    send_key(pressed->repeating, 0, FROM_REMOTE);
+  }
 }
 
-static void send_key(enum ui_key key, int pressed, int from_pad) {
+static void send_key(enum ui_key key, int pressed, enum key_source source) {
   char message[32];
+  char from[8] = "";
+  if (source != FROM_REMOTE) snprintf(from, sizeof from, " %s%d", BT_PAD_KEY_SOURCE, (int)source);
   snprintf(message, sizeof message, "%s %s%s", pressed ? "key" : "keyup", bt_keymap_name(key),
-    from_pad ? " pad" : "");
+    from);
   send_ui(message);
 }
 
@@ -1341,7 +1332,7 @@ static void security_event(int event, void *message) {
     note_link_down(&security->link_down);
     return;
   }
-  bt_pad_security_event(event, message); bt_second_security_event(event, message);
+  bt_pad_security_event(event, message);
   pthread_mutex_lock(&bt.lock);
   const long long link_up_at = bt.hid_open_at ? 0 : bt.link_up_at;
   pthread_mutex_unlock(&bt.lock);
@@ -1395,7 +1386,7 @@ static void discovery_event(int event, void *message) {
 }
 
 static void hid_event(int event, void *message) {
-  if (bt_pad_hid_event(event, message) || bt_second_hid_event(event, message)) return;
+  if (bt_pad_hid_event(event, message)) return;
   union bsa_hh_msg *hid = message;
   char address[18] = "";
   if (event == BSA_HH_OPEN_EVT) {
@@ -1537,17 +1528,13 @@ static void hid_report(void *buffer) {
   const uint8_t *report = bytes + BSA_BT_HDR_BYTES + BSA_HH_REPORT_DATA;
   const uint8_t handle = bytes[BSA_BT_HDR_BYTES + BSA_HH_REPORT_HANDLE];
   const uint8_t *address = bytes + BSA_BT_HDR_BYTES + BSA_HH_REPORT_ADDRESS;
-  if (bt_second_claims_report(handle, address)) {
-    bt_second_report(bytes, report, length);
+  const int pad_place = bt_pad_place_of_report(handle, address);
+  if (pad_place >= 0) {
+    bt_pad_report(pad_place, bytes, report, length);
     GKI_freebuf(buffer);
     return;
   }
-  if (bt_pad_claims_report(handle, address)) {
-    bt_pad_report(bytes, report, length);
-    GKI_freebuf(buffer);
-    return;
-  }
-  if ((bt_pad_is_open() || bt_second_is_open()) && !remote_sent_report(handle, address)) {
+  if (bt_pad_is_open() && !remote_sent_report(handle, address)) {
     note_dropped_report(handle, address, length);
     GKI_freebuf(buffer);
     return;
@@ -1669,7 +1656,7 @@ static void handle_keys(const uint8_t *report, uint16_t length) {
     }
     if (!changes[i].pressed) {
       if (flag_present(KEY_LOG_FLAG_FILE)) say("KEYUP %s", bt_keymap_name(key));
-      change_key(key, 0, 0);
+      change_key(key, 0, FROM_REMOTE);
       continue;
     }
     if (flag_present(KEY_LOG_FLAG_FILE)) {
@@ -1677,7 +1664,7 @@ static void handle_keys(const uint8_t *report, uint16_t length) {
         changes[i].usage);
     }
     bt_pad_note_remote_key(bt_keymap_name(key));
-    change_key(key, 1, 0);
+    change_key(key, 1, FROM_REMOTE);
   }
 }
 
@@ -1740,8 +1727,7 @@ static void run_voice(long long now) {
     bad_frames = voice_clip.bad_frames;
     count = voice_clip_finish(&voice_clip, &first);
     if (count) {
-      memcpy(voice_pcm, voice_clip.pcm + first, (size_t)count * sizeof *voice_pcm);
-      voice_pcm_count = count;
+      voice_pcm_count = voice_clip_copy(&voice_clip, first, count, voice_pcm);
       bt.voice.decoding = 1;
     }
   }

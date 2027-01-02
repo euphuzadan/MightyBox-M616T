@@ -5,7 +5,7 @@ description: Review the MightyBox web app and daemon APIs, pairing, common calls
 
 # MightyBox HTTP API
 
-> **MightyBox RC4 is a [source preview](preview.md).** Review the examples offline. They illustrate the inherited API and can pair devices, schedule recordings or change settings on a running box. The installer CLI guard does not disable API calls.
+> **MightyBox RC5 is a [source preview](preview.md).** Review the examples offline. They illustrate the inherited API and can pair devices, schedule recordings or change settings on a running box. The installer CLI guard does not disable API calls.
 
 The MightyBox [web app](/using-web-app) uses the HTTP API to read the guide, schedule recordings and control the TV. Most calls require a pairing token. Existing clients keep the `X-Freetvbox` header, the `/api/v1` paths and the original settings names.
 

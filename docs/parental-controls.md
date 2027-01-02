@@ -81,7 +81,7 @@ These can still get past it:
 
 ## Forgotten PIN
 
-> **MightyBox RC4 is a [source preview](preview.md).** Its CLI refuses PIN resets. There is no verified MightyBox recovery procedure. Do not use upstream tools on a MightyBox device.
+> **MightyBox RC5 is a [source preview](preview.md).** Its CLI refuses PIN resets. There is no verified MightyBox recovery procedure. Do not use upstream tools on a MightyBox device.
 
 **Historical Freetvbox command only.** The TV and web app could not show a forgotten PIN. The original [command line](/command-line#run-one-job) allowed the installation computer or another [paired computer](/install#another-computer) to clear it.
 

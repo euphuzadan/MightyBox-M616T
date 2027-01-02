@@ -11,7 +11,7 @@
 #include "game_art_pack_files.h"
 #include "game_shared.h"
 #include "ui_bricks_rules.h"
-#include "ui_golf_rules.h"
+#include "ui_golf_match.h"
 #include "ui_racer_rules.h"
 #include "ui_runner_rules.h"
 #include "ui_snake_rules.h"
@@ -29,6 +29,7 @@
 #define TENNIS_HOLD_REFRESHES 15
 #define GOLF_STEPS 50
 #define GOLF_HELD_STEPS 50
+#define GOLF_TURN_STEPS 700
 #define SNAKE_WIDTH 960
 #define SNAKE_HEIGHT 520
 #define TURN_REFRESHES 60
@@ -59,6 +60,8 @@ static void check_golf(const char *program, const char *path);
 static void check_golf_timing(void);
 static void check_golf_keys(void);
 static struct golf_game golf_state(void);
+static void check_golf_for_two(const char *program, const char *path);
+static struct golf_match golf_match_state(void);
 static void check_snake(const char *program, const char *path);
 static void check_bricks(const char *program, const char *path);
 static void check_bricks_hold(void);
@@ -93,6 +96,7 @@ int main(int argc, char **argv) {
   check_racer_quick_quit(argv[1], argv[2]);
   check_tennis(argv[1], argv[2]);
   check_golf(argv[1], argv[2]);
+  check_golf_for_two(argv[1], argv[2]);
   check_snake(argv[1], argv[2]);
   check_bricks(argv[1], argv[2]);
   check_plain_games(argv[1], argv[2]);
@@ -418,6 +422,46 @@ static void check_golf_keys(void) {
 
 static struct golf_game golf_state(void) {
   struct golf_game state;
+  memcpy(&state, shared->board.state, sizeof state);
+  return state;
+}
+
+static void check_golf_for_two(const char *program, const char *path) {
+  const char *test = "golf for two";
+  const struct game_players players = {2, {GAME_DIFFICULTY_HARD, GAME_DIFFICULTY_EASY}};
+  expect(!open_shared(path), test, "the shared file opens");
+  if (!shared) exit(1);
+  shared->board.difficulty = game_players_pack(&players);
+  start_child(program, path, "golf", GAME_ART_PACK_HOST_DIRECTORY);
+  expect(!wait_for(&shared->state, GAME_STATE_RUNNING, START_WAIT_MS), test, "the child runs");
+  uint32_t refresh = refresh_once(shared->board.refresh, NULL);
+  const struct golf_match first = golf_match_state();
+  expect(first.players == 2 && first.levels[0] == GAME_DIFFICULTY_HARD &&
+    first.levels[1] == GAME_DIFFICULTY_EASY && !first.turn, test,
+    "both players and their levels reach the child");
+  send_key(GAME_BOARD_KEY_OK);
+  const uint32_t events_before = shared->board.events_written;
+  for (int i = 0; i < GOLF_TURN_STEPS && !golf_match_state().turn; i++) {
+    refresh = refresh_once(refresh, NULL);
+  }
+  const struct golf_match second = golf_match_state();
+  unsigned events = 0;
+  for (uint32_t i = events_before; i != shared->board.events_written; i++) {
+    events |= shared->board.events[i % GAME_BOARD_EVENTS];
+  }
+  expect(second.turn == 1 && second.games[0].strokes[0] == 1 && !second.games[1].strokes[0] &&
+    (events & 1u << GOLF_TURN_CHANGED), test, "Player 2 has the turn after one stroke");
+  const struct game_players one = GAME_FOR_ONE;
+  shared->board.difficulty = game_players_pack(&one);
+  send(GAME_COMMAND_RESTART);
+  refresh_once(refresh_once(refresh, NULL), NULL);
+  expect(golf_match_state().players == 1, test, "a restart for one player has no turns");
+  send(GAME_COMMAND_QUIT);
+  expect(!wait_for_exit(QUIT_WAIT_MS), test, "the child ends cleanly on quit");
+}
+
+static struct golf_match golf_match_state(void) {
+  struct golf_match state;
   memcpy(&state, shared->board.state, sizeof state);
   return state;
 }

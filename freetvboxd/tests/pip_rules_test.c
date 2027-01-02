@@ -149,10 +149,18 @@ static void test_ui_rules(void) {
   expect(ui_pip_key_action(UI_KEY_EXIT, 0) == UI_PIP_ACTION_CLOSE, test, "Exit closes");
   expect(ui_pip_key_action(UI_KEY_REWIND, 0) == UI_PIP_ACTION_PAUSE_MESSAGE, test, "rewind");
   expect(ui_pip_key_action(UI_KEY_UP, 0) == UI_PIP_ACTION_NONE, test, "Up changes channel");
-  expect(ui_pip_key_action(UI_KEY_GREEN, 1) == UI_PIP_ACTION_IGNORE, test,
-    "details panel blocks Green");
+  expect(ui_pip_key_action(UI_KEY_GREEN, 1) == UI_PIP_ACTION_SWAP, test,
+    "Green swaps with the details panel open");
+  expect(ui_pip_key_action(UI_KEY_OK, 1) == UI_PIP_ACTION_IGNORE &&
+    ui_pip_key_action(UI_KEY_LEFT, 1) == UI_PIP_ACTION_IGNORE &&
+    ui_pip_key_action(UI_KEY_RIGHT, 1) == UI_PIP_ACTION_IGNORE, test,
+    "details panel blocks OK, Left and Right");
   expect(ui_pip_key_action(UI_KEY_EXIT, 1) == UI_PIP_ACTION_NONE, test,
     "details panel keeps Exit");
+  expect(!ui_pip_marks_on_right(UI_PIP_TOP_LEFT) && !ui_pip_marks_on_right(UI_PIP_TOP_RIGHT) &&
+    !ui_pip_marks_on_right(UI_PIP_BOTTOM_RIGHT), test, "sound icon at the left");
+  expect(ui_pip_marks_on_right(UI_PIP_BOTTOM_LEFT), test,
+    "sound icon at the right of a small picture at the bottom left");
   expect(ui_pip_step_past(5, 5, 2) && !ui_pip_step_past(5, 5, 5) && !ui_pip_step_past(4, 5, 2),
     test, "channel step passes the other picture");
 }
